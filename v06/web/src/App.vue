@@ -1,0 +1,289 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import {
+  hero,
+  catalog,
+  source,
+  connect,
+  patch,
+  question,
+  matches,
+  lanes,
+  icon,
+  cdn,
+  type Match,
+} from './data'
+import Advice from './Advice.vue'
+import Details from './Details.vue'
+const view = ref(0),
+  lane = ref(0),
+  query = ref(''),
+  only = ref(false),
+  ally = ref(''),
+  enemy = ref('')
+const search = ref<HTMLInputElement>(),
+  panel = ref<HTMLDialogElement>(),
+  chosen = ref(''),
+  duel = ref<Match>()
+const saved = ref(new Set<string>()),
+  saveError = ref(false)
+try {
+  saved.value = new Set(JSON.parse(localStorage.getItem('rm.saved') || '[]'))
+} catch {}
+function toggle(id: string) {
+  if (saved.value.has(id)) saved.value.delete(id)
+  else saved.value.add(id)
+  try {
+    localStorage.setItem('rm.saved', JSON.stringify([...saved.value]))
+  } catch {
+    saveError.value = true
+  }
+}
+const q = computed(() => question(query.value))
+const heroes = computed(() =>
+  catalog.value.heroes.filter(
+    (h) =>
+      (!lane.value || h.roles.includes(String(lane.value))) &&
+      (!only.value || h.guide.length) &&
+      (view.value !== 2 || saved.value.has(h.id)) &&
+      matches(h, q.value.q),
+  ),
+)
+const found = computed(() =>
+  q.value.q
+    ? heroes.value.length === 1
+      ? heroes.value[0]
+      : heroes.value.find((h) => matches(h, q.value.q, true))
+    : undefined,
+)
+const ids = computed(() => [...new Set(catalog.value.matches.map((m) => m.ally))])
+const opponents = (id: string) => catalog.value.matches.filter((m) => m.ally === id).map((m) => m.enemy)
+const results = computed(() => {
+  const words = query.value
+    .trim()
+    .split(/\s*(?:对线|对阵|打|vs\.?|对|[，,\/])\s*|\s+/i)
+    .filter(Boolean)
+  return catalog.value.matches.filter(
+    (m) =>
+      (!ally.value || m.ally === ally.value) &&
+      (!enemy.value || m.enemy === enemy.value) &&
+      (!words.length ||
+        (words.length === 1
+          ? [m.ally, m.enemy].some((k) => matches(hero(k), words[0]))
+          : words.length === 2 && matches(hero(m.ally), words[0]) && matches(hero(m.enemy), words[1]))),
+  )
+})
+function reset(i: number) {
+  panel.value?.close()
+  view.value = i
+  lane.value = 0
+  query.value = ally.value = enemy.value = ''
+  only.value = false
+  window.scrollTo(0, 0)
+}
+function swap() {
+  ;[ally.value, enemy.value] = [enemy.value, ally.value]
+}
+function select(e: Event) {
+  return (e.target as HTMLSelectElement).value
+}
+async function show() {
+  await nextTick()
+  const p = panel.value!
+  if (!p.open) p.showModal()
+  p.scrollTop = 0
+}
+function detail(id: string) {
+  chosen.value = id
+  duel.value = undefined
+  show()
+}
+function battle(a: string, b?: string) {
+  const m = catalog.value.matches.find((m) => m.ally === a && (!b || m.enemy === b))
+  if (m) {
+    chosen.value = ''
+    duel.value = m
+    show()
+  }
+}
+function shortcut(e: KeyboardEvent) {
+  if (e.key === '/' && !panel.value?.open && e.target !== search.value) {
+    e.preventDefault()
+    search.value?.focus()
+  }
+}
+onMounted(() => {
+  connect()
+  patch()
+  document.addEventListener('keydown', shortcut)
+})
+onUnmounted(() => document.removeEventListener('keydown', shortcut))
+function clearSelection() {
+  chosen.value = ''
+  duel.value = undefined
+}
+</script>
+<template>
+  <header>
+    <div class="wrap bar">
+      <button class="logo" @click="reset(0)">RiftMind</button>
+      <nav>
+        <button
+          v-for="(label, i) in ['英雄图鉴', '对线攻略', '我的收藏']"
+          :key="i"
+          :class="{ active: view === i }"
+          @click="reset(i)"
+        >
+          {{ label }}
+        </button>
+      </nav>
+      <span id="status" :class="{ live: source === '本地服务' }"
+        >{{ saveError ? '收藏仅本次有效' : source }} · v0.6</span
+      >
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="heading">
+      <h1>{{ ['英雄图鉴', '上路对线', '我的收藏'][view] }}</h1>
+      <span id="count">{{ view === 1 ? results.length + ' 篇' : heroes.length + ' 位英雄' }}</span>
+      <label class="search"
+        ><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
+        <input
+          ref="search"
+          type="search"
+          v-model="query"
+          aria-label="搜索英雄"
+          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : '搜英雄，或问「谁克制蒙多」'"
+        /><kbd>/</kbd></label
+      >
+    </section>
+    <template v-if="view === 1">
+      <div class="filters">
+        <div class="duel-filter">
+          <select v-model="ally" aria-label="我方英雄">
+            <option value="">我方英雄</option>
+            <option v-for="id in ids" :key="id" :value="id">{{ hero(id).name }}</option>
+          </select>
+          <button @click="swap" aria-label="交换双方">⇄</button>
+          <select v-model="enemy" aria-label="对方英雄">
+            <option value="">对方英雄</option>
+            <option v-for="id in ids" :key="id" :value="id">{{ hero(id).name }}</option>
+          </select>
+          <button @click="reset(1)">重置</button>
+        </div>
+      </div>
+      <div id="cards" class="duels">
+        <button
+          v-for="m in results"
+          :key="m.ally + m.enemy"
+          class="duel"
+          @click="battle(m.ally, m.enemy)"
+        >
+          <span class="side"><img :src="icon(m.ally)" alt="" />{{ hero(m.ally).name }}</span
+          ><i>VS</i><span class="side"><img :src="icon(m.enemy)" alt="" />{{ hero(m.enemy).name }}</span
+          ><span class="tactic">{{ m.title }}</span
+          ><span class="arrow">→</span>
+        </button>
+        <div v-if="!results.length" class="empty">
+          这组对局暂未收录。<button @click="reset(1)">查看全部</button>
+        </div>
+      </div>
+    </template>
+    <template v-else>
+      <div class="filters">
+        <button v-for="(l, i) in lanes" :key="i" :class="{ active: i === lane }" @click="lane = i">
+          {{ l }}
+        </button>
+        <button :class="{ active: only }" @click="only = !only">
+          {{ only ? '✓ ' : '' }}仅看详细攻略
+        </button>
+      </div>
+      <div id="cards">
+        <Advice
+          v-if="found"
+          :h="found"
+          :pick="q.pick"
+          :favorites="saved"
+          @detail="detail"
+          @battle="battle"
+        />
+        <article class="tile" v-for="h in heroes" :key="h.id">
+          <button class="portrait" @click="detail(h.id)">
+            <span class="mono" aria-hidden="true">{{ h.id[0] }}</span
+            ><img
+              loading="lazy"
+              :src="cdn + 'img/champion/loading/' + h.id + '_0.jpg'"
+              alt=""
+              @error="($event.target as HTMLImageElement).style.display = 'none'"
+            /><b>{{ h.name }}</b
+            ><small>{{ h.title }}</small>
+          </button>
+          <button
+            class="star"
+            :class="{ saved: saved.has(h.id) }"
+            :aria-label="(saved.has(h.id) ? '取消收藏' : '收藏') + h.name"
+            :aria-pressed="saved.has(h.id)"
+            @click="toggle(h.id)"
+          >
+            {{ saved.has(h.id) ? '★' : '☆' }}
+          </button>
+        </article>
+        <div class="empty" v-if="!heroes.length">
+          {{ view === 2 && !saved.size ? '点击星标收藏英雄。' : '未找到英雄。' }}
+          <button @click="reset(0)">全部英雄</button>
+        </div>
+      </div>
+    </template>
+  </main>
+  <dialog
+    ref="panel"
+    @click.self="panel?.close()"
+    @close="clearSelection"
+    aria-label="攻略详情"
+  >
+    <button class="close" @click="panel?.close()" aria-label="关闭">×</button>
+    <Details
+      v-if="chosen"
+      :key="chosen"
+      :h="hero(chosen)"
+      :favorites="saved"
+      @detail="detail"
+      @battle="battle"
+    />
+    <div class="body" v-if="duel">
+      <div class="eyebrow">上路　/　对线攻略</div>
+      <h2>{{ hero(duel.ally).name }} vs {{ hero(duel.enemy).name }}</h2>
+      <div class="pick">
+        <select aria-label="我方英雄" :value="duel.ally" @change="battle(select($event))">
+          <option v-for="id in ids" :value="id" :key="id">{{ hero(id).name }}</option>
+        </select>
+        <button aria-label="切换对方视角" @click="battle(duel.enemy, duel.ally)">⇄</button>
+        <select aria-label="对方英雄" :value="duel.enemy" @change="battle(duel.ally, select($event))">
+          <option v-for="id in opponents(duel.ally)" :value="id" :key="id">{{ hero(id).name }}</option>
+        </select>
+      </div>
+      <div class="note">左侧为我方，点 ⇄ 换边。以下假设发育接近、打野未介入。</div>
+      <h3>{{ duel.title }}</h3>
+      <div v-for="(s, i) in duel.steps" :key="i" class="step">
+        <b>{{ ['开局', '三级后', '六级后', '撤退信号'][i] }}</b>
+        <p>{{ s }}</p>
+      </div>
+      <div class="row">
+        <button class="btn primary" @click="detail(duel.ally)">我方打法</button
+        ><button class="btn" @click="detail(duel.enemy)">对手打法</button
+        ><button class="btn" @click="view === 1 ? panel?.close() : reset(1)">对线目录</button>
+      </div>
+    </div>
+  </dialog>
+  <footer class="wrap">
+    RiftMind · 峡谷智库　｜　位置与打法为经验建议，技能以游戏客户端为准。
+    <p>
+      RiftMind isn’t endorsed by Riot Games and doesn’t reflect the views or opinions of Riot Games or
+      anyone officially involved in producing or managing League of Legends. League of Legends and Riot
+      Games are trademarks or registered trademarks of Riot Games, Inc.
+    </p>
+  </footer>
+</template>
