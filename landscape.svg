@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid slice">
+<defs>
+<radialGradient id="s" cx=".62" cy=".55" r=".6"><stop stop-color="#ffe7b1"/><stop offset=".32" stop-color="#568994"/><stop offset=".75" stop-color="#203950"/><stop offset="1" stop-color="#152739"/></radialGradient>
+<path id="t" d="M0 0l-9 29 4-3-10 22 6-2-13 24h44L9 46l6 2L5 26l4 3z"/>
+</defs>
+<path fill="url(#s)" d="M0 0h1200v420H0z"/>
+<g fill="none" stroke="#ffeac1" opacity=".6"><circle cx="760" cy="191" r="134"/><circle cx="760" cy="191" r="140"/><path d="M760 22l15 32-15 32-15-32z"/></g>
+<circle cx="760" cy="191" r="91" fill="#ffebbf"/>
+<path fill="#547884" d="M0 284L390 95l72 100 71-31 42 40 36-15 81 66 49-35 39 21 66-82 20 27 39-51 120 144 175-52v193H0"/>
+<path fill="#2c505e" d="M0 290L278 76l113 78 69-25 89 121 43-22 123 72 109-44 157-163 118 134 101-31v224H0"/>
+<path fill="#163245" d="M0 85l250 135 140-48 79 108 161 42 76 45 136-68 140-38 100-170 118 70v259H0"/>
+<g fill="#0b1e2e"><path d="M0 120l368 148 120 75 113 30 64 47H0zm1200 76-128 41-97 83-91 27-103 73h419z"/><use href="#t" transform="translate(1040 161) scale(2)"/><use href="#t" transform="translate(1100 40) scale(3)"/><use href="#t" transform="translate(978 237) scale(1.5)"/><use href="#t" x="920" y="290"/><use href="#t" transform="translate(470 195) scale(2.2)"/><use href="#t" x="520" y="290"/></g></svg>

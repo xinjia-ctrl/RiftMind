@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiftMind · 峡谷智库</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+<button class="logo" onclick="home()"><svg viewBox="0 0 48 48" width="40" fill="currentColor"><path d="M24 1 36 13 24 45 12 13zM2 9l9 6 9 29L6 24zm44 0-9 6-9 29 14-20z"/><path fill="#111922" d="M24 8l6 7-6 17-6-17z"/></svg>RiftMind</button>
+<nav><button onclick="home()">英雄图鉴</button><button onclick="battle()">对线攻略</button><button onclick="favorites()">我的收藏</button></nav>
+<span id="status">本地图鉴</span></div></header>
+<main class="wrap">
+<section id="banner"></section>
+<section class="heading"><h1 id="title">英雄图鉴</h1><span id="count"></span>
+<label class="search"><svg viewBox="0 0 24 24" width="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="搜索英雄、称号或别名" aria-label="搜索英雄"><kbd>/</kbd></label></section>
+<div class="filters" id="roles"></div>
+<div id="cards"></div>
+</main>
+<footer class="wrap">RiftMind · 峡谷智库　｜　位置与打法为经验建议，技能以游戏客户端为准。<p>RiftMind isn’t endorsed by Riot Games and doesn’t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing League of Legends. League of Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc.</p></footer>
+<dialog id="panel" aria-label="攻略详情"><button class="close" onclick="panel.close()" aria-label="关闭">×</button><div id="content"></div></dialog>
+<script src="roster.js"></script><script src="guides.js"></script><script src="app.js"></script>
+</body></html>
