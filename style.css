@@ -94,3 +94,24 @@ main{position:relative}.filters button:last-child{position:absolute;right:0;top:
 #extra .search input{width:100%}.splash{display:grid;place-items:center;background:#172334;color:white;aspect-ratio:1215/717}.splash img{width:100%;display:block}
 .gallery{justify-content:space-between;text-align:center;margin:12px 0}.gallery button{font-size:24px;width:45px;height:44px}
 @media(max-width:640px){.levels{grid-template-columns:repeat(9,1fr)}.kit,.library{grid-template-columns:1fr}.chapters{gap:0;justify-content:space-between;font-size:13px}.body:has(.chapters){padding-inline:14px}.chapters button{margin-right:6px}}
+/* 对线目录 */
+#cards.duels{display:block;border-top:1px solid var(--line)}
+.filters:has(.duel-filter){margin:0;border:none}
+.duel-filter{display:flex;align-items:center;gap:14px;width:100%;margin:2px 0 18px}
+.duel-filter select{width:172px;background:transparent;padding:9px 12px}
+.filters .duel-filter button:first-of-type{font-size:23px;line-height:1;padding:6px}
+.filters .duel-filter button:last-child{position:static;margin-left:auto;color:var(--red)}
+.filters .duel-filter button:last-child:before{display:none}
+.duel{display:grid;width:100%;align-items:center;grid-template-columns:180px 62px 196px 1fr 36px;text-align:left;border-bottom:1px solid var(--line);padding:16px 10px;transition:background .15s}
+.duel:hover{background:#eeeae3}
+.side{display:flex;align-items:center;gap:14px;font-size:16px}
+.side img{width:48px;height:48px;border-radius:3px}
+.duel i{font:bold italic 14px Helvetica,sans-serif;color:#9a9894}
+.tactic{color:#4e5054;padding-left:22px;border-left:1px solid var(--line)}
+.duel .arrow{font-size:22px;text-align:right}
+@media(max-width:900px){.duel{grid-template-columns:146px 40px 148px 1fr 22px;padding:14px 0}.side{gap:8px;font-size:14px}.side img{width:39px;height:39px}.tactic{padding-left:12px;font-size:14px}}
+@media(max-width:650px){
+ .duel-filter{gap:6px;margin-bottom:10px}.duel-filter select{min-width:0;flex:1;padding:9px 4px;font-size:14px}
+ .filters .duel-filter button:first-of-type{min-width:26px}.duel{grid-template-columns:1fr 30px 1fr 22px;row-gap:9px}
+ .duel .arrow{grid-column:4;grid-row:1}.tactic{grid-column:1/-1;padding:0;border:0}.side img{width:32px;height:32px}
+}

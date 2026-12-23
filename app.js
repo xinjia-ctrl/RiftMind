@@ -4,7 +4,7 @@ const cdn='https://ddragon.leagueoflegends.com/cdn/'
 const hero=id=>roster.find(h=>h.id===id)
 const lanes=['全部','上路','打野','中路','下路','辅助']
 const paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M2 21V2h19l-5 5H7v9z M11 11h10v10H11z','M12 22 3 9l6 4L6 2l6 7 6-7-3 11 6-4z','M2 17 17 2h5v5L7 22H2z M2 2h9L2 11z M22 22h-9l9-9z','M22 3v19H3l5-5h9V8z M3 3h10v10H3z','M1 5l8 3 3-6 3 6 8-3-4 7-5 1 1 7-3 2-3-2 1-7-5-1z']
-let lane=0,only=false,fav=false,slide=0,opened='',version='16.24.1'
+let lane=0,only=false,fav=false,opened='',version='16.24.1'
 let saved=new Set()
 try{saved=new Set(JSON.parse(localStorage.getItem('rm.saved')||'[]'))}catch{}
 const clean=s=>String(s||'').replace(/<[^>]*>/g,' ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -14,11 +14,56 @@ function image(h,wide=false){
  const kind=wide?'splash':'loading'
  return `<img class="${wide?'wall':''}" alt="" ${wide?'fetchpriority="high"':'loading="lazy"'} src="${cdn}img/champion/${kind}/${h.id}_0.jpg" onerror="this.onerror=()=>this.remove();this.src='${cdn}${version}/img/champion/${h.id}.png'">`
 }
+// 对线目录只展示实际收录的组合。单个关键词查双方，两个关键词按我方、对方顺序查。
+let directory=false, ally='', enemy=''
+function searchHero(id,word){
+ const h=hero(id)
+ return [id,h.name,h.title,...h.aliases].some(x=>norm(x).includes(norm(word)))
+}
+function findPairs(query='',mine='',theirs=''){
+ const words=query.trim().split(/\s*(?:对线|对阵|打|vs\.?|对|[，,\/])\s*|\s+/i).filter(Boolean)
+ return matchups.filter(([a,b])=>{
+  if((mine&&mine!==a)||(theirs&&theirs!==b))return false
+  if(!words.length)return true
+  if(words.length===1)return searchHero(a,words[0])||searchHero(b,words[0])
+  return words.length===2&&searchHero(a,words[0])&&searchHero(b,words[1])
+ })
+}
+function openDirectory(){
+ if(panel.open)panel.close()
+ directory=true;fav=false;ally='';enemy=''
+ $('query').value=''
+ list();window.scrollTo(0,0)
+}
+function filterSide(side,value){
+ if(side===0)ally=value
+ else enemy=value
+ drawDirectory()
+}
+function swapSides(){
+ const old=ally;ally=enemy;enemy=old
+ drawDirectory()
+}
+function drawDirectory(){
+ const result=findPairs($('query').value,ally,enemy)
+ $('title').textContent='上路对线'
+ $('count').textContent=result.length+' 篇'
+ const select=(side,id,label)=>`<select aria-label="${label}" onchange="filterSide(${side},this.value)"><option value="">${label}</option>${Object.keys(guides).map(k=>`<option value="${k}" ${k===id?'selected':''}>${hero(k).name}</option>`).join('')}</select>`
+ $('roles').innerHTML=`<div class="duel-filter">${select(0,ally,'我方英雄')}<button onclick="swapSides()" title="交换双方筛选" aria-label="交换双方筛选">⇄</button>${select(1,enemy,'对方英雄')}<button onclick="openDirectory()">重置</button></div>`
+ const side=id=>`<span class="side">${icon(cdn+version+'/img/champion/'+id+'.png')}<b>${hero(id).name}</b></span>`
+ $('cards').innerHTML=result.map(([a,b,line])=>`<button class="duel" onclick="battle('${a}','${b}')">${side(a)}<i>VS</i>${side(b)}<span class="tactic">${line}</span><span class="arrow">→</span></button>`).join('')||
+ `<div class="empty">未找到这组对线攻略。试试“鳄鱼打盖伦”，或清除筛选。<br><br><button class="btn" onclick="openDirectory()">查看全部对线</button></div>`
+}
+
 function list(){
+ $('query').placeholder=directory?'搜对局，如 鳄鱼打盖伦':'搜索英雄、称号或别名'
+ $('cards').classList.toggle('duels',directory)
+ document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===(directory?1:fav?2:0)))
+ if(directory)return drawDirectory()
  const result=roster.filter(h=>matches(h,$('query').value))
  $('count').textContent=result.length+' 位英雄'
  $('title').textContent=fav?'我的收藏':'英雄图鉴'
- document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===(fav?2:0)))
+
  $('roles').innerHTML=lanes.map((l,i)=>`<button class="${lane===i?'active':''}" onclick="lane=${i};list()"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${paths[i]}"/></svg>${l}</button>`).join('')+`<button class="${only?'active':''}" onclick="only=!only;list()">${only?'✓ ':''}仅看详细攻略</button>`
  $('cards').innerHTML=result.map(h=>`<article class="tile"><button class="portrait" onclick="detail('${h.id}')"><span aria-hidden="true" class="mono">${h.id[0]}</span>${image(h)}<b>${h.name}</b><small>${h.title}</small></button>${star(h.id)}</article>`).join('')||`<div class="empty">${fav&&!saved.size?'还没有收藏。点击英雄卡片上的星标即可收藏。':'没有匹配的英雄，请更换关键词或筛选条件。'}<br><br><button class="btn" onclick="home()">全部英雄</button></div>`
 }
@@ -32,7 +77,7 @@ function toggle(id,el){
  el.outerHTML=star(id)
  if(fav)list()
 }
-function reset(f){fav=f;lane=0;only=false;$('query').value='';list();window.scrollTo(0,0)}
+function reset(f){directory=false;fav=f;lane=0;only=false;$('query').value='';list();window.scrollTo(0,0)}
 function home(){reset(false)}
 function favorites(){reset(true)}
 function show(html){
@@ -43,6 +88,10 @@ function show(html){
 // Starting skills, max order, starting item, two core items, situational choice,
 // keystone, secondary path and the reason behind each recommendation.
 const builds={
+ Aatrox:['QEW','QEW',1055,3071,3053,6333,8010,8400,'黑切适合多段物理伤害削甲。第二件血手留出回血时间，物理伤害占比高时补死亡之舞。','多段 Q 之间穿插普攻叠征服者。坚决系可选复苏来强化回复。'],
+ Sett:['EWQ','WQE',1055,6631,3053,3742,8010,8400,'能一直贴身可优先升级 Q。挺进限制对方走位，血手帮你撑到打出第二轮技能，追不上后排时补板甲。','左右拳适合持续打征服者，坚决系增加走近对手前的换血余量。'],
+ Malphite:['QEW','QEW',1054,3068,3075,3110,8229,8400,'这套针对物理普攻阵容。日炎补清线，反甲针对普攻回血，冰心应对高攻速。面对法伤优先补魔抗。','Q 的减速方便彗星命中，副系坚决加强抗压。蓝量不足时优先保证能开大。'],
+ Ornn:['QWE','WEQ',1054,3068,3075,3110,8437,8300,'物理上单可从日炎开始。敌方普攻回复高再考虑反甲，普攻输出多可补冰心。对线法师优先换成魔抗装。','不灭适合打出易碎后短换血。启迪系的鞋子能省经济，需要早买鞋躲技能时避免选它。'],
  Renekton:['QEW','QEW',1055,3071,3053,6333,8010,8400,'先用 Q 稳住血量。对手开始堆甲时做黑切，第二件补血手提高进场容错。物理爆发高再考虑死亡之舞。','红怒 W 能快速积累征服者层数。副系坚决让你在第二轮技能转好前更容易站住。'],
  Camille:['WEQ','QEW',1054,3078,3074,3053,8437,8000,'用 W 外圈补刀，三相配合两段 Q，贪欲补清线和续航。需要进场锁后排就补血手。','借被动护盾打不灭短换血，打完后退。精密系用来补持续作战能力。'],
  Gnar:['QWE','QWE',1055,3078,3071,3053,8021,8400,'用 Q 控距离，三相配合普攻拉扯。对面前排护甲高再出黑切，团战先手可以补血手。','迅捷步法触发后借移速拉开，坚决系提高小纳尔的换血容错。'],
@@ -54,7 +103,7 @@ const builds={
  Riven:['QEW','QEW',1055,3161,3071,6333,8010,8200,'青龙刀侧重多轮基础技能。对面早出护甲可以先做黑切，团战容易被物理爆发秒杀则补死亡之舞。','技能间穿插普攻叠征服者。巫术系可选超然，缩短两轮技能之间的空档。'],
  Mordekaiser:['QEW','QEW',1056,3116,6653,3157,8010,8400,'冰杖让被动更容易持续命中，面具适合打高血量目标。进场后容易被集火可以补沙漏。','靠被动维持长时间交战，选征服者。坚决系可选复苏强化护盾与回复。']
 }
-const labels={1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
+const labels={3068:'日炎圣盾',3075:'荆棘之甲',1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
 function sequence(start,order){
  const points=[...start], ranks={Q:1,W:1,E:1}
  for(let level=4;level<=18;level++){
@@ -183,9 +232,9 @@ function battle(a='Renekton',b){
  const options=(ids,id)=>ids.map(k=>`<option value="${k}" ${k===id?'selected':''}>${hero(k).name}</option>`).join('')
  show(`<div class="body"><div class="eyebrow">上路　/　对线攻略</div><h2>${hero(a).name} vs ${hero(b).name}</h2>
  <div class="pick"><select aria-label="我方英雄" onchange="battle(this.value)">${options(choices,a)}</select>${reverse?`<button aria-label="切换对方视角" title="切换对方视角" onclick="battle('${b}','${a}')">⇄</button>`:'VS'}<select aria-label="对方英雄" onchange="battle('${a}',this.value)">${options(opponents,b)}</select></div>
- <div class="note">左侧为我方，仅列出已收录的 ${matchups.length} 篇攻略。以双方发育接近、无打野介入为前提。</div>
+ <div class="note">左侧为我方，点 ⇄ 换边。以下假设发育接近、打野未介入。</div>
  <h3>${m[2]}</h3>${m.slice(3).map((s,i)=>`<div class="step"><b>${['开局','三级后','六级后','撤退信号'][i]}</b><p>${s}</p></div>`).join('')}
- <div class="row"><button class="btn primary" onclick="detail('${a}')">我方打法</button><button class="btn" onclick="detail('${b}')">对手打法</button></div></div>`)
+ <div class="row"><button class="btn primary" onclick="detail('${a}')">我方打法</button><button class="btn" onclick="detail('${b}')">对手打法</button><button class="btn" onclick="if(directory)panel.close();else openDirectory()">对线目录</button></div></div>`)
 }
 $('query').oninput=list
 panel.onclick=e=>{if(e.target===panel)panel.close()}

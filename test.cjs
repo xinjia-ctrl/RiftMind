@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const elements={},storage={}
-const stub={getElementById(id){return elements[id]??={value:'',style:{},classList:{add(){}},showModal(){this.open=true},close(){this.open=false}}},querySelectorAll(){return []}}
+const stub={getElementById(id){return elements[id]??={value:'',style:{},classList:{add(){},toggle(){}},showModal(){this.open=true},close(){this.open=false}}},querySelectorAll(){return []}}
 const ctx=vm.createContext({document:stub,localStorage:{setItem(k,v){storage[k]=v},getItem(k){return storage[k]}},window:{scrollTo(){}},assert,console,AbortController,setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')}})
 for(const file of ['roster.js','guides.js','app.js'])vm.runInContext(fs.readFileSync(__dirname+'/'+file,'utf8'),ctx)
 vm.runInContext(`
@@ -12,5 +12,26 @@ for(const [a,b,...text] of matchups){assert(guides[a]&&guides[b]);assert.equal(t
 for(const h of roster){detail(h.id);assert(content.innerHTML.includes(h.name))}
 for(let i=1;i<=5;i++){lane=i;list();assert(roster.some(h=>matches(h,'')))}
 home();toggle('Gnar',{});favorites();assert.equal($('count').textContent,'1 位英雄');toggle('Gnar',{});assert.equal(saved.size,0)
+const keys=new Set(matchups.map(([a,b])=>a+'/'+b))
+assert.equal(keys.size,matchups.length)
+for(const [a,b] of matchups){
+ assert.notEqual(a,b);assert(keys.has(b+'/'+a))
+ assert.equal(findPairs('',a,b).length,1)
+}
+for(const [id,build] of Object.entries(builds)){
+ assert(guides[id]);assert(build.slice(2,8).every(v=>labels[v]))
+ const levels=sequence(...build),ranks={Q:0,W:0,E:0,R:0}
+ levels.forEach((k,i)=>{ranks[k]++;if(k==='R')assert([6,11,16].includes(i+1));else assert(ranks[k]<=Math.ceil((i+1)/2))})
+ assert.deepEqual(ranks,{Q:5,W:5,E:5,R:3})
+}
+assert.equal(findPairs('鳄鱼打盖伦').length,1)
+assert.equal(findPairs('剑魔 vs 剑姬')[0][0],'Aatrox')
+assert.equal(findPairs('武器 青钢影')[0][0],'Jax')
+assert.equal(findPairs('石头人对线纳尔')[0][1],'Gnar')
+openDirectory();filterSide(0,'Ornn');filterSide(1,'Camille')
+assert.equal($('count').textContent,'1 篇')
+swapSides();assert.equal(ally,'Camille')
+filterSide(1,'Camille');assert($('cards').innerHTML.includes('未找到'))
+home();assert.equal($('count').textContent,'173 位英雄')
 console.log(roster.length,Object.keys(guides).length,matchups.length,'OK')
 `,ctx)

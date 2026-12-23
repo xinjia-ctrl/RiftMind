@@ -9,10 +9,10 @@
 <body>
 <header><div class="wrap bar">
 <button class="logo" onclick="home()"><svg viewBox="0 0 48 48" width="40" fill="currentColor"><path d="M24 1 36 13 24 45 12 13zM2 9l9 6 9 29L6 24zm44 0-9 6-9 29 14-20z"/><path fill="#111922" d="M24 8l6 7-6 17-6-17z"/></svg>RiftMind</button>
-<nav><button onclick="home()">英雄图鉴</button><button onclick="battle()">对线攻略</button><button onclick="favorites()">我的收藏</button></nav>
+<nav><button onclick="home()">英雄图鉴</button><button onclick="openDirectory()">对线攻略</button><button onclick="favorites()">我的收藏</button></nav>
 <span id="status">本地图鉴</span></div></header>
 <main class="wrap">
-<section id="banner"></section>
+
 <section class="heading"><h1 id="title">英雄图鉴</h1><span id="count"></span>
 <label class="search"><svg viewBox="0 0 24 24" width="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="搜索英雄、称号或别名" aria-label="搜索英雄"><kbd>/</kbd></label></section>
 <div class="filters" id="roles"></div>
