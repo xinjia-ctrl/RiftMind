@@ -138,3 +138,10 @@ main{position:relative}.filters button:last-child{position:absolute;right:0;top:
  .ban-line{grid-template-columns:36px 1fr;gap:10px}.ban-line img{width:36px;height:36px}
  .ban-name{gap:6px}.ban-head span,.ban-name small{font-size:12px}
 }
+.perspective{display:flex;gap:20px;align-items:baseline}
+.perspective button{font-weight:600;color:var(--quiet);font-size:14px}
+.perspective button[aria-pressed=true]{font-size:16px;color:var(--red)}
+.perspective button:hover,.pick-link:hover{color:var(--red)}
+.risk{font-size:13px;color:var(--quiet);line-height:1.65}
+.pick-link{font-size:13px;margin-top:7px;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:530px){.perspective{gap:12px}.perspective button[aria-pressed=true]{font-size:15px}}

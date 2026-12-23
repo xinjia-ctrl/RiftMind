@@ -55,10 +55,41 @@ function drawDirectory(){
  `<div class="empty">未找到这组对线攻略。试试“鳄鱼打盖伦”，或清除筛选。<br><br><button class="btn" onclick="openDirectory()">查看全部对线</button></div>`
 }
 
-function banPanel(id){
+function adviceHeader(id,mode){
+ const h=hero(id)
+ return `<div class="ban-head"><div class="perspective" role="group" aria-label="选人视角">
+ ${['建议 Ban','对面选了，拿谁打？'].map((name,i)=>`<button aria-pressed="${mode===i}" onclick="switchAdvice(this,'${id}',${i})">${name}</button>`).join('')}
+ </div><span>${lanes[h.roles[0]]} · ${h.name}　/　对位经验</span></div>`
+}
+function switchAdvice(button,id,mode){
+ const box=button.closest('.ban-panel')
+ box.innerHTML=mode?pickContent(id):banContent(id)
+ box.querySelector('[aria-pressed="true"]').focus({preventScroll:true})
+}
+function pickContent(id){
+ const rows=counterPicks[id]||[]
+ return adviceHeader(id,1)+rows.map(({ours,plan,risk})=>{
+  const h=hero(ours),match=matchups.find(([a,b])=>a===ours&&b===id)
+  const guide=match?`<button onclick="battle('${ours}','${id}')">对线攻略 →</button>`:''
+  return `<div class="ban-line">${icon(cdn+version+'/img/champion/'+ours+'.png')}
+    <div><div class="ban-name"><strong>${h.name}</strong><small>${h.title}</small>${saved.has(ours)?'<span>★ 已收藏</span>':''}${guide}</div>
+    <p>${plan}</p><div class="risk">注意：${risk}</div>
+    <button class="pick-link" onclick="detail('${ours}')">查看${h.name} →</button></div></div>`
+ }).join('')
+}
+function banPanel(id,mode=0){
+ if(!banAdvice[id])return ''
+ return `<section class="ban-panel">${mode?pickContent(id):banContent(id)}</section>`
+}
+function heroQuery(raw){
+ const text=raw.trim().replace(/[？?]+$/,'')
+ const q=text.replace(/^(?:对面选了|对面选|对面是|对面|怎么打|谁克制|用谁打|拿谁打|谁好打)\s*/,'').replace(/\s*(?:怎么打|拿谁打|用谁打|怕谁|被谁克制)$/,'')
+ return q&&q!==text?{q,mode:1}:{q:text,mode:0}
+}
+
+function banContent(id){
  const rows=banAdvice[id]
  if(!rows)return ''
- const me=hero(id)
  const body=rows.map(({target,why,reply},i)=>{
   const h=hero(target)
   const short=({Aatrox:'剑魔',Fiora:'剑姬',Jax:'武器大师',DrMundo:'蒙多',Renekton:'鳄鱼',Malphite:'石头人',Darius:'诺手',Mordekaiser:'铁男',Irelia:'刀妹',Blitzcrank:'机器人',Camille:'青钢影',Kindred:'千珏'})[target]||h.name
@@ -70,21 +101,23 @@ function banPanel(id){
    <p>${why}</p><details><summary>没禁到怎么打？</summary><p>${reply}</p></details></div>
   </div>`
  }).join('')
- return `<section class="ban-panel"><div class="ban-head"><b>建议 Ban</b><span>${lanes[me.roles[0]]} · ${me.name}　/　对位经验</span></div>${body}</section>`
+ return adviceHeader(id,0)+body
 }
 function singleBan(result){
- const q=norm($('query').value)
+ const query=heroQuery($('query').value)
+ const q=norm(query.q)
  if(!q)return ''
  const found=result.length===1?result[0]:result.find(h=>[h.id,h.name,h.title,...h.aliases].some(x=>norm(x)===q))
- return found?banPanel(found.id):''
+ return found?banPanel(found.id,query.mode):''
 }
 
 function list(){
- $('query').placeholder=directory?'搜对局，如 鳄鱼打盖伦':'搜索英雄、称号或别名'
+ $('query').placeholder=directory?'搜对局，如 鳄鱼打盖伦':'搜英雄，或问「谁克制蒙多」'
  $('cards').classList.toggle('duels',directory)
  document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===(directory?1:fav?2:0)))
  if(directory)return drawDirectory()
- const result=roster.filter(h=>matches(h,$('query').value))
+ const {q}=heroQuery($('query').value)
+ const result=roster.filter(h=>matches(h,q))
  $('count').textContent=result.length+' 位英雄'
  $('title').textContent=fav?'我的收藏':'英雄图鉴'
 
@@ -112,6 +145,7 @@ function show(html){
 // Starting skills, max order, starting item, two core items, situational choice,
 // keystone, secondary path and the reason behind each recommendation.
 const builds={
+ Gwen:['QEW','QEW',1056,3115,4633,3157,8010,8400,'纳什之牙方便攒层和拆塔，峡谷制造者适合持续交战。对面爆发高时用沙漏等下一轮技能。','普攻穿插针线叠征服者。副系坚决按对方的消耗或爆发选择复苏之风或骸骨镀层。'],
  DrMundo:['QEW','EQW',1054,3084,3083,3065,8437,8300,'多兰盾起手。对手允许你近身叠层时考虑心之钢，频繁被消耗时先稳住抗性。狂徒看额外生命值门槛，对面魔法伤害多时再补振奋。','能安全贴身才打不灭，别为了符文牺牲补刀。副系启迪可选行近速率，借 Q 的减速追击。'],
  Aatrox:['QEW','QEW',1055,3071,3053,6333,8010,8400,'黑切适合多段物理伤害削甲。第二件血手留出回血时间，物理伤害占比高时补死亡之舞。','多段 Q 之间穿插普攻叠征服者。坚决系可选复苏来强化回复。'],
  Sett:['EWQ','WQE',1055,6631,3053,3742,8010,8400,'能一直贴身可优先升级 Q。挺进限制对方走位，血手帮你撑到打出第二轮技能，追不上后排时补板甲。','左右拳适合持续打征服者，坚决系增加走近对手前的换血余量。'],
@@ -128,7 +162,7 @@ const builds={
  Riven:['QEW','QEW',1055,3161,3071,6333,8010,8200,'青龙刀侧重多轮基础技能。对面早出护甲可以先做黑切，团战容易被物理爆发秒杀则补死亡之舞。','技能间穿插普攻叠征服者。巫术系可选超然，缩短两轮技能之间的空档。'],
  Mordekaiser:['QEW','QEW',1056,3116,6653,3157,8010,8400,'冰杖让被动更容易持续命中，面具适合打高血量目标。进场后容易被集火可以补沙漏。','靠被动维持长时间交战，选征服者。坚决系可选复苏强化护盾与回复。']
 }
-const labels={3084:'心之钢',3083:'狂徒铠甲',3065:'振奋盔甲',3068:'日炎圣盾',3075:'荆棘之甲',1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
+const labels={3115:"纳什之牙",4633:"峡谷制造者",3084:'心之钢',3083:'狂徒铠甲',3065:'振奋盔甲',3068:'日炎圣盾',3075:'荆棘之甲',1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
 function sequence(start,order){
  const points=[...start], ranks={Q:1,W:1,E:1}
  for(let level=4;level<=18;level++){

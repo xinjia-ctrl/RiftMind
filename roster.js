@@ -130,7 +130,7 @@ Smolder 43 斯莫德 炽炎雏龙 小火龙
 Sona 5 娑娜 琴瑟仙女 琴女
 Soraka 5 索拉卡 众星之子 奶妈
 Swain 534 斯维因 诺克萨斯统领 乌鸦
-Sylas 32 塞拉斯 解脱者
+Sylas 321 塞拉斯 解脱者
 Syndra 3 辛德拉 暗黑元首 球女
 TahmKench 15 塔姆 河流之王 蛤蟆
 Taliyah 32 塔莉垭 岩雀

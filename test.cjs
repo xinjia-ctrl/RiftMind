@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const elements={},storage={}
 const stub={getElementById(id){return elements[id]??={value:'',style:{},classList:{add(){},toggle(){}},showModal(){this.open=true},close(){this.open=false}}},querySelectorAll(){return []}}
 const ctx=vm.createContext({document:stub,localStorage:{setItem(k,v){storage[k]=v},getItem(k){return storage[k]}},window:{scrollTo(){}},assert,console,AbortController,setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')}})
-for(const file of ['roster.js','guides.js','bans.js','app.js'])vm.runInContext(fs.readFileSync(__dirname+'/'+file,'utf8'),ctx)
+for(const file of ['roster.js','guides.js','bans.js','picks.js','app.js'])vm.runInContext(fs.readFileSync(__dirname+'/'+file,'utf8'),ctx)
 vm.runInContext(`
 assert.equal(roster.length,173)
 assert.equal(new Set(roster.map(h=>h.id)).size,173)
@@ -31,6 +31,26 @@ for(const name of ['蒙多','Dr. Mundo','祖安狂人']){
 detail('DrMundo');assert(content.innerHTML.includes('建议 Ban'))
 assert.equal(findPairs('蒙多打剑魔').length,1)
 home();assert(!$('cards').innerHTML.includes('建议 Ban'))
+assert.equal(Object.keys(counterPicks).length,roster.length)
+for(const h of roster){
+ const choices=counterPicks[h.id]
+ assert(choices?.length,h.id)
+ assert.equal(new Set(choices.map(r=>r.ours)).size,choices.length)
+ for(const {ours,plan,risk} of choices){
+  assert.notEqual(ours,h.id)
+  assert(hero(ours).roles.includes(h.roles[0]),h.id+' vs '+ours)
+  assert(pickContent(h.id).includes(plan)&&risk)
+ }
+}
+for(const q of ['谁克制蒙多','对面选了蒙多','蒙多怎么打？','拿谁打Dr. Mundo']){
+ $('query').value=q;list()
+ const html=$('cards').innerHTML
+ assert(html.includes('压补刀就选剑魔')&&html.includes('长回合就选格温'))
+ assert(html.includes("battle('Aatrox','DrMundo')")&&html.includes("battle('Gwen','DrMundo')"))
+}
+assert.equal(heroQuery('蒙多').mode,0)
+assert.equal(heroQuery('打野').mode,0)
+home()
 const keys=new Set(matchups.map(([a,b])=>a+'/'+b))
 assert.equal(keys.size,matchups.length)
 for(const [a,b] of matchups){
