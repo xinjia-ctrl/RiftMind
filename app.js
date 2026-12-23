@@ -55,6 +55,30 @@ function drawDirectory(){
  `<div class="empty">未找到这组对线攻略。试试“鳄鱼打盖伦”，或清除筛选。<br><br><button class="btn" onclick="openDirectory()">查看全部对线</button></div>`
 }
 
+function banPanel(id){
+ const rows=banAdvice[id]
+ if(!rows)return ''
+ const me=hero(id)
+ const body=rows.map(({target,why,reply},i)=>{
+  const h=hero(target)
+  const short=({Aatrox:'剑魔',Fiora:'剑姬',Jax:'武器大师',DrMundo:'蒙多',Renekton:'鳄鱼',Malphite:'石头人',Darius:'诺手',Mordekaiser:'铁男',Irelia:'刀妹',Blitzcrank:'机器人',Camille:'青钢影',Kindred:'千珏'})[target]||h.name
+  const link=matchups.some(([a,b])=>a===id&&b===target)
+   ?`<button onclick="battle('${id}','${target}')">对线攻略 →</button>`:''
+  return `<div class="ban-line">
+   ${icon(cdn+version+'/img/champion/'+target+'.png')}
+   <div><div class="ban-name"><span>${i?'备选':'优先禁用'}</span><strong>${short}</strong>${short===h.name?'':'<small>'+h.name+'</small>'}${link}</div>
+   <p>${why}</p><details><summary>没禁到怎么打？</summary><p>${reply}</p></details></div>
+  </div>`
+ }).join('')
+ return `<section class="ban-panel"><div class="ban-head"><b>建议 Ban</b><span>${lanes[me.roles[0]]} · ${me.name}　/　对位经验</span></div>${body}</section>`
+}
+function singleBan(result){
+ const q=norm($('query').value)
+ if(!q)return ''
+ const found=result.length===1?result[0]:result.find(h=>[h.id,h.name,h.title,...h.aliases].some(x=>norm(x)===q))
+ return found?banPanel(found.id):''
+}
+
 function list(){
  $('query').placeholder=directory?'搜对局，如 鳄鱼打盖伦':'搜索英雄、称号或别名'
  $('cards').classList.toggle('duels',directory)
@@ -65,7 +89,7 @@ function list(){
  $('title').textContent=fav?'我的收藏':'英雄图鉴'
 
  $('roles').innerHTML=lanes.map((l,i)=>`<button class="${lane===i?'active':''}" onclick="lane=${i};list()"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${paths[i]}"/></svg>${l}</button>`).join('')+`<button class="${only?'active':''}" onclick="only=!only;list()">${only?'✓ ':''}仅看详细攻略</button>`
- $('cards').innerHTML=result.map(h=>`<article class="tile"><button class="portrait" onclick="detail('${h.id}')"><span aria-hidden="true" class="mono">${h.id[0]}</span>${image(h)}<b>${h.name}</b><small>${h.title}</small></button>${star(h.id)}</article>`).join('')||`<div class="empty">${fav&&!saved.size?'还没有收藏。点击英雄卡片上的星标即可收藏。':'没有匹配的英雄，请更换关键词或筛选条件。'}<br><br><button class="btn" onclick="home()">全部英雄</button></div>`
+ $('cards').innerHTML=singleBan(result)+result.map(h=>`<article class="tile"><button class="portrait" onclick="detail('${h.id}')"><span aria-hidden="true" class="mono">${h.id[0]}</span>${image(h)}<b>${h.name}</b><small>${h.title}</small></button>${star(h.id)}</article>`).join('')||`<div class="empty">${fav&&!saved.size?'还没有收藏。点击英雄卡片上的星标即可收藏。':'没有匹配的英雄，请更换关键词或筛选条件。'}<br><br><button class="btn" onclick="home()">全部英雄</button></div>`
 }
 function star(id){
  const yes=saved.has(id)
@@ -88,6 +112,7 @@ function show(html){
 // Starting skills, max order, starting item, two core items, situational choice,
 // keystone, secondary path and the reason behind each recommendation.
 const builds={
+ DrMundo:['QEW','EQW',1054,3084,3083,3065,8437,8300,'多兰盾起手。对手允许你近身叠层时考虑心之钢，频繁被消耗时先稳住抗性。狂徒看额外生命值门槛，对面魔法伤害多时再补振奋。','能安全贴身才打不灭，别为了符文牺牲补刀。副系启迪可选行近速率，借 Q 的减速追击。'],
  Aatrox:['QEW','QEW',1055,3071,3053,6333,8010,8400,'黑切适合多段物理伤害削甲。第二件血手留出回血时间，物理伤害占比高时补死亡之舞。','多段 Q 之间穿插普攻叠征服者。坚决系可选复苏来强化回复。'],
  Sett:['EWQ','WQE',1055,6631,3053,3742,8010,8400,'能一直贴身可优先升级 Q。挺进限制对方走位，血手帮你撑到打出第二轮技能，追不上后排时补板甲。','左右拳适合持续打征服者，坚决系增加走近对手前的换血余量。'],
  Malphite:['QEW','QEW',1054,3068,3075,3110,8229,8400,'这套针对物理普攻阵容。日炎补清线，反甲针对普攻回血，冰心应对高攻速。面对法伤优先补魔抗。','Q 的减速方便彗星命中，副系坚决加强抗压。蓝量不足时优先保证能开大。'],
@@ -103,7 +128,7 @@ const builds={
  Riven:['QEW','QEW',1055,3161,3071,6333,8010,8200,'青龙刀侧重多轮基础技能。对面早出护甲可以先做黑切，团战容易被物理爆发秒杀则补死亡之舞。','技能间穿插普攻叠征服者。巫术系可选超然，缩短两轮技能之间的空档。'],
  Mordekaiser:['QEW','QEW',1056,3116,6653,3157,8010,8400,'冰杖让被动更容易持续命中，面具适合打高血量目标。进场后容易被集火可以补沙漏。','靠被动维持长时间交战，选征服者。坚决系可选复苏强化护盾与回复。']
 }
-const labels={3068:'日炎圣盾',3075:'荆棘之甲',1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
+const labels={3084:'心之钢',3083:'狂徒铠甲',3065:'振奋盔甲',3068:'日炎圣盾',3075:'荆棘之甲',1054:'多兰之盾',1055:'多兰之刃',1056:'多兰之戒',3071:'黑色切割者',3053:'斯特拉克的挑战护手',6333:'死亡之舞',3078:'三相之力',3074:'贪欲九头蛇',6653:'兰德里的折磨',3157:'中娅沙漏',3135:'虚空之杖',3110:'冰霜之心',6631:'挺进破坏者',3742:'亡者的板甲',3046:'幻影之舞',3161:'朔极之矛',3116:'瑞莱的冰晶节杖',8010:'征服者',8437:'不灭之握',8021:'迅捷步法',8229:'奥术彗星',8000:'精密',8400:'坚决',8300:'启迪',8200:'巫术'}
 function sequence(start,order){
  const points=[...start], ranks={Q:1,W:1,E:1}
  for(let level=4;level<=18;level++){
@@ -203,7 +228,7 @@ function detail(id){
  opened=id
  const h=hero(id),g=guides[id],pairs=matchups.filter(m=>m[0]===id)
  show(`<div class="cover">${image(h,true)}<div class="eyebrow">${h.id.toUpperCase()}</div><h2>${h.name}</h2>${h.title}　/　${[...h.roles].map(n=>lanes[n]).join(' · ')}</div>
- <div class="body"><div class="chapters">${['打法与技能','出装加点','装备库','符文库','皮肤'].map((title,i)=>i===1&&!builds[id]?'':`<button aria-pressed="${i===0}" data-i="${i}" onclick="chapter('${id}',${i})">${title}</button>`).join('')}</div><div id="overview">${g?`<div class="row">${pairs.map(m=>`<button class="btn" onclick="battle('${id}','${m[1]}')">对线 ${hero(m[1]).name} →</button>`).join('')}</div>
+ <div class="body"><div class="chapters">${['打法与技能','出装加点','装备库','符文库','皮肤'].map((title,i)=>i===1&&!builds[id]?'':`<button aria-pressed="${i===0}" data-i="${i}" onclick="chapter('${id}',${i})">${title}</button>`).join('')}</div><div id="overview">${banPanel(id)}${g?`<div class="row">${pairs.map(m=>`<button class="btn" onclick="battle('${id}','${m[1]}')">对线 ${hero(m[1]).name} →</button>`).join('')}</div>
  <h3>${g[0]}</h3><p>${g[1]}</p><h3>连招练习</h3><p class="combo">${g[2]}</p><p>${g[3]}</p><h3>团战思路</h3><p>${g[4]}</p><h3>常见失误</h3><p>${g[5]}</p>`:'<div class="note">基础图鉴 · 此英雄尚未收录详细打法。</div>'}
  <section id="skills"></section></div><div id="extra"></div><div class="row"><button class="btn" onclick="panel.close()">返回图鉴</button><a target="_blank" rel="noopener" href="https://www.leagueoflegends.com/en-us/champions/${({MonkeyKing:'wukong',Renata:'renata-glasc',Nunu:'nunu',JarvanIV:'jarvan-iv',AurelionSol:'aurelion-sol',DrMundo:'dr-mundo',TahmKench:'tahm-kench',MasterYi:'master-yi',LeeSin:'lee-sin',XinZhao:'xin-zhao',MissFortune:'miss-fortune',TwistedFate:'twisted-fate'})[id]||id.toLowerCase()}/">官方英雄页 ↗</a></div></div>`)
  skills(id)
