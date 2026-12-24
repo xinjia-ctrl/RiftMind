@@ -1,0 +1,36 @@
+*{box-sizing:border-box}
+body{margin:0;color:#302d28;background:#f7f6f2;font:15px/1.6 -apple-system,"PingFang SC",sans-serif}
+header,.top,footer,nav,.row{display:flex;align-items:center;gap:16px}
+header{height:68px;padding:0 max(4vw,(100vw - 1080px)/2);border-bottom:1px solid #ddd9d0;background:white}
+strong{font: bold 25px Georgia;color:#912e22}
+a{margin-left:auto;color:inherit;text-decoration:none}
+main{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:230px 1fr;gap:48px;padding:30px 20px}
+aside{position:sticky;top:24px;height:calc(100vh - 130px);display:flex;flex-direction:column;gap:14px}
+#list{overflow:auto}
+button,input,select,textarea{font:inherit;color:inherit;border-radius:5px;padding:9px 12px}
+button{background:transparent;border:none;cursor:pointer}
+button:hover{background:#eeeae3}
+button:disabled{opacity:.5;cursor:default}
+#list button{display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:2px}
+#list .active{background:#f2e2db;color:#982e21;font-weight:600}
+small,#msg{font-size:13px;color:#746c61}
+h1{font:600 29px/1.4 "Songti SC",serif;margin:0}
+#source{margin-left:auto;color:#356653}
+nav{margin:16px 0;border-bottom:1px solid #dedbd4;gap:22px}
+nav button{border-radius:0;padding:10px 0;border-bottom:3px solid transparent}
+nav .active{border-color:#a93725;color:#982e21;font-weight:bold}
+fieldset,section{min-width:0;padding:0;margin:0;border:0}
+article{background:white;border:1px solid #e3dfd6;border-radius:8px;padding:20px 24px;margin-bottom:14px}
+.row{justify-content:space-between;font-weight:600}
+.row button{font-size:13px;color:#923322}
+label{display:block;font-size:14px;margin-top:14px;color:#675c51}
+input,select,textarea{width:100%;background:#fff;border:1px solid #d9d5cd;color:#292823}
+textarea{display:block;resize:vertical;min-height:76px}
+label>*{margin-top:5px}
+:focus-visible{outline:2px solid #a64430}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+footer{position:sticky;bottom:0;padding:14px 0;background:#f7f6f2;border-top:1px solid #ddd9d0;margin-top:20px}
+#msg{margin-right:auto}
+#save{background:#962f22;color:white;padding:9px 22px}
+#form>button{color:#912e22;font-weight:600}
+@media(max-width:730px){main{display:block;padding:14px}aside{height:auto;position:static;margin-bottom:18px}#list{display:flex}#list button{width:auto;white-space:nowrap}#list small,header small{display:none}nav{gap:12px;font-size:14px}article{padding:14px}footer{gap:4px}#save{white-space:nowrap;padding:9px 12px}}
