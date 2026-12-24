@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<title>攻略编辑 · RiftMind</title>
+<link rel="stylesheet" href="admin.css">
+<header><strong>RiftMind</strong>攻略编辑 <small>v0.9</small><a href="/" target="_blank" rel="noopener">查看图鉴 ↗</a></header>
+<main>
+<aside><input id="query" type="search" aria-label="搜索英雄" placeholder="搜索英雄、别名"><div id="list"></div></aside>
+<section>
+<div class="top"><h1 id="name">载入图鉴…</h1><small id="source"></small><button id="history" disabled>修改历史</button></div>
+<nav id="tabs"></nav>
+<fieldset id="form"></fieldset>
+<footer><span role="status" id="msg"></span><button id="reset" disabled>还原</button><button id="save" disabled>检查并保存</button></footer>
+</section>
+</main>
+<dialog id="review" aria-labelledby="heading">
+<div class="row"><h2 id="heading"></h2><button id="close">关闭</button></div>
+<div id="versions"></div>
+<div id="diff"></div>
+<div class="row bottom"><small id="summary"></small><button id="apply" disabled>确认保存</button></div>
+</dialog>
+<script src="admin.js"></script>
+</html>
