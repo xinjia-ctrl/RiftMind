@@ -3,3 +3,7 @@
 node_modules/
 .env
 .env.local
+.mysql-password
+.idea/
+target/
+dist/

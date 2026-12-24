@@ -1,0 +1,80 @@
+# RiftMind · 峡谷智库
+
+一款本地运行的《英雄联盟》中文攻略工具。选人时搜「蒙多」看优先禁用的英雄，搜「谁克制蒙多」看反选和风险，进入对线攻略后还能切换双方视角。
+
+**Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
+
+## 收录内容
+
+| 内置资料 | 数量 | 可以查什么 |
+| --- | ---: | --- |
+| 英雄 | 173 | 名称、称号、别名、位置、收藏 |
+| 禁用建议 | 174 | 优先级、克制原因、没禁到怎么打 |
+| 反选建议 | 186 | 选谁、怎么打、有什么风险 |
+| 详细打法 | 16 | 加点、出装、符文、连招和团战 |
+| 单向对线攻略 | 36 | 开局、三级后、六级后和撤退信号 |
+
+建议来自项目内置攻略，未接入实时排位胜率。具体技能和装备以当前游戏版本为准。
+
+## 快速体验
+
+仅浏览图鉴可直接打开根目录的 [index.html](index.html)。攻略正文已内嵌，原画、技能等在线资源依赖 Riot CDN。双击网页使用内置副本，不读取本地数据库。
+
+**完整模式**需要 JDK 17、Maven 和带 Compose 的 Docker Desktop。首次安装需要联网。启动 Docker Desktop 后，在 Mac 上双击根目录的 `start.command`，或在项目根目录运行以下命令。
+
+```bash
+./start.command
+```
+
+看到 `Started RiftMind` 后，打开 [英雄图鉴](http://127.0.0.1:8098/) 或 [攻略编辑](http://127.0.0.1:8098/admin.html)。页面右上角显示 MySQL 即表示已连通。服务仅监听本机，编辑接口没有账号认证，请勿暴露到公网。
+
+| 命令 | 用途 |
+| --- | --- |
+| `./start.command` | 启动或复用 Docker 中的 MySQL 和本地应用 |
+| `./start.command --existing` | 使用已运行的本地 MySQL 容器，跳过 Docker 操作 |
+| `./start.command --readonly` | 使用内置数据，不启用编辑接口 |
+| `./start.command --check` | 离线验证接口、导入、编辑冲突、回滚和版本恢复 |
+| `docker compose stop mysql` | 停止数据库，保留数据卷 |
+
+在服务终端按 Control+C 停止 Java 进程。收藏保存在浏览器中，不同端口和浏览器之间独立。
+
+## 从 v0.7–v0.9 升级
+
+1. 保留原来的 `v07/.mysql-password` 和 `riftmind_db_data` 数据卷，升级前备份数据库。旧版 8096 和 8097 服务可在对应终端按 Control+C 停止。
+2. 在原目录更新代码，已有容器运行时可直接用 `./start.command --existing`。启动脚本优先读取旧版密码文件。换目录后可将其安全复制为新目录的 `.mysql-password`，切勿提交。
+3. 访问 8098。新库首次导入内置资料，已有英雄数据会保留。新后台会创建历史表，首次修改时保存原稿，无法追溯历史功能启用前的每次编辑。
+
+默认数据库端口为 3307，账号及库名均为 riftmind。使用自己管理的 MySQL 时，提供环境变量 `RIFTMIND_DB_URL`、`RIFTMIND_DB_USER`、`RIFTMIND_DB_PASSWORD`，指定独立的 utf8mb4 数据库。请勿将密码写进仓库。
+
+## 编辑流程
+
+搜索英雄后点击「攻略编辑」，页面会定位到该英雄。修改 Ban、反选、出装或对线，点击「检查并保存」逐项确认差异。点击「查看图鉴」回到同一英雄。已打开的其他页面需要刷新。
+
+「修改历史」按英雄列出快照，每页 20 条。恢复会覆盖该英雄当前的整份攻略，包含移除目标版本之后新增的对线。恢复操作本身会生成新版本。多窗口同时修改时，后提交的窗口会提示冲突。
+
+## 开发与测试
+
+- [web/src](web/src) 是图鉴前端。进入 web 后执行 `npm ci` 和 `npm run dev`，Vite 会把 API 请求转发到 8098。
+- [server/src/main/java/riftmind](server/src/main/java/riftmind) 包含图鉴查询、事务编辑和历史版本接口。
+- [server/src/main/resources/static](server/src/main/resources/static) 包含编辑页面。[catalog.json](server/src/main/resources/catalog.json) 是前端和服务端共用的内置数据源。
+- 更新前端或内置数据后重新构建，并一并提交生成的根目录 index.html。Maven 打包时将其放入应用。
+
+```bash
+(cd web && npm ci && npm run build)
+(cd server && mvn test && mvn package)
+java -jar server/target/riftmind-1.0.0.jar
+```
+
+直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。
+
+### 常用只读接口
+
+| 路径 | 内容 |
+| --- | --- |
+| `GET /api/v1/catalog` | 图鉴及数据来源响应头 X-RiftMind-Source |
+| `GET /api/v1/heroes?q=鳄鱼&lane=1` | 按别名和位置筛选 |
+| `GET /api/v1/heroes/DrMundo` | 蒙多的打法与选人建议 |
+| `GET /api/v1/matchups?ally=Gwen&enemy=DrMundo` | 格温对蒙多 |
+| `GET /api/editor/DrMundo/history` | MySQL 模式下的修改历史 |
+
+RiftMind 为非官方玩家项目，与 Riot Games 无隶属关系。英雄联盟及相关商标归 Riot Games 所有。
