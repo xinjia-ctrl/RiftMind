@@ -19,11 +19,28 @@ public class SqlCatalogTest {
             }
             SqlCatalog.initialize(db,seed);
             assertEquals(seed,SqlCatalog.read(db));
+            for (var hero : seed.heroes()) {
+                assertEquals(6,hero.guide().size(),hero.id());
+                assertEquals(18,hero.build().levels().size(),hero.id());
+                assertEquals(4,hero.build().items().size(),hero.id());
+                for (var item : hero.build().items())
+                    assertTrue(seed.labels().containsKey(item.toString()),hero.id());
+            }
+            assertEquals(1,s.executeUpdate("DELETE FROM rm_guide WHERE hero_id='Ahri'"));
+            assertEquals(1,s.executeUpdate("DELETE FROM rm_build WHERE hero_id='Ahri'"));
+            assertEquals(1,s.executeUpdate("DELETE FROM rm_label WHERE label_id='3865'"));
+            assertEquals(1,s.executeUpdate("UPDATE rm_build SET gear_note='自定义出装' WHERE hero_id='DrMundo'"));
             assertEquals(1,s.executeUpdate("UPDATE rm_advice SET reason_text='实测修改' WHERE hero_id='DrMundo' AND kind='ban' AND seq_no=0"));
             SqlCatalog.initialize(db,seed);
             var catalog = new Catalog(SqlCatalog.read(db));
             assertEquals("实测修改",catalog.hero("DrMundo").bans().get(0).why());
-            assertEquals(16,catalog.search("",0,true).size());
+            var upgraded = SqlCatalog.read(db);
+            SqlCatalog.initialize(db,seed);
+            assertEquals(upgraded,SqlCatalog.read(db));
+            assertEquals("云游图鉴",upgraded.labels().get("3865"));
+            assertEquals("自定义出装",catalog.hero("DrMundo").build().gearNote());
+            assertEquals(new Catalog(seed).hero("Ahri"),catalog.hero("Ahri"));
+            assertEquals(173,catalog.search("",0,true).size());
             assertEquals(1,catalog.matches("Gwen","DrMundo").size());
         }
     }

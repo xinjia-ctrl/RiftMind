@@ -155,11 +155,15 @@ watch(tab, load, { immediate: true })
             ><strong :class="'key' + k">{{ k }}</strong>
           </div>
         </div>
+        <p v-if="h.id === 'Aphelios'">Q、W、E 分别提升攻击力、攻击速度和穿甲，大招自动升级。</p>
+        <p v-else-if="h.id === 'Jayce'">两种形态共用加点，变形技能自动升级。</p>
+        <p v-else-if="h.id === 'Udyr'">四个技能都是基础姿态，这套路线主升 Q，兼顾追击。</p>
+        <p v-else-if="h.id === 'Yuumi'">开局自带一级 W，表中只列手动分配的技能点。</p>
         <h3>出装思路</h3>
         <p>{{ h.build.gearNote }}</p>
         <div class="kit">
           <div v-for="(k, i) in h.build.items" :key="k">
-            <small>{{ ['出门', '核心一', '核心二', '可选'][i] }}</small>
+            <small>{{ ['出门', '先买', '后续', '可选'][i] }}</small>
             <details>
               <summary>
                 <img :src="cdn + version + '/img/item/' + k + '.png'" alt="" />{{

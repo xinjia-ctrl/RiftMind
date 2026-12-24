@@ -108,7 +108,7 @@ function buildForm(form){
   const card=el(form,'article','装备与符文')
   const grid=el(card,'div')
   grid.className='grid'
-  const items=Object.entries(data.labels).filter(([n])=>Number(n)<8000)
+  const items=Object.entries(data.labels).filter(([n])=>Number(n)<8000 || n==='8020')
   b.items.forEach((_,i)=>field(grid,i?'第 '+i+' 件':'出门装',b.items,i,items))
   field(grid,'基石符文',b,'rune',null,true).maxLength=80
   field(grid,'副系',b,'secondary',null,true).maxLength=80

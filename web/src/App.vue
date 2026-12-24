@@ -44,7 +44,7 @@ const heroes = computed(() =>
   catalog.value.heroes.filter(
     (h) =>
       (!lane.value || h.roles.includes(String(lane.value))) &&
-      (!only.value || h.guide.length) &&
+      (!only.value || opponents(h.id).length) &&
       (view.value !== 2 || saved.value.has(h.id)) &&
       matches(h, q.value.q),
   ),
@@ -146,7 +146,7 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ saveError ? '收藏仅本次有效' : source }} · v1.0</span
+        >{{ saveError ? '收藏仅本次有效' : source }} · v1.1</span
       >
     </div>
   </header>
@@ -206,7 +206,7 @@ function clearSelection() {
           {{ l }}
         </button>
         <button :class="{ active: only }" @click="only = !only">
-          {{ only ? '✓ ' : '' }}仅看详细攻略
+          {{ only ? '✓ ' : '' }}有对线攻略
         </button>
       </div>
       <div id="cards">

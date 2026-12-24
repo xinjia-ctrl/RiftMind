@@ -62,7 +62,7 @@ public class Editor {
             p.guide().forEach(s -> text(s));
             text(b.rune(),b.secondary(),b.gearNote(),b.runeNote());
             check(b.rune().length()<=80 && b.secondary().length()<=80);
-            for (Integer item : b.items()) check(item!=null && item>0 && item<8000 && data.labels().containsKey(item.toString()));
+            for (Integer item : b.items()) check(item!=null && item>0 && (item<8000 || item==8020) && data.labels().containsKey(item.toString()));
             for (String key : b.levels()) check(key!=null && key.matches("[QWER]"));
         }
         seen.clear();

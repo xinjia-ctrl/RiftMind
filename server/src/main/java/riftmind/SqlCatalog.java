@@ -23,6 +23,7 @@ final class SqlCatalog {
                 empty = !rows.next();
             }
             if (empty) insert(db, seed);
+            fillMissingGuides(db, seed, empty ? null : read(db));
             Snapshot saved = read(db);
             if (empty && !saved.equals(seed)) throw new SQLException("导入校验失败");
             db.commit();
@@ -41,18 +42,11 @@ final class SqlCatalog {
 
     private static void insert(Connection db, Snapshot data) throws SQLException {
         try (var heroes = db.prepareStatement("INSERT INTO rm_hero VALUES (?,?,?,?,?,?)");
-             var guides = db.prepareStatement("INSERT INTO rm_guide VALUES (?,?)");
-             var builds = db.prepareStatement("INSERT INTO rm_build VALUES (?,?,?,?,?,?,?)");
              var advice = db.prepareStatement("INSERT INTO rm_advice VALUES (?,?,?,?,?,?)");
-             var matches = db.prepareStatement("INSERT INTO rm_matchup VALUES (?,?,?,?,?)");
-             var labels = db.prepareStatement("INSERT INTO rm_label VALUES (?,?)")) {
+             var matches = db.prepareStatement("INSERT INTO rm_matchup VALUES (?,?,?,?,?)")) {
             int seq = 0;
             for (Hero h : data.heroes()) {
                 add(heroes,h.id(),seq++,h.roles(),h.name(),h.title(),JSON.writeValueAsString(h.aliases()));
-                if (!h.guide().isEmpty()) add(guides,h.id(),JSON.writeValueAsString(h.guide()));
-                Build b = h.build();
-                if (b != null) add(builds,h.id(),JSON.writeValueAsString(b.levels()),
-                    JSON.writeValueAsString(b.items()),b.rune(),b.secondary(),b.gearNote(),b.runeNote());
                 int rank = 0;
                 for (Ban x : h.bans()) add(advice,h.id(),"ban",rank++,x.target(),x.why(),x.reply());
                 rank = 0;
@@ -61,13 +55,35 @@ final class SqlCatalog {
             seq = 0;
             for (Match m : data.matches())
                 add(matches,m.ally(),m.enemy(),seq++,m.title(),JSON.writeValueAsString(m.steps()));
-            for (var e : data.labels().entrySet()) add(labels,e.getKey(),e.getValue());
             heroes.executeBatch();
-            guides.executeBatch();
-            builds.executeBatch();
             advice.executeBatch();
             matches.executeBatch();
+        }
+    }
+
+    // 新库和升级共用写入路径。仅补缺失行，不修改已编辑的攻略或历史记录。
+    private static void fillMissingGuides(Connection db, Snapshot seed, Snapshot current) throws SQLException {
+        var existing = new HashMap<String, Hero>();
+        if (current != null) for (Hero h : current.heroes()) existing.put(h.id(), h);
+        try (var labels = db.prepareStatement("INSERT INTO rm_label VALUES (?,?)");
+             var guides = db.prepareStatement("INSERT INTO rm_guide VALUES (?,?)");
+             var builds = db.prepareStatement("INSERT INTO rm_build VALUES (?,?,?,?,?,?,?)")) {
+            for (var e : seed.labels().entrySet()) {
+                if (current == null || !current.labels().containsKey(e.getKey()))
+                    add(labels, e.getKey(), e.getValue());
+            }
+            for (Hero h : seed.heroes()) {
+                Hero old = existing.get(h.id());
+                if (current != null && old == null) continue;
+                if ((old == null || old.guide().isEmpty()) && !h.guide().isEmpty())
+                    add(guides,h.id(),JSON.writeValueAsString(h.guide()));
+                Build b = h.build();
+                if (b != null && (old == null || old.build() == null)) add(builds,h.id(),JSON.writeValueAsString(b.levels()),
+                    JSON.writeValueAsString(b.items()),b.rune(),b.secondary(),b.gearNote(),b.runeNote());
+            }
             labels.executeBatch();
+            guides.executeBatch();
+            builds.executeBatch();
         }
     }
 

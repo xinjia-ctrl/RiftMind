@@ -32,7 +32,7 @@ public class GuideApiTest {
             mvc.perform(get("/api/v1/heroes").param("q","鳄鱼").param("lane","1"))
                .andExpect(jsonPath("$[0].id").value("Renekton"));
             mvc.perform(get("/api/v1/heroes").param("detailed","true"))
-               .andExpect(jsonPath("$.length()").value(16));
+               .andExpect(jsonPath("$.length()").value(173));
             mvc.perform(get("/api/v1/heroes/DrMundo")).andExpect(jsonPath("$.bans[0].target").value("Aatrox"))
                .andExpect(jsonPath("$.picks[1].ours").value("Gwen"));
             mvc.perform(get("/api/v1/matchups").param("ally","Gwen").param("enemy","DrMundo"))
