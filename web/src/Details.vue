@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { addHero, member, removeHero } from './pool'
 import Advice from './Advice.vue'
 import { art, hero, cdn, version, lanes, text, catalog, request, type Hero } from './data'
 const props = defineProps<{ h: Hero; favorites: Set<string> }>()
@@ -100,6 +101,10 @@ watch(tab, load, { immediate: true })
     {{ h.title }}　/　{{ [...h.roles].map((n) => lanes[+n]).join(' · ') }}
   </div>
   <div class="body">
+    <button class="pool-action" :aria-pressed="!!member(h.id)" @click="member(h.id) ? removeHero(h.id) : addHero(h.id)">
+      {{ member(h.id) ? '已在英雄池 · 移除' : '＋ 加入英雄池' }}
+    </button>
+    <p class="personal" v-if="member(h.id)?.note">我的提醒 · {{ member(h.id)?.note }}</p>
     <div class="chapters">
       <template v-for="(name, i) in ['打法与技能', '出装加点', '装备库', '符文库', '皮肤']" :key="name">
         <button v-if="i !== 1 || h.build" :aria-pressed="tab === i" @click="tab = i">{{ name }}</button>

@@ -15,7 +15,10 @@ import {
   type Match,
 } from './data'
 import Advice from './Advice.vue'
+import Pool from './Pool.vue'
+import { pool, member, poolError, focuses } from './pool'
 import Details from './Details.vue'
+const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池']
 const view = ref(0),
   lane = ref(0),
   query = ref(''),
@@ -113,7 +116,7 @@ function battle(a: string, b?: string) {
   }
 }
 function shortcut(e: KeyboardEvent) {
-  if (e.key === '/' && !panel.value?.open && e.target !== search.value) {
+  if (e.key === '/' && !panel.value?.open && e.target !== search.value && !(e.target instanceof HTMLTextAreaElement)) {
     e.preventDefault()
     search.value?.focus()
   }
@@ -137,7 +140,7 @@ function clearSelection() {
       <button class="logo" @click="reset(0)">RiftMind</button>
       <nav>
         <button
-          v-for="(label, i) in ['英雄图鉴', '对线攻略', '我的收藏']"
+          v-for="(label, i) in pages"
           :key="i"
           :class="{ active: view === i }"
           @click="reset(i)"
@@ -147,14 +150,14 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ saveError ? '收藏仅本次有效' : source }} · v1.2</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.3</span
       >
     </div>
   </header>
   <main class="wrap">
     <section class="heading">
-      <h1>{{ ['英雄图鉴', '对线攻略', '我的收藏'][directDuel ? 1 : view] }}</h1>
-      <span id="count">{{ view === 1 || directDuel ? results.length + ' 篇' : heroes.length + ' 位英雄' }}</span>
+      <h1>{{ pages[directDuel ? 1 : view] }}</h1>
+      <span id="count">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
       <label class="search"
         ><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="10" cy="10" r="7" />
@@ -164,12 +167,13 @@ function clearSelection() {
           ref="search"
           type="search"
           v-model="query"
-          aria-label="搜索英雄"
-          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : '搜英雄、谁克制蒙多、纳尔打青钢影'"
+          :aria-label="view === 3 ? '搜索并添加英雄' : '搜索英雄'"
+          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : view === 3 ? '搜索并添加英雄，如青钢影' : '搜英雄、谁克制蒙多、纳尔打青钢影'"
         /><kbd>/</kbd></label
       >
     </section>
-    <template v-if="view === 1 || directDuel">
+    <Pool v-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
+    <template v-else-if="view === 1 || directDuel">
       <div v-if="directDuel" class="filters">
         <button @click="query = terms.slice().reverse().join('打')">⇄ 换边</button>
         <button @click="reset(0)">返回图鉴</button>
@@ -279,9 +283,10 @@ function clearSelection() {
         </select>
       </div>
       <div class="note">左侧为我方，点 ⇄ 换边。以下假设发育接近、打野未介入。</div>
+      <p class="personal" v-if="member(duel.ally)?.note">我的提醒 · {{ member(duel.ally)?.note }}</p>
       <h3>{{ duel.title }}</h3>
-      <div v-for="(s, i) in duel.steps" :key="i" class="step">
-        <b>{{ ['开局', '三级后', '六级后', '撤退信号'][i] }}</b>
+      <div v-for="(s, i) in duel.steps" :key="i" class="step" :class="{ highlight: member(duel.ally) && pool.focus === i }">
+        <b>{{ focuses[i] }}</b>
         <p>{{ s }}</p>
       </div>
       <div class="row">

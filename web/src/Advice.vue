@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { member, ranks } from './pool'
 import { ref, watch } from 'vue'
 import { hero, lanes, catalog, icon, type Hero } from './data'
 const props = defineProps<{ h: Hero; pick: boolean; favorites: Set<string> }>()
@@ -28,7 +29,8 @@ function has(a: string, b: string) {
           <div class="ban-name">
             <strong>{{ hero(p.ours).name }}</strong
             ><small>{{ hero(p.ours).title }}</small
-            ><span v-if="favorites.has(p.ours)">★ 已收藏</span>
+            ><span v-if="member(p.ours)">英雄池 · {{ ranks[member(p.ours)!.rank] }}</span>
+            <span v-if="favorites.has(p.ours)">★ 已收藏</span>
             <button v-if="has(p.ours, h.id)" @click="$emit('battle', p.ours, h.id)">对线攻略 →</button>
           </div>
           <p>{{ p.plan }}</p>
