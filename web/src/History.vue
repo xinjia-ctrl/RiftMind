@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {eligibleSample} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Roster} from './timeline'
@@ -26,6 +27,8 @@ const result = ref<{games:Game[];skipped:number;snapshot:string}>()
 const wins = computed(() => result.value?.games.filter(g=>g.win).length || 0)
 const championId = (raw:string) => raw === 'FiddleSticks' ? 'Fiddlesticks' : raw
 const auto=ref(false)
+const remember=ref(false)
+const added=ref(0)
 const last=ref('')
 const progress=ref('')
 const reviews=ref<InstanceType<typeof Review>[]>([])
@@ -40,6 +43,8 @@ function stop() {
 onUnmounted(stop)
 function clear() {
   stop()
+  remember.value=false
+  added.value=0
   result.value=undefined
   error.value=last.value=''
 }
@@ -78,8 +83,17 @@ async function search() {
     last.value=new Date().toLocaleTimeString('zh-CN')
     if (!auto.value) return
     await nextTick()
-    const jobs=games.filter(g=>g.mapId===11).map(g=>reviews.value.find(r=>r.gameId===g.id))
-      .filter((r):r is InstanceType<typeof Review>=>!!r).map(r=>r.prepare)
+    added.value=0
+    const jobs=games.filter(g=>g.mapId===11).sort((a,b)=>a.started-b.started).map(g=>reviews.value.find(r=>r.gameId===g.id))
+      .filter((r):r is InstanceType<typeof Review>=>!!r).map(r=>async (signal:AbortSignal)=>{
+        const failure=await r.prepare(signal)
+        const row=r.sample
+        if (!signal.aborted && remember.value && profile.value && eligibleSample(row,profile.value.rows,Date.now())) {
+          profile.value.add(row)
+          if (profile.value.rows.some(g=>g.id===row.id)) added.value++
+        }
+        return failure
+      })
     const show=(n:number)=>{progress.value='复盘检查 '+n+'/'+jobs.length}
     show(0)
     const failure=await runQueue(jobs,controller.signal,show)
@@ -112,7 +126,11 @@ async function search() {
       <button v-if="auto" type="button" class="sync" @click="stop">停止自动同步</button>
       <button v-else type="button" class="sync" :disabled="busy || background || !riotId.trim()" @click="start">开启页面同步与复盘</button>
     </form>
-    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'页面同步仅在本页面运行，不会自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
+    <label class="remember"><input type="checkbox" v-model="remember" :disabled="auto || busy || !riotId.trim()" />
+      页面同步时自动加入本机画像并更新三场训练计划（含首次同步的已有对局）
+    </label>
+    <small v-if="remember" role="status">每轮只收录有效且未保存的峡谷对局。本轮新增 {{ added }} 场。</small>
+    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'页面同步仅在本页面运行，默认不自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
     <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
     <p role="alert" v-if="error">{{ error }}</p>
@@ -149,6 +167,8 @@ async function search() {
 form,.player{display:flex;gap:12px;align-items:center}
 form{flex-wrap:wrap;margin-bottom:12px}
 input{border:1px solid var(--line);padding:10px;width:min(100%,300px);flex:none}
+.remember{display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:6px}
+.remember input{width:auto}
 input:focus{border-color:var(--red)}
 small{display:block;color:var(--quiet)}
 p,h2{margin:20px 0}

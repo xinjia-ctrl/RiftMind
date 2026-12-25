@@ -8,15 +8,18 @@ import Timeline from './Timeline.vue'
 import {clock,type Report,type Roster,type Sample} from './timeline'
 const props = defineProps<{samples:Sample[];included?:boolean;game:{kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
-function saveProfile() {
+const sample=computed<Sample|undefined>(()=>{
   const r=report.value
-  if (!r) return
+  if (!r || props.game.mapId!==11 || r.deaths.length!==props.game.deaths) return
   const {id,started,champion,role,roster,player}=props.game
   const multi=r.events.filter(e=>e.kind==='DEATH' &&
     [e.killer,...e.assists].filter(n=>roster[n]?.team && roster[n].team!==roster[player]?.team).length>=2).length
   const ten=r.points.find(p=>p.seconds>=600 && p.seconds<660)
-  emit('saveProfile',{hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
-    gap:ten?.goldDiff ?? null})
+  return {hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
+    gap:ten?.goldDiff ?? null}
+})
+function saveProfile() {
+  if (sample.value) emit('saveProfile',sample.value)
 }
 const expanded=ref(false)
 const loading=ref(false)
@@ -61,7 +64,7 @@ async function prepare(signal:AbortSignal) {
   await nextTick()
   if (!signal.aborted) await coach.value?.generate()
 }
-defineExpose({prepare,gameId:computed(()=>props.game.id)})
+defineExpose({prepare,sample,gameId:computed(()=>props.game.id)})
 const focus=computed(()=>{
   const first=report.value?.deaths[0]
   const jungle=props.game.role==='JUNGLE'

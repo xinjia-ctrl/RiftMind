@@ -51,3 +51,31 @@ export function validPlan(p:any):p is Plan {
     Array.isArray(p.results) && p.results.length<=3 && p.results.every((r:any)=>
       r && typeof r.id==='string' && Number.isFinite(r.value) && r.started>p.start && Number.isFinite(r.started))
 }
+
+export function eligibleSample(row:Sample|undefined, saved:Sample[], now:number):row is Sample {
+  return !!row && !!row.hasTen && Object.hasOwn(positions,row.role) && row.started>0 &&
+    row.started<=now && !saved.some(g=>g.id===row.id) &&
+    (saved.length<50 || row.started>Math.min(...saved.map(g=>g.started)))
+}
+
+const week=7*24*60*60*1000
+function period(games:Sample[]) {
+  const safe=games.filter(g=>!g.early).length
+  const gaps=games.flatMap(g=>g.gap==null?[]:[g.gap])
+  return {games,safe,rate:games.length?Math.round(100*safe/games.length):null,
+    compared:gaps.length,gold:gaps.length?Math.round(gaps.reduce((a,b)=>a+b,0)/gaps.length):null}
+}
+
+export function weekly(rows:Sample[],champion:string,now:number) {
+  const start=now-week
+  return groups(rows.filter(g=>g.started<=now && g.started>now-2*week),champion)
+    .flatMap(({champion,role,games})=>{
+      const recent=period(games.filter(g=>g.started>start))
+      if (!recent.games.length) return []
+      const prior=period(games.filter(g=>g.started<=start))
+      const safeDelta=recent.games.length>=3 && prior.games.length>=3 ? recent.rate!-prior.rate! : null
+      const goldDelta=recent.compared>=3 && prior.compared>=3 ? recent.gold!-prior.gold! : null
+      const focus=recommend({champion,role,games:recent.games})
+      return [{champion,role,recent,prior,safeDelta,goldDelta,focus}]
+    }).sort((a,b)=>b.recent.games.length-a.recent.games.length)
+}

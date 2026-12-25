@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {mergeSamples,summarize,type Sample} from './timeline'
+import Weekly from './Weekly.vue'
 import PersonalCoach from './PersonalCoach.vue'
 import Plan from './Plan.vue'
 import {hero} from './data'
@@ -58,7 +59,8 @@ defineExpose({add,rows})
     <p v-else>已选 {{ stats.count }} 场中，{{ stats.early }} 场在 10 分钟前阵亡，{{ stats.multi }} 场有多人参与击杀你。
       <template v-if="stats.gap!=null">10 分钟平均经济差 {{ stats.gap>0?'+':'' }}{{ stats.gap }} 金（{{ stats.compared }} 场有对位数据）。</template>
     </p>
-    <small>本机按账号保留最近 50 场手动保存的对局，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
+    <small>本机按账号保留最近 50 场保存的对局，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
+    <Weekly v-if="!error" :rows="rows" :filter="filter" />
     <PersonalCoach v-if="!error" :key="key" :rows="rows" :filter="filter" />
     <Plan v-if="!error" :key="planKey" ref="plan" :rows="rows" :filter="filter" :storage-key="planKey" />
   </aside>
