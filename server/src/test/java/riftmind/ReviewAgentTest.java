@@ -13,6 +13,7 @@ final class ReviewAgentTest {
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
         assertTrue(ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
         assertEquals(List.of("时间线"),ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
+        regression(store,knowledge);
         var reads=new AtomicInteger();
         var riot=new RiotHistory((Transport)null) {
             @Override List<Game> snapshot(String key) {
@@ -53,5 +54,49 @@ final class ReviewAgentTest {
         agent.run(new ReviewAgent.Query("secret","我最近为什么输？下一场优先练什么？"),out);
         assertTrue(out.toString().contains("回退"));
         assertEquals(2,reads.get());
+    }
+
+    private static Game sample(String id,boolean win,int deaths) {
+        return new Game(id,100,1500,400,"XinZhao","","JUNGLE",win,2,deaths,3,180,1,6,11,Map.of());
+    }
+
+    static void regression(CatalogStore store,Knowledge knowledge) throws Exception {
+        var win=sample("JP1_2",true,0);
+        var loss=sample("JP1_3",false,6);
+        var other=sample("JP1_4",true,3);
+        assertEquals(List.of(loss,win),ReviewAgent.focus(List.of(loss,sample("JP1_5",false,4),win),true));
+        for (var invalid:List.of("仅第3场有记录","{\"choice\":-1}","{\"choice\":3}","{\"choice\":1.2}","{\"choice\":\"1\"}"))
+            assertEquals(0,ReviewAgent.choice(invalid,2));
+        var riot=new RiotHistory((Transport)null) {
+            @Override List<Game> snapshot(String key) {
+                return List.of(game("JP1_1","LeeSin",false),win,loss,other);
+            }
+            @Override public org.springframework.http.ResponseEntity<?> review(ReviewQuery q) {
+                boolean won=q.id().equals(win.id());
+                if (!won) assertEquals(loss.id(),q.id());
+                return org.springframework.http.ResponseEntity.ok(new MatchReview(
+                    List.of(new MatchReview.Point(600,3000,60,50,won?411:-390,null)),
+                    won?List.of():List.of(331,683,785,921,1025,1096),List.of()));
+            }
+        };
+        var calls=new AtomicInteger();
+        var cloud=new DeepSeek(store,knowledge,body->{
+            String text=calls.incrementAndGet()==1?"{\"tools\":[\"胜负对比\",\"时间线\"]}":
+                "{\"choice\":1,\"extra\":\"仅第3场有记录\"}";
+            return new DeepSeek.Reply(200,tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(
+                Map.of("choices",List.of(Map.of("message",Map.of("content",text))))));
+        });
+        var out=new ByteArrayOutputStream();
+        new ReviewAgent(riot,store,knowledge,cloud).run(new ReviewAgent.Query("secret","赵信胜负对比"),out);
+        var events=out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(events.contains("仅第3场有记录"));
+        var report=tools.jackson.databind.json.JsonMapper.builder().build().readValue(
+            events.split("event: report\ndata: ")[1].split("\n")[0],ReviewAgent.Report.class);
+        assertEquals("胜局 2 场，场均阵亡 1.5 次。负局 1 场，场均阵亡 6.0 次",report.comparison());
+        assertEquals(List.of(2,3,4),report.rows().stream().map(ReviewAgent.Row::number).toList());
+        assertEquals("全场零阵亡，10 分钟对位经济差 +411 金",report.rows().get(0).timeline());
+        assertEquals("首次阵亡 5:31，10 分钟对位经济差 -390 金",report.rows().get(1).timeline());
+        assertEquals("未读取时间线",report.rows().get(2).timeline());
+        assertTrue(events.contains("回看此前 30 秒"));
     }
 }
