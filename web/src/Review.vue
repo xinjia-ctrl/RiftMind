@@ -13,8 +13,9 @@ function saveProfile() {
   const {id,started,champion,role,roster,player}=props.game
   const multi=r.events.filter(e=>e.kind==='DEATH' &&
     [e.killer,...e.assists].filter(n=>roster[n]?.team && roster[n].team!==roster[player]?.team).length>=2).length
-  emit('saveProfile',{id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
-    gap:r.points.find(p=>p.seconds>=600 && p.seconds<660)?.goldDiff ?? null})
+  const ten=r.points.find(p=>p.seconds>=600 && p.seconds<660)
+  emit('saveProfile',{hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
+    gap:ten?.goldDiff ?? null})
 }
 const expanded=ref(false)
 const loading=ref(false)

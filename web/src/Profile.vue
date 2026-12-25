@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {mergeSamples,summarize,type Sample} from './timeline'
+import Plan from './Plan.vue'
 import {hero} from './data'
 const props=defineProps<{account:string}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
+const plan=ref<InstanceType<typeof Plan>>()
+const planKey=computed(()=>'rm.plan.v1.'+props.account.trim().toLowerCase())
 const rows=ref<Sample[]>([])
 const error=ref(false)
 const filter=ref('')
@@ -15,7 +18,7 @@ watch(key,()=>{
   try {
     const saved=JSON.parse(localStorage.getItem(key.value)||'[]')
     if (!Array.isArray(saved) || saved.some(r=>!r || typeof r.champion!=='string' ||
-      typeof r.id!=='string' || typeof r.early!=='boolean' || !Number.isFinite(r.started) ||
+      (r.hasTen!==undefined && typeof r.hasTen!=='boolean') || typeof r.id!=='string' || typeof r.early!=='boolean' || !Number.isFinite(r.started) ||
       !Number.isInteger(r.multi) || !(r.gap===null || Number.isFinite(r.gap)))) throw Error()
     rows.value=saved
   } catch {error.value=true}
@@ -30,10 +33,15 @@ function update(next:Sample[]) {
   } catch {error.value=true}
 }
 function clear() {
-  if (confirm('清除这个 Riot ID 在本浏览器保存的复盘画像？训练目标会保留。')) update([])
+  if (confirm('清除本账号的复盘画像和三场计划？手动训练目标会保留。')) {
+    try { localStorage.removeItem(planKey.value) } catch { error.value=true; return }
+    update([])
+  }
 }
 function add(sample:Sample) {
-  if (!error.value) update(mergeSamples(rows.value,sample))
+  if (error.value) return
+  update(mergeSamples(rows.value,sample))
+  if (!error.value) plan.value?.record(sample)
 }
 defineExpose({add,rows})
 </script>
@@ -50,6 +58,7 @@ defineExpose({add,rows})
       <template v-if="stats.gap!=null">10 分钟平均经济差 {{ stats.gap>0?'+':'' }}{{ stats.gap }} 金（{{ stats.compared }} 场有对位数据）。</template>
     </p>
     <small>仅统计手动加入的最近 50 场，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
+    <Plan v-if="!error" :key="planKey" ref="plan" :rows="rows" :filter="filter" :storage-key="planKey" />
   </aside>
 </template>
 <style scoped>

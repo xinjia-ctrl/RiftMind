@@ -25,7 +25,7 @@ export function biggestDrop(points:Point[]) {
   return interval ? {interval,drop} : null
 }
 
-export type Sample={id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
+export type Sample={hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
 export function mergeSamples(rows:Sample[],sample:Sample) {
   return [sample,...rows.filter(r=>r.id!==sample.id)].sort((a,b)=>b.started-a.started).slice(0,50)
 }
