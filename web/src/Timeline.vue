@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import GoldTrend from './GoldTrend.vue'
 import { hero } from './data'
 import { clock, project, side, biggestDrop, type Roster, type Report } from './timeline'
 const props=defineProps<{report:Report;game:{player:number;mapId:number;roster:Roster}}>()
@@ -22,8 +23,9 @@ function locate(i:number) {
 }
 </script>
 <template>
+  <GoldTrend v-if="game.mapId===11" :report="report" :game="game" :titles="rows.map(r=>r.title)" @locate="locate" />
   <h3>阵亡与资源时间线</h3>
-  <p v-if="drop">优先回看 {{ drop.interval }}，这段时间相对对位的经济减少了 {{ drop.drop }} 金。</p>
+  <p v-if="drop">前 15 分钟内回看 {{ drop.interval }}，这段时间相对对位的经济减少了 {{ drop.drop }} 金。</p>
   <p v-if="!rows.length">未记录到阵亡或史诗野怪击杀事件。</p>
   <div v-else class="events">
     <div v-if="game.mapId===11">

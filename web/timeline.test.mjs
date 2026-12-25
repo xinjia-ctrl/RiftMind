@@ -53,3 +53,28 @@ test('短局没有对位采样时不虚构经济差与补刀差',()=>{
   assert.equal(r.summary.csChange,null)
   assert.equal(r.summary.drop,0)
 })
+
+import {afterDeath,segments,windows} from './src/timeline.ts'
+test('三分钟窗口使用真实时间、补刀差与左闭右开事件范围',()=>{
+  const points=[500,200,150,-100,700].map((goldDiff,i)=>({seconds:i*60+1,goldDiff,csDiff:i*2}))
+  const spans=windows(points,[0,1,180,181,241].map(seconds=>({seconds})))
+  assert.deepEqual(spans.map(w=>w.delta),[-600,500])
+  assert.equal(spans[0].cs,6)
+  assert.deepEqual(spans[0].indices,[1,2])
+  assert.deepEqual(spans[1].indices,[2,3])
+})
+test('缺失对位或整帧时不跨缺口连接或计算变化',()=>{
+  const points=[0,60,120,180,240].map(seconds=>({seconds,goldDiff:0,csDiff:null}))
+  assert.equal(windows(points,[])[0].cs,null)
+  assert.equal(windows(points.filter(p=>p.seconds!==120),[]).length,0)
+  points[2].goldDiff=null
+  assert.deepEqual(segments(points).map(s=>s.length),[2,2])
+  assert.equal(windows(points,[]).length,0)
+})
+test('资源只归到最近一次阵亡，排除同秒、超过60秒、己方与归属未知',()=>{
+  const death=seconds=>({kind:'DEATH',seconds})
+  const dragon=(seconds,team=200)=>({kind:'DRAGON',seconds,team})
+  const events=[dragon(3),death(4),dragon(4),death(12),dragon(13,100),dragon(14,0),dragon(15),dragon(72),dragon(73)]
+  assert.deepEqual(afterDeath(events,1,{1:{team:100}}),[
+    {death:3,objective:6,delay:3},{death:3,objective:7,delay:60}])
+})

@@ -2,7 +2,7 @@ export type PickInfo={champion:string;team:number}
 export type Roster=Record<number,PickInfo>
 export type Moment={seconds:number;kind:string;killer:number;team:number;assists:number[];x:number|null;y:number|null}
 export type Point={seconds:number;gold:number;cs:number;jungle:number;goldDiff:number|null;csDiff:number|null}
-export type Report={points:Point[];deaths:number[];events:Moment[]}
+export type Report={points:Point[];trend?:Point[];deaths:number[];events:Moment[]}
 export const clock=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
 export function side(e:Moment,player:number,roster:Roster) {
   const team=e.team || roster[e.killer]?.team
@@ -58,4 +58,33 @@ export function evidence(game:ReviewGame,report:Report,rows:Sample[]) {
     enemyObjectives:events.filter(e=>e.kind!=='DEATH' && side(e,game.player,game.roster)==='敌方').length,
     previous:past.length,previousEarly:past.filter(r=>r.early).length,early:report.deaths.some(t=>t<600)}
   return {summary,interval:clock(from)+'–'+clock(to),events}
+}
+
+// Keep gaps visible. A window needs four successive minute samples, not just two endpoints.
+export function segments(points:Point[]) {
+  const result:(Point & {goldDiff:number})[][]=[]
+  for(const p of points){
+    if(p.goldDiff==null) continue
+    const last=result.at(-1)?.at(-1)
+    if(!last || Math.floor(p.seconds/60)!==Math.floor(last.seconds/60)+1) result.push([])
+    result.at(-1)!.push({...p,goldDiff:p.goldDiff})
+  }
+  return result
+}
+export function windows(points:Point[],events:Moment[]) {
+  return segments(points).flatMap(group=>group.slice(3).map((end,i)=>{
+    const start=group[i]
+    const indices=events.flatMap((e,j)=>e.seconds>=start.seconds && e.seconds<end.seconds?[j]:[])
+    const cs=start.csDiff==null || end.csDiff==null?null:end.csDiff-start.csDiff
+    return {start,end,cs,indices,delta:end.goldDiff-start.goldDiff}
+  }))
+}
+export function afterDeath(events:Moment[],player:number,roster:Roster) {
+  let death=-1
+  return events.flatMap((e,i)=>{
+    if(e.kind==='DEATH'){death=i;return []}
+    if(death<0 || side(e,player,roster)!=='敌方') return []
+    const delay=e.seconds-events[death].seconds
+    return delay>0 && delay<=60?[{death,objective:i,delay}]:[]
+  })
 }

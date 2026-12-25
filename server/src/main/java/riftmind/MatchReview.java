@@ -3,7 +3,10 @@ package riftmind;
 import java.util.*;
 import tools.jackson.databind.JsonNode;
 
-public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events) {
+public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events,List<Point> trend) {
+    public MatchReview(List<Point> points,List<Integer> deaths,List<Event> events) {
+        this(points,deaths,events,List.of());
+    }
     public record Event(int seconds, String kind, int killer, int team, List<Integer> assists,
                         Integer x, Integer y) {}
 
@@ -48,6 +51,7 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
     static MatchReview from(JsonNode frames, int player, int opponent) {
         if (!frames.isArray() || frames.size()==0) return null;
         var points = new TreeMap<Integer,Point>();
+        var trend = new TreeMap<Integer,Point>();
         var events = new ArrayList<Event>();
         boolean found=false;
         for (var frame : frames) {
@@ -62,15 +66,17 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
             int ms=frame.path("timestamp").asInt(-1);
             // Riot 的实际采样点可能略晚于整分钟，保留实际时间，拒绝过早的结算帧。
             int minute=Math.round(ms/60000f);
-            if ((minute!=5 && minute!=10 && minute!=15) || ms<minute*60000 || ms>minute*60000+10000) continue;
+            if (ms<0 || ms<minute*60000L || ms>minute*60000L+10000) continue;
             var other=players.path(String.valueOf(opponent));
             boolean compare=opponent>0 && complete(other);
             int gold=me.path("totalGold").asInt();
-            points.putIfAbsent(minute,new Point(ms/1000,gold,cs(me),me.path("jungleMinionsKilled").asInt(),
-                compare ? gold-other.path("totalGold").asInt() : null,compare ? cs(me)-cs(other) : null));
+            var point=new Point(ms/1000,gold,cs(me),me.path("jungleMinionsKilled").asInt(),
+                compare ? gold-other.path("totalGold").asInt() : null,compare ? cs(me)-cs(other) : null);
+            trend.putIfAbsent(minute,point);
+            if (minute==5 || minute==10 || minute==15) points.putIfAbsent(minute,point);
         }
         events.sort(Comparator.comparingInt(Event::seconds));
         var deaths=events.stream().filter(e->e.kind().equals("DEATH")).map(Event::seconds).toList();
-        return found ? new MatchReview(List.copyOf(points.values()),deaths,events) : null;
+        return found ? new MatchReview(List.copyOf(points.values()),deaths,events,List.copyOf(trend.values())) : null;
     }
 }

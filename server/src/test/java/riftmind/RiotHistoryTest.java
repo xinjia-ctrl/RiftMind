@@ -59,6 +59,11 @@ public class RiotHistoryTest {
             assertEquals("/lol/match/v5/matches/JP1_42/timeline",path);
             return new Reply(200,"""
                 {"info":{"frames":[
+                  {"timestamp":1200000,"participantFrames":{
+                    "1":{"totalGold":8500,"minionsKilled":5,"jungleMinionsKilled":130},
+                    "6":{"totalGold":8000,"minionsKilled":3,"jungleMinionsKilled":132}}},
+                  {"timestamp":1208000,"participantFrames":{
+                    "1":{"totalGold":8550,"minionsKilled":5,"jungleMinionsKilled":132}}},
                   {"timestamp":300013,"participantFrames":{
                     "1":{"totalGold":1400,"minionsKilled":2,"jungleMinionsKilled":30},
                     "6":{"totalGold":1600,"minionsKilled":0,"jungleMinionsKilled":36}},
@@ -79,6 +84,11 @@ public class RiotHistoryTest {
         MockMvcBuilders.standaloneSetup(api).build().perform(post("/api/v1/riot/review")
             .contentType("application/json").content("{\"id\":\"JP1_42\",\"player\":1,\"rival\":6}"))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.trend.length()").value(3))
+            .andExpect(jsonPath("$.trend[0].seconds").value(300))
+            .andExpect(jsonPath("$.trend[1].goldDiff").doesNotExist())
+            .andExpect(jsonPath("$.trend[2].seconds").value(1200))
+            .andExpect(jsonPath("$.trend[2].goldDiff").value(500))
             .andExpect(jsonPath("$.points.length()").value(2))
             .andExpect(jsonPath("$.points[0].goldDiff").value(-200))
             .andExpect(jsonPath("$.points[0].csDiff").value(-4))
