@@ -1,0 +1,54 @@
+package riftmind;
+
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** 模型仅能建议工具顺序。英雄、阶段和调用预算由服务端决定。 */
+record CoachPlan(String mode, List<String> steps, List<String> skipped) {
+    static final int LIMIT = 4;
+    static final List<String> STAGES = List.of("开局","三级","六级","撤退");
+    static final List<String> BASE = List.of("打法","连招","团战","出装","加点","符文","禁用","反选");
+    private static final List<String> TERMS = List.of("打法|怎么玩","连招|接技能","团战|开团",
+        "装备|出装|出什么|买什么","加点|主什么|主升","符文|天赋","禁用|怕谁|禁谁","克制|反选|谁打|谁好打");
+
+    static List<String> options(Coach.Context ctx) {
+        var choices = new ArrayList<String>();
+        if (ctx.ally()!=null) choices.addAll(BASE);
+        if (ctx.ally()!=null && ctx.enemy()!=null) choices.add("对线");
+        if (ctx.jungle()!=null) choices.add("防抓");
+        return choices;
+    }
+
+    static CoachPlan build(String q, Coach.Context ctx, boolean gank, List<String> proposed) {
+        var allowed = options(ctx);
+        var required = new LinkedHashSet<String>();
+        var stages = STAGES.stream().filter(q::contains).sorted(Comparator.comparingInt(q::indexOf)).toList();
+        if (ctx.ally()!=null && (!stages.isEmpty() || q.contains("对线") ||
+            (ctx.enemy()!=null && q.matches(".*(换血|对拼|兵线|怎么打).*")))) required.add("对线");
+        if (gank && ctx.jungle()!=null) required.add("防抓");
+        if (ctx.ally()!=null) {
+            var positions = new TreeMap<Integer,String>();
+            for (int i=0;i<BASE.size();i++) {
+                var match = Pattern.compile(TERMS.get(i)).matcher(q);
+                if (match.find()) positions.put(match.start(),BASE.get(i));
+            }
+            required.addAll(positions.values());
+        }
+        boolean valid = !proposed.isEmpty() && proposed.size()<=LIMIT && allowed.containsAll(proposed)
+            && new HashSet<>(proposed).size()==proposed.size();
+        var order = new LinkedHashSet<String>();
+        // 明确问题优先保留所有指定项，开放问题允许模型组合多个工具。
+        if (valid) for (var kind : proposed)
+            if (required.contains(kind) || (required.isEmpty() && !gank)) order.add(kind);
+        String mode = order.isEmpty() ? "规则规划" : "本地 Qwen + 规则校验";
+        order.addAll(required);
+        if (order.isEmpty() && !gank) order.add(ctx.enemy()!=null ? "对线" : "打法");
+        var steps = new ArrayList<String>();
+        for (var kind : order) {
+            if (kind.equals("对线") && !stages.isEmpty()) {
+                for (String stage : stages) steps.add("对线 · "+stage);
+            } else steps.add(kind);
+        }
+        return new CoachPlan(mode,steps.stream().limit(LIMIT).toList(),steps.stream().skip(LIMIT).toList());
+    }
+}

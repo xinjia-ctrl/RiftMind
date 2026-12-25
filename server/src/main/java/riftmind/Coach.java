@@ -18,7 +18,6 @@ public class Coach {
     public record Question(String question, Context context) {}
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Pattern GANK = Pattern.compile("防抓|来抓|抓我|打野|绕后|gank");
-    private static final List<String> STAGES = List.of("开局","三级","六级","撤退");
     private final CatalogStore store;
     private final Knowledge knowledge;
     private final CoachModel model;
@@ -103,23 +102,16 @@ public class Coach {
             event(out,"notice","请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
             return;
         }
-        List<String> tools = new ArrayList<>();
-        if (ally!=null && (!gank || Knowledge.mentioned(c,q).size()>1 || STAGES.stream().anyMatch(q::contains))) {
-            String kind = explicit(q);
-            if (kind==null && (pair || STAGES.stream().anyMatch(q::contains))) kind="对线";
-            if (kind==null) {
-                var options = List.of("打法","连招","团战","出装","加点","符文","禁用","反选");
-                kind = model.route(question,options).orElse("打法");
-            }
-            tools.add(kind);
-        }
-        if (gank && jungle!=null) tools.add("防抓");
         if (gank && jungle==null) event(out,"notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
-        for (String extra : List.of("出装","符文","加点","连招","团战"))
-            if (ally!=null && q.contains(extra) && !tools.contains(extra)) tools.add(extra);
-        if (pair && STAGES.stream().anyMatch(q::contains) && !tools.contains("对线")) tools.add(0,"对线");
+        var plan = CoachPlan.build(q,ctx,gank,model.plan(question,CoachPlan.options(ctx)));
+        event(out,"plan",plan);
+        if (!plan.skipped().isEmpty())
+            event(out,"notice","每轮最多查询四项，请继续追问："+String.join("、",plan.skipped())+"。");
         var scope = new CoachTools(knowledge,c);
-        for (String tool : tools.stream().limit(4).toList()) {
+        for (String step : plan.steps()) {
+            String[] parts = step.split(" · ",2);
+            String tool = parts[0];
+            String stage = parts.length==2 ? parts[1] : "";
             boolean versus = tool.equals("对线");
             if (versus && !pair) {
                 event(out,"notice","请补充对手，例如「对面青钢影」。");
@@ -127,9 +119,8 @@ public class Coach {
             }
             String subject = tool.equals("防抓") ? jungle : ally;
             String query = c.hero(subject).name()+(versus ? "打"+c.hero(enemy).name() : "")+tool;
-            String stage = STAGES.stream().filter(q::contains).findFirst().orElse("");
             if (versus) query+=stage;
-            event(out,"tool",tool);
+            event(out,"tool",step);
             var found = scope.lookup(tool,query+" "+question,
                 versus ? List.of(subject,enemy) : List.of(subject));
             var docs = found.hits().stream().filter(d -> subject.equals(d.hero()))
@@ -139,7 +130,7 @@ public class Coach {
                 continue;
             }
             if (versus && !stage.isEmpty()) {
-                String suffix = "/" + STAGES.indexOf(stage);
+                String suffix = "/" + CoachPlan.STAGES.indexOf(stage);
                 docs = docs.stream().filter(d -> d.id().endsWith(suffix)).toList();
             }
             if (docs.isEmpty()) {
@@ -153,17 +144,5 @@ public class Coach {
             if (!generated) event(out,"extract",choices.get(0));
             event(out,"mode",generated ? "本地 Qwen · 原文选答" : "规则检索 · 攻略原文");
         }
-    }
-
-    private static String explicit(String q) {
-        if (q.contains("禁用") || q.contains("怕谁") || q.contains("禁谁")) return "禁用";
-        if (q.contains("克制") || q.contains("反选") || q.contains("谁打") || q.contains("谁好打")) return "反选";
-        if (q.contains("装备") || q.contains("出装") || q.contains("出什么")) return "出装";
-        if (q.contains("符文") || q.contains("天赋")) return "符文";
-        if (q.contains("加点") || q.contains("主什么")) return "加点";
-        if (q.contains("团战") || q.contains("开团")) return "团战";
-        if (q.contains("连招") || q.contains("接技能")) return "连招";
-        if (q.contains("打法") || q.contains("怎么玩")) return "打法";
-        return null;
     }
 }

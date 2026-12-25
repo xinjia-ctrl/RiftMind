@@ -18,8 +18,9 @@ public class CoachModel {
         enabled = env.getProperty("RIFTMIND_COACH",Boolean.class,false);
     }
 
-    Optional<String> route(String question,List<String> tools) throws IOException {
-        return select("tool",question,tools,s -> {});
+    List<String> plan(String question,List<String> tools) throws IOException {
+        return select("plan",question,tools,s -> {})
+            .map(s -> List.of(s.split(",",-1))).orElse(List.of());
     }
 
     boolean answer(String question,List<String> choices,Sink sink) throws IOException {
@@ -32,7 +33,8 @@ public class CoachModel {
             .toURL().openConnection(Proxy.NO_PROXY);
         conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(1000);
-        conn.setReadTimeout(12000);
+        boolean planning = task.equals("plan");
+        conn.setReadTimeout(planning ? 5000 : 12000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type","application/json");
         try {
@@ -52,13 +54,17 @@ public class CoachModel {
                     if (n<0) break;
                     String part = new String(chars,0,n);
                     result.append(part);
+                    if (planning) {
+                        if (result.length()>32) return Optional.empty();
+                        continue;
+                    }
                     // Do not forward text outside the allowed evidence, even if the runner malfunctions.
                     String prefix = result.toString();
                     if (choices.stream().noneMatch(s -> s.startsWith(prefix))) return Optional.empty();
                     sink.send(part);
                 }
             }
-            return choices.contains(result.toString()) ? Optional.of(result.toString()) : Optional.empty();
+            return (planning || choices.contains(result.toString())) ? Optional.of(result.toString()) : Optional.empty();
         } finally {
             conn.disconnect();
         }

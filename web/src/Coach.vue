@@ -5,7 +5,7 @@ import { hero } from './data'
 type Context = { ally?: string; enemy?: string; jungle?: string }
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
 type Part = { tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
-type Turn = { question: string; parts: Part[]; notice: string }
+type Turn = { plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
 const emit = defineEmits<{ detail: [id:string,tab:number]; battle: [a:string,b:string] }>()
 const turns = ref<Turn[]>([])
 const context = ref<Context>({})
@@ -14,7 +14,7 @@ const busy = ref(false)
 const log = ref<HTMLElement>()
 const examples = computed(() => context.value.enemy
   ? ['三级后怎么打？','那六级后呢？','盲僧来抓怎么办？','换边看开局']
-  : ['纳尔打青钢影，三级怎么换血？','蒙多建议 Ban 谁？','兰博怎么打团？'])
+  : ['纳尔打青钢影，三级和六级怎么换血？出装呢？','蒙多建议 Ban 谁？','兰博怎么打团？'])
 let pending: AbortController | undefined
 function clear() {
   pending?.abort()
@@ -63,6 +63,7 @@ async function ask(text: string) {
         const data = JSON.parse(line.slice(6))
         const part = turn.parts.at(-1)
         switch(type.slice(7)) {
+          case 'plan': turn.plan = data; break
           case 'context': next = data; break
           case 'notice': turn.notice += data; break
           case 'tool': turn.parts.push({tool:data,text:'',sources:[],mode:'',retrieval:''}); break
@@ -111,6 +112,7 @@ function open(s:Source) {
       </div>
       <article v-for="(t,i) in turns" :key="i">
         <h3>{{ t.question }}</h3>
+        <small v-if="t.plan?.steps.length">{{ t.plan.mode }}　{{ t.plan.steps.join(' → ') }}</small>
         <div class="reply" v-for="p in t.parts" :key="p.tool">
           <small>{{ p.tool }}　{{ p.mode }}{{ p.retrieval === 'hybrid' ? ' · 混合检索' : '' }}</small>
           <p>{{ p.text }}</p>

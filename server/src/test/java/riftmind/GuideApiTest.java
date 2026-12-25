@@ -1,6 +1,7 @@
 package riftmind;
 
 import org.junit.jupiter.api.Test;
+import java.util.List;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.junit.jupiter.api.Assertions.*;
@@ -85,6 +86,40 @@ public class GuideApiTest {
             assertEquals(ctx,Coach.resolve(seed,"那六级后呢",ctx));
             assertEquals("Camille",Coach.resolve(seed,"换边",ctx).ally());
             assertEquals(new Coach.Context("DrMundo",null,null),Coach.resolve(seed,"蒙多禁谁",ctx));
+            var open = CoachPlan.build("纳尔如何进场",ctx,false,List.of("团战","连招"));
+            assertEquals(List.of("团战","连招"),open.steps());
+            assertTrue(open.mode().contains("Qwen"));
+            for (var invalid : List.of(List.of("写入"),List.of("出装","出装"),
+                    List.of("连招","打法","符文","出装","加点"))) {
+                var fallback = CoachPlan.build("纳尔如何进场",ctx,false,invalid);
+                assertEquals(List.of("对线"),fallback.steps());
+                assertEquals("规则规划",fallback.mode());
+            }
+            assertEquals(List.of("打法"),CoachPlan.build("纳尔",new Coach.Context("Gnar",null,null),
+                false,List.of("防抓")).steps());
+            var limited = CoachPlan.build("三级和六级出装符文连招",ctx,false,List.of("符文","禁用"));
+            assertEquals(List.of("符文","对线 · 三级","对线 · 六级","出装"),limited.steps());
+            assertEquals(List.of("连招"),limited.skipped());
+            var stub = new CoachModel(new org.springframework.mock.env.MockEnvironment()) {
+                @Override List<String> plan(String question,List<String> options) {
+                    assertTrue(options.contains("对线"));
+                    assertFalse(options.contains("防抓"));
+                    return List.of("出装","对线");
+                }
+            };
+            var planned = MockMvcBuilders.standaloneSetup(new Coach(context.getBean(CatalogStore.class),
+                context.getBean(Knowledge.class),stub)).build();
+            var phases = planned.perform(post("/api/v1/coach").contentType("application/json").content("""
+                {"question":"纳尔打青钢影，3级和6级怎么换血？出装呢？"}
+                """)).andExpect(request().asyncStarted()).andReturn();
+            String stream=planned.perform(asyncDispatch(phases)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(stream.contains("event: plan") && stream.indexOf("event: plan") < stream.indexOf("event: tool"));
+            assertTrue(stream.contains("本地 Qwen") && stream.indexOf("Gnar/出装") < stream.indexOf("Gnar/vs/Camille/1"));
+            assertEquals(3,stream.lines().filter("event: tool"::equals).count());
+            for (String id : List.of("Gnar/vs/Camille/1","Gnar/vs/Camille/2","Gnar/出装"))
+                assertTrue(stream.contains(id),id);
+            assertTrue(stream.contains("event: done"));
             var chat = mvc.perform(post("/api/v1/coach").contentType("application/json").content("""
                 {"question":"那六级后呢","context":{"ally":"Gnar","enemy":"Camille","jungle":"LeeSin"}}
                 """)).andExpect(request().asyncStarted()).andReturn();
