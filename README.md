@@ -4,6 +4,29 @@
 
 **Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
 
+## v1.7 对线教练
+
+从「对线教练」输入「纳尔打青钢影，三级怎么换血？」。接下来可以问「那六级后呢」「盲僧来抓怎么办」「换边看开局」。展开检索依据即可打开对应英雄或对线原文。界面保留最近 20 轮，跨轮只传递我方、对手和敌方打野的 ID。新对话或刷新会清空上下文，服务端不保存聊天记录。
+
+启动前先停止旧版服务，以下脚本任选一个。
+
+| 启动方式 | 功能 |
+| --- | --- |
+| `./coach.command` | 本地 Qwen 选答、BGE 混合检索，依赖下节所述的向量库环境 |
+| `./coach.command --keyword` | 本地 Qwen 选答、关键词检索，无需向量库 |
+| `./coach.command --keyword --readonly` | 只使用内置攻略和本地模型，无需 Docker 或数据库 |
+| `./start.command` 或 `./knowledge.command` | 规则选答，分别配合关键词或混合检索 |
+
+本地模型需要 Node.js 24、npm 和受支持的 node-llama-cpp 预编译包。首次启动从 ModelScope 下载 [Qwen2.5-0.5B-Instruct GGUF](https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF) 的 Q4_0 权重（约 409 MiB），校验 SHA-256 后保存在已忽略的 `.knowledge/coach`。在 Apple Silicon 上使用 CPU 推理。模型只监听 127.0.0.1:18167，无需云端 API 密钥。
+
+`POST /api/v1/coach` 接收问题和可选上下文，使用 SSE 返回工具、检索依据、回答片段和结束事件。示例请求体如下。
+
+```json
+{"question":"那六级后呢？","context":{"ally":"Gnar","enemy":"Camille","jungle":"LeeSin"}}
+```
+
+明确的问题由 Spring Boot 路由，单英雄意图不明确时由模型在允许的攻略类型里选择。检索后，模型只能选择一条候选原文，服务端逐段验证前缀。模型繁忙或不可用时改用排名首条并标记来源。没有专属攻略时会提示缺口，不提供实时胜率。此版本不执行游戏操作，不读取个人笔记，也没有接入通用 Agent 框架。
+
 ## v1.6 攻略知识库
 
 「知识库」按版本、英雄、对手和类型检索原文。输入「纳尔打青钢影六级后」「盲僧怎么防抓」「谁克制蒙多」或「兰博团战」。点结果进入英雄、出装或对应方向的对线攻略。当前只收录 16.24.1，图标 CDN 的动态版本不改变攻略版本。检索结果是原文片段，不生成回答。
@@ -62,7 +85,7 @@ Spring Boot 接口 `GET /api/v1/battle-card?ally=Gnar&enemy=Camille&jungler=LeeS
 | 详细打法 | 173 | 加点、出装、符文、连招和团战 |
 | 单向对线攻略 | 100 | 开局、三级后、六级后和撤退信号 |
 
-v1.6 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选中「有对线攻略」可筛出有具体对手拆解的英雄，50 组对局均有双方视角，共 100 篇。上路 30 组、中路 8 组、下路射手和辅助各 6 组。首页和对线页均可搜「纳尔怎么打青钢影」「蒙多 vs 剑魔」。
+v1.7 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选中「有对线攻略」可筛出有具体对手拆解的英雄，50 组对局均有双方视角，共 100 篇。上路 30 组、中路 8 组、下路射手和辅助各 6 组。首页和对线页均可搜「纳尔怎么打青钢影」「蒙多 vs 剑魔」。
 
 英雄和装备资料来自 [Riot Data Dragon 16.24.1](https://ddragon.leagueoflegends.com/cdn/16.24.1/data/zh_CN/championFull.json)，新增路线参考 [OP.GG 英雄页](https://op.gg/lol/champions) 的出装、加点与符文搭配（2026-12-24 整理）。推荐适用于所标位置，未接入实时排位胜率。
 
@@ -114,7 +137,7 @@ v1.6 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 ```bash
 (cd web && npm ci && npm run build)
 (cd server && mvn test && mvn package)
-java -jar server/target/riftmind-1.6.0.jar
+java -jar server/target/riftmind-1.7.0.jar
 ```
 
 直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。

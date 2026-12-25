@@ -2,6 +2,8 @@ package riftmind;
 
 import org.junit.jupiter.api.Test;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.junit.jupiter.api.Assertions.*;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -77,6 +79,22 @@ public class GuideApiTest {
             Knowledge.fuse(scores,java.util.List.of("a","b"));
             Knowledge.fuse(scores,java.util.List.of("c","b"));
             org.junit.jupiter.api.Assertions.assertTrue(scores.get("b")>scores.get("a"));
+            var seed = new Catalog(Catalog.bundled());
+            var ctx = Coach.resolve(seed,Knowledge.normalize("纳尔打青钢影，打野盲僧"),null);
+            assertEquals(new Coach.Context("Gnar","Camille","LeeSin"),ctx);
+            assertEquals(ctx,Coach.resolve(seed,"那六级后呢",ctx));
+            assertEquals("Camille",Coach.resolve(seed,"换边",ctx).ally());
+            assertEquals(new Coach.Context("DrMundo",null,null),Coach.resolve(seed,"蒙多禁谁",ctx));
+            var chat = mvc.perform(post("/api/v1/coach").contentType("application/json").content("""
+                {"question":"那六级后呢","context":{"ally":"Gnar","enemy":"Camille","jungle":"LeeSin"}}
+                """)).andExpect(request().asyncStarted()).andReturn();
+            String events=mvc.perform(asyncDispatch(chat)).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/event-stream"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(events.contains("Gnar/vs/Camille/2") && events.contains("event: done"));
+            assertTrue(events.contains("event: extract") || events.contains("event: delta"));
+            mvc.perform(post("/api/v1/coach").contentType("application/json").content("{\"question\":\" \"}"))
+                .andExpect(status().isBadRequest());
             String pool = """
                 {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},
                 {"id":"Gwen","rank":1},{"id":"Ahri","rank":0}],"unavailable":[]}

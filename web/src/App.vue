@@ -16,12 +16,13 @@ import {
 } from './data'
 import Advice from './Advice.vue'
 import BattleCard from './BattleCard.vue'
+import Coach from './Coach.vue'
 import Knowledge from './Knowledge.vue'
 import Draft from './Draft.vue'
 import Pool from './Pool.vue'
 import { pool, member, poolError, focuses } from './pool'
 import Details from './Details.vue'
-const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库']
+const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库', '对线教练']
 const view = ref(0),
   lane = ref(0),
   query = ref(''),
@@ -161,7 +162,7 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.6</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.7</span
       >
     </div>
   </header>
@@ -169,7 +170,7 @@ function clearSelection() {
     <section class="heading">
       <h1>{{ pages[directDuel ? 1 : view] }}</h1>
       <span id="count" v-if="view < 4">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
-      <label class="search"
+      <label v-if="view !== 6" class="search"
         ><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="10" cy="10" r="7" />
           <path d="m15 15 6 6" />
@@ -184,6 +185,7 @@ function clearSelection() {
         /><kbd>/</kbd></label
       >
     </section>
+    <Coach v-show="view === 6" @detail="detail" @battle="battle" />
     <Knowledge v-if="view === 5" :query="query" @ask="query = $event" @detail="detail" @battle="battle" />
     <Draft v-else-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
     <Pool v-else-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
@@ -223,7 +225,7 @@ function clearSelection() {
         </div>
       </div>
     </template>
-    <template v-else>
+    <template v-else-if="view !== 6">
       <div class="filters">
         <button v-for="(l, i) in lanes" :key="i" :class="{ active: i === lane }" @click="lane = i">
           {{ l }}

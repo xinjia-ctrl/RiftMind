@@ -69,7 +69,7 @@ public class Knowledge {
         return List.copyOf(docs);
     }
 
-    private static String normalize(String s) {
+    static String normalize(String s) {
         return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9一-龥]","")
             .replace("3级","三级").replace("6级","六级").replace("ban","禁用")
             .replace("怎么出装备","出装").replace("怎么防抓","防抓").replace("打团","团战");
@@ -124,9 +124,12 @@ public class Knowledge {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入 1 至 120 字的检索内容");
         if (!PATCH.equals(patch)) return new Result(patch,"unavailable",0,List.of());
         Catalog c = store.current();
+        return retrieve(c,query,kind,mentioned(c,normalize(query)));
+    }
+
+    Result retrieve(Catalog c,String query,String kind,List<String> names) {
         var all = docs(c);
         String q = normalize(query);
-        var names = mentioned(c,q);
         boolean antiGank = q.contains("防抓") || q.contains("防打野") || q.contains("怎么躲")
             || q.contains("怎么防") || q.contains("绕后") || q.contains("来抓");
         var corpus = all.stream().filter(d -> kind.isBlank() || d.kind().equals(kind))
