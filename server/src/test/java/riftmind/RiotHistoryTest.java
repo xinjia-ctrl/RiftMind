@@ -19,8 +19,8 @@ public class RiotHistoryTest {
                 case 3 -> new Reply(404,"","");
                 case 4 -> new Reply(200,"""
                     {"info":{"gameDuration":1500,"gameStartTimestamp":1700000000000,"queueId":420,"participants":[
-                    {"puuid":"other","teamId":200,"championName":"Camille","teamPosition":"TOP"},
-                    {"puuid":"private-id","teamId":100,"championName":"Gnar","teamPosition":"TOP","win":true,
+                    {"puuid":"other","participantId":6,"teamId":200,"championName":"Camille","teamPosition":"TOP"},
+                    {"puuid":"private-id","participantId":1,"teamId":100,"championName":"Gnar","teamPosition":"TOP","win":true,
                      "kills":4,"deaths":2,"assists":6,"totalMinionsKilled":180,"neutralMinionsKilled":5}]}}
                     ""","");
                 default -> throw new AssertionError(path);
@@ -32,6 +32,7 @@ public class RiotHistoryTest {
             .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.games.length()").value(1))
             .andExpect(jsonPath("$.games[0].opponent").value("Camille")).andExpect(jsonPath("$.games[0].cs").value(185))
             .andExpect(jsonPath("$.skipped").value(1)).andReturn().getResponse().getContentAsString();
+        assertTrue(body.contains("\"player\":1") && body.contains("\"rival\":6"));
         assertFalse(body.contains("private-id"));
         assertTrue(calls.get(0).endsWith("/A%20B/JP1"));
         assertTrue(calls.get(1).endsWith("/private-id/ids?start=0&count=5&queue=420"));
@@ -48,5 +49,48 @@ public class RiotHistoryTest {
         assertEquals(5,calls.size());
         assertEquals(503,new RiotHistory((Transport)null).history(query).getStatusCode().value());
     }
-    public static void main(String[] args) throws Exception { new RiotHistoryTest().contract(); }
+    @Test public void review() throws Exception {
+        var api=new RiotHistory(path -> {
+            assertEquals("/lol/match/v5/matches/JP1_42/timeline",path);
+            return new Reply(200,"""
+                {"info":{"frames":[
+                  {"timestamp":300013,"participantFrames":{
+                    "1":{"totalGold":1400,"minionsKilled":2,"jungleMinionsKilled":30},
+                    "6":{"totalGold":1600,"minionsKilled":0,"jungleMinionsKilled":36}},
+                   "events":[{"type":"CHAMPION_KILL","victimId":6,"timestamp":200000},
+                             {"type":"CHAMPION_KILL","victimId":1,"timestamp":268999}]},
+                  {"timestamp":601000,"participantFrames":{
+                    "1":{"totalGold":3300,"minionsKilled":4,"jungleMinionsKilled":64}}},
+                  {"timestamp":899500,"participantFrames":{
+                    "1":{"totalGold":5010,"minionsKilled":6,"jungleMinionsKilled":96}},
+                   "events":[{"type":"CHAMPION_KILL","victimId":1,"timestamp":802000}]}
+                ]}}
+                ""","");
+        });
+        MockMvcBuilders.standaloneSetup(api).build().perform(post("/api/v1/riot/review")
+            .contentType("application/json").content("{\"id\":\"JP1_42\",\"player\":1,\"rival\":6}"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.points.length()").value(2))
+            .andExpect(jsonPath("$.points[0].goldDiff").value(-200))
+            .andExpect(jsonPath("$.points[0].csDiff").value(-4))
+            .andExpect(jsonPath("$.points[0].jungle").value(30))
+            .andExpect(jsonPath("$.points[1].seconds").value(601))
+            .andExpect(jsonPath("$.points[1].cs").value(68))
+            .andExpect(jsonPath("$.points[1].goldDiff").doesNotExist())
+            .andExpect(jsonPath("$.deaths.length()").value(2))
+            .andExpect(jsonPath("$.deaths[0]").value(268))
+            .andExpect(jsonPath("$.deaths[1]").value(802));
+        for (var q:List.of(new ReviewQuery("KR_42",1,6),new ReviewQuery("JP1_42",1,1),
+            new ReviewQuery("JP1_42",0,6),new ReviewQuery("JP1_42",1,11)))
+            assertEquals(400,api.review(q).getStatusCode().value());
+        var solo=(MatchReview)api.review(new ReviewQuery("JP1_42",1,0)).getBody();
+        assertNull(solo.points().get(0).csDiff());
+        assertEquals(404,api.review(new ReviewQuery("JP1_42",2,0)).getStatusCode().value());
+        assertEquals(404,new RiotHistory(path->new Reply(404,"","")).review(new ReviewQuery("JP1_42",1,0)).getStatusCode().value());
+    }
+    public static void main(String[] args) throws Exception {
+        var test=new RiotHistoryTest();
+        test.contract();
+        test.review();
+    }
 }

@@ -19,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class RiotHistory {
     public record Query(String riotId, int queue) {}
     public record Game(String id, long started, int seconds, int queue, String champion,
-                       String opponent, String role, boolean win, int kills, int deaths, int assists, int cs) {}
+                       String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival) {}
+    public record ReviewQuery(String id,int player,int rival) {}
     record Reply(int status, String body, String retry) {}
     interface Transport { Reply get(String path) throws IOException, InterruptedException; }
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -61,7 +62,7 @@ public class RiotHistory {
             throw limited();
         }
         if (res.status()==401 || res.status()==403) throw new Problem(503,"Riot 密钥无效、已过期或权限不足。");
-        if (res.status()==404) throw new Problem(404,"未找到该账号，请核对游戏名和标签。");
+        if (res.status()==404) throw new Problem(404,path.endsWith("/timeline") ? "这场对局没有可用时间线。" : "未找到该账号，请核对游戏名和标签。");
         if (res.status()!=200) throw new Problem(502,"Riot 服务暂时不可用。");
         return JSON.readTree(res.body());
     }
@@ -71,15 +72,12 @@ public class RiotHistory {
 
     @PostMapping(value="/history",consumes="application/json")
     public synchronized ResponseEntity<?> history(@RequestBody Query query) {
-        var headers = new HttpHeaders();
-        headers.setCacheControl("no-store");
-        try {
+        return respond(() -> {
             String[] id = Objects.toString(query.riotId(),"").strip().split("#",-1);
             if (id.length!=2 || Arrays.stream(id).anyMatch(s -> s.isBlank() || s.length()>64 ||
                 s.strip().matches("\\.{1,2}") || s.chars().anyMatch(Character::isISOControl)) ||
                 !Set.of(0,420,440).contains(query.queue()))
                 throw new Problem(400,"请输入游戏名#标签，并选择有效队列。");
-            if (transport==null) throw new Problem(503,"请在后端设置 RIOT_API_KEY 后重启服务。");
             String puuid=read("/riot/account/v1/accounts/by-riot-id/"+segment(id[0].strip())+"/"+segment(id[1].strip()))
                 .path("puuid").asString("");
             if (!puuid.matches("[A-Za-z0-9_-]+")) throw new IOException();
@@ -100,7 +98,30 @@ public class RiotHistory {
                     skipped++;
                 }
             }
-            return ResponseEntity.ok().headers(headers).body(Map.of("games",games,"skipped",skipped));
+            return Map.of("games",games,"skipped",skipped);
+        });
+    }
+
+    @PostMapping(value="/review",consumes="application/json")
+    public synchronized ResponseEntity<?> review(@RequestBody ReviewQuery q) {
+        return respond(() -> {
+            if (q.id()==null || !q.id().matches("JP1_[0-9]{1,20}") || q.player()<1 || q.player()>10 ||
+                q.rival()<0 || q.rival()>10 || q.rival()==q.player())
+                throw new Problem(400,"无效的对局或参与者编号。");
+            var frames=read(MATCH+q.id()+"/timeline").path("info").path("frames");
+            var review=MatchReview.from(frames,q.player(),q.rival());
+            if (review==null) throw new Problem(404,"缺少该玩家的时间线数据。");
+            return review;
+        });
+    }
+
+    interface Load { Object get() throws IOException, InterruptedException; }
+    private ResponseEntity<?> respond(Load load) {
+        var headers=new HttpHeaders();
+        headers.setCacheControl("no-store");
+        try {
+            if (transport==null) throw new Problem(503,"请在后端设置 RIOT_API_KEY 后重启服务。");
+            return ResponseEntity.ok().headers(headers).body(load.get());
         } catch (Problem e) {
             return ResponseEntity.status(e.status).headers(headers).body(Map.of("error",e.getMessage()));
         } catch (InterruptedException e) {
@@ -117,10 +138,12 @@ public class RiotHistory {
             if (!puuid.equals(me.path("puuid").asString(""))) continue;
             String role=me.path("teamPosition").asString("");
             String opponent="";
+            int rival=0;
             if (Set.of("TOP","JUNGLE","MIDDLE","BOTTOM","UTILITY").contains(role)) {
                 for (var p : players) {
                     if (p.path("teamId").asInt()!=me.path("teamId").asInt() &&
                         role.equals(p.path("teamPosition").asString(""))) {
+                        rival=p.path("participantId").asInt();
                         opponent=p.path("championName").asString("");
                         break;
                     }
@@ -130,7 +153,8 @@ public class RiotHistory {
             return new Game(id,info.path("gameStartTimestamp").asLong(),info.path("gameDuration").asInt(),
                 info.path("queueId").asInt(),me.path("championName").asString(),opponent,role,
                 me.path("win").asBoolean(),me.path("kills").asInt(),me.path("deaths").asInt(),
-                me.path("assists").asInt(),me.path("totalMinionsKilled").asInt()+me.path("neutralMinionsKilled").asInt());
+                me.path("assists").asInt(),me.path("totalMinionsKilled").asInt()+me.path("neutralMinionsKilled").asInt(),
+                me.path("participantId").asInt(),rival);
         }
         return null;
     }

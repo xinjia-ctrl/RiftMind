@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import Review from './Review.vue'
 import { hero, icon } from './data'
 defineEmits<{brief:[ally:string,enemy:string]}>()
 type Game = {
-  id:string; started:number; seconds:number; queue:number; champion:string; opponent:string
+  id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
   role:string; win:boolean; kills:number; deaths:number; assists:number; cs:number
 }
 const roles:Record<string,string> = {TOP:'上路',JUNGLE:'打野',MIDDLE:'中路',BOTTOM:'下路',UTILITY:'辅助'}
 const modes:Record<number,string> = {420:'单双排',440:'灵活排位',450:'极地大乱斗',400:'匹配征召',430:'匹配'}
 const riotId = ref('')
-const queue = ref(420)
+const queue = ref(0)
 const busy = ref(false)
 const error = ref('')
 const result = ref<{games:Game[];skipped:number}>()
@@ -65,6 +66,7 @@ async function search() {
           <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
+        <Review v-if="g.player>0 && g.player<=10" :game="g" />
       </article>
     </template>
   </section>
@@ -78,9 +80,9 @@ input:focus{border-color:var(--red)}
 small{display:block;color:var(--quiet)}
 p,h2{margin:20px 0}
 article{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;padding:18px 0;border-top:1px solid var(--line);gap:16px}
-b,article button,[role=alert]{color:var(--red)}
+b,article > div > button,[role=alert]{color:var(--red)}
 .win{color:#147263}
-article button{display:block;font-size:13px}
+article > div > button{display:block;font-size:13px}
 img{width:42px;border-radius:5px}
 @media(max-width:760px){article{grid-template-columns:1fr 1fr;font-size:14px}}
 </style>

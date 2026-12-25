@@ -4,6 +4,14 @@
 
 **Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
 
+## v2.1 单局复盘
+
+重启服务并刷新页面。在「日服战绩」查询 Riot ID，默认选择所有模式。展开某场的「单局复盘」后才请求时间线。折叠再打开会复用本次查询结果。点击「加入英雄训练目标」可把建议添加到本机训练记录，同一英雄的相同待练目标只保存一次。
+
+- 取第 5、10、15 分钟起 10 秒内的首个可用采样，显示实际时间。经济差和补刀差按自己减去对位玩家计算，补刀包含线上和野怪。未打满的阶段或缺失的采样不会补零。
+- 全场阵亡按击杀事件的受害者编号筛选。规则优先提示前 10 分钟首次阵亡，其次关注非辅助位的 10 分钟补刀落后，再看后期首次阵亡。时间线与结算阵亡数不符时不生成训练建议。数据无法单独证明死亡原因或决策失误。
+- `POST /api/v1/riot/review` 接收战绩接口返回的 `id`、`player`、`rival`。仅支持 JP1 对局和 1 至 10 号参与者，rival 为 0 表示无对位。每次展开新对局额外调用一次 [Match-V5 时间线](https://developer.riotgames.com/apis#match-v5/GET_getTimeline)，和战绩查询共享限流等待。时间线不写入数据库。
+
 ## v2.0 日服战绩
 
 1. 在 [Riot Developer Portal](https://developer.riotgames.com/) 登录获取开发密钥。先停止占用 8098 端口的旧服务。
@@ -171,7 +179,7 @@ v1.7 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 ```bash
 (cd web && npm ci && npm run build)
 (cd server && mvn test && mvn package)
-java -jar server/target/riftmind-2.0.0.jar
+java -jar server/target/riftmind-2.1.0.jar
 ```
 
 直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。
