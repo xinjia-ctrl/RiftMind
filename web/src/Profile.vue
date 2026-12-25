@@ -58,13 +58,13 @@ defineExpose({add,rows})
     <p v-else>已选 {{ stats.count }} 场中，{{ stats.early }} 场在 10 分钟前阵亡，{{ stats.multi }} 场有多人参与击杀你。
       <template v-if="stats.gap!=null">10 分钟平均经济差 {{ stats.gap>0?'+':'' }}{{ stats.gap }} 金（{{ stats.compared }} 场有对位数据）。</template>
     </p>
-    <small>仅统计手动加入的最近 50 场，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
+    <small>本机按账号保留最近 50 场手动保存的对局，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
     <PersonalCoach v-if="!error" :key="key" :rows="rows" :filter="filter" />
     <Plan v-if="!error" :key="planKey" ref="plan" :rows="rows" :filter="filter" :storage-key="planKey" />
   </aside>
   <aside v-else>
-    <strong>个性化教练</strong>
-    <p>在下方展开一场召唤师峡谷的「单局复盘」，点击「加入复盘画像」，即可在这里查看按英雄和位置汇总的训练建议。</p>
+    <strong>复盘记忆 · 仅本机</strong>
+    <p>智能复盘读取时间线后，点击「记住」即可积累长期表现。也可展开下方「单局复盘」并点击「加入复盘画像」。</p>
     <small>请选有 10 分钟采样、位置明确且阵亡记录完整的对局。加入画像只保存在本机，点击云端分析才会发送摘要。</small>
   </aside>
 </template>

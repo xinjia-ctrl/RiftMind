@@ -118,7 +118,8 @@ async function search() {
     <p role="alert" v-if="error">{{ error }}</p>
     <template v-if="result">
       <ReviewAgent v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :snapshot="result.snapshot"
-        :scope="result.games.map(g=>g.id).join(',')" />
+        :scope="result.games.map(g=>g.id).join(',')" :games="result.games" :saved="profile?.rows ?? []"
+        @remember="profile?.add($event)" />
       <Profile ref="profile" :account="riotId" />
       <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
       <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>

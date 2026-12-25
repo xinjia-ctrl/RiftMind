@@ -98,5 +98,33 @@ final class ReviewAgentTest {
         assertEquals("首次阵亡 5:31，10 分钟对位经济差 -390 金",report.rows().get(1).timeline());
         assertEquals("未读取时间线",report.rows().get(2).timeline());
         assertTrue(events.contains("回看此前 30 秒"));
+        assertEquals(new ReviewAgent.Observation(false,411,0),report.rows().get(0).sample());
+        assertEquals(new ReviewAgent.Observation(true,-390,0),report.rows().get(1).sample());
+        assertNull(report.rows().get(2).sample());
+        assertNull(ReviewAgent.observe(loss,new MatchReview(
+            List.of(new MatchReview.Point(600,3000,60,50,-390,null)),List.of(),List.of())));
+        assertNull(ReviewAgent.observe(win,new MatchReview(List.of(),List.of(),List.of())));
+        var agent=new ReviewAgent(riot,store,knowledge,cloud);
+        for (var invalid:List.of(new ReviewAgent.Memory("Gnar","TOP",3,2,3,-100),
+                new ReviewAgent.Memory("XinZhao","TOP",3,2,3,-100),
+                new ReviewAgent.Memory("XinZhao","JUNGLE",3,4,3,-100),
+                new ReviewAgent.Memory("XinZhao","JUNGLE",3,1,0,100))) {
+            out.reset();
+            agent.run(new ReviewAgent.Query("secret","赵信",invalid),out);
+            assertTrue(out.toString().contains("未调用云端"));
+        }
+        assertEquals(2,calls.get());
+        out.reset();
+        var remembered=new DeepSeek(store,knowledge,body->{
+            assertTrue(body.contains("本机历史") && body.contains("10 分钟前有阵亡 2 场"));
+            assertFalse(body.contains("secret") || body.contains("JP1_"));
+            return new DeepSeek.Reply(200,"""
+                {"choices":[{"message":{"content":"{}"}}]}
+                """);
+        });
+        new ReviewAgent(riot,store,knowledge,remembered).run(new ReviewAgent.Query("secret","赵信",
+            new ReviewAgent.Memory("XinZhao","JUNGLE",3,2,3,-100)),out);
+        assertTrue(out.toString().contains("已召回") && out.toString().contains("每次过河前"));
+        assertTrue(out.toString().contains("胜局 2 场，场均阵亡 1.5 次"));
     }
 }

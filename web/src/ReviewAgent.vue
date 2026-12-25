@@ -1,11 +1,24 @@
 <script setup lang="ts">
 import {agentEvents} from './agentEvents'
-import {onUnmounted,ref,watch} from 'vue'
-const props=defineProps<{snapshot:string;scope:string}>()
+import {computed,onUnmounted,ref,watch} from 'vue'
+import {recall,samplesForReport,type Observation} from './memory'
+import {groups,positions} from './plan'
+import type {Sample} from './timeline'
+import {hero} from './data'
+type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number}
+const props=defineProps<{snapshot:string;scope:string;games:Game[];saved:Sample[]}>()
+const emit=defineEmits<{remember:[sample:Sample]}>()
+const memories=computed(()=>recall(groups(props.saved),props.games))
+const selected=ref('')
+const memory=computed(()=>memories.value.find(m=>m.champion+'/'+m.role===selected.value))
+const pendingSamples=computed(()=>samplesForReport(report.value?.rows??[],props.games,props.saved))
+function remember(){
+  for(const sample of pendingSamples.value) emit('remember',sample)
+}
 const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
 const facts=ref<string[]>([])
-type Report={comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string}[]}
+type Report={comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string;sample?:Observation|null}[]}
 const report=ref<Report>()
 const answer=ref('')
 const error=ref('')
@@ -22,7 +35,8 @@ function reset(){
   answer.value=error.value=''
   busy.value=false
 }
-watch(()=>props.scope,reset)
+watch(()=>props.scope,()=>{selected.value='';reset()})
+watch(()=>JSON.stringify(memory.value),reset)
 watch(question,reset)
 onUnmounted(reset)
 async function ask(){
@@ -35,7 +49,7 @@ async function ask(){
   try {
     const response=await fetch('/api/v1/coach/agent',{method:'POST',signal:controller.signal,
       headers:{'Content-Type':'application/json','X-RiftMind-Cloud':'1'},
-      body:JSON.stringify({question:question.value.trim(),snapshot:props.snapshot})})
+      body:JSON.stringify({question:question.value.trim(),snapshot:props.snapshot,memory:memory.value})})
     if(!response.ok || !response.body) throw Error()
     for await(const {type,data} of agentEvents(response.body)){
       if(pending!==controller) return
@@ -61,6 +75,17 @@ async function ask(){
   <section class="agent">
     <strong>智能复盘</strong>
     <p>分析本次查询中的召唤师峡谷对局。可指定一位自己使用的英雄，例如「我最近玩赵信为什么输？」</p>
+    <div v-if="memories.length" class="memory">
+      <label>复盘记忆
+        <select v-model="selected" :disabled="busy" aria-label="附加历史摘要">
+          <option value="">只看本次战绩</option>
+          <option v-for="m in memories" :key="m.champion+'/'+m.role" :value="m.champion+'/'+m.role">
+            {{ hero(m.champion)?.name ?? m.champion }} · {{ positions[m.role] }} · 此前 {{ m.games }} 场
+          </option>
+        </select>
+      </label>
+      <small v-if="memory">本次会附上同英雄同位置的跨模式摘要。此前 {{ memory.games }} 场中有 {{ memory.early }} 场在 10 分钟前阵亡，{{ memory.gap==null?'缺少经济数据':memory.compared+' 场的 10 分钟平均对位经济差为 '+memory.gap+' 金' }}。不包含对局编号。</small>
+    </div>
     <form @submit.prevent="ask">
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
@@ -75,6 +100,9 @@ async function ask(){
         <span>{{ row.timeline }}</span>
       </div>
       <small>{{ report.caution }}</small>
+      <button v-if="pendingSamples.length" type="button" class="btn" :disabled="busy" @click="remember">记住这 {{ pendingSamples.length }} 场 · 仅本机</button>
+      <small v-else-if="report.rows.some(r=>r.sample)">有效场次已在本机画像中。</small>
+      <small v-else>没有可保存的完整 10 分钟采样，可在单局复盘中查看。</small>
     </section>
     <details v-if="facts.length">
       <summary>查看 {{ facts.length }} 条依据</summary>
@@ -92,6 +120,7 @@ input{flex:1 1 240px;min-width:0;background:white;border:1px solid var(--line);p
 small,[role=status]{display:block;color:var(--quiet);font-size:13px;margin-top:8px}
 summary{cursor:pointer;color:var(--red);margin-top:10px}
 p{margin:8px 0;overflow-wrap:anywhere}
+.memory{margin-bottom:10px}.memory select{padding:6px;background:white;border:1px solid var(--line);max-width:100%}.report button{margin-top:10px}
 .report{margin:14px 0;background:var(--paper);padding:12px 16px}
 .game{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .answer{white-space:pre-wrap}
