@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CloudAdvice from './CloudAdvice.vue'
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {evidence,type ReviewGame,type Report,type Sample} from './timeline'
 import {hero} from './data'
@@ -71,6 +72,7 @@ function save() {
         <p>{{ result.advice.source.text }}</p>
       </details>
       <p><b>下局练习</b>　{{ result.advice.action }}</p>
+      <CloudAdvice :ids="[result.advice.source.id]" :summary="summary" :interval="facts.interval" />
       <button :disabled="added" @click="save">{{ added?'已在待练列表':'加入训练目标 ＋' }}</button>
       <small v-if="unsaved">本机训练记录保存失败。</small>
     </template>

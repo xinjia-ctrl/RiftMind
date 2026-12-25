@@ -10,6 +10,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 ITEM = ["-s", "RiftMind.RiotAPI", "-a", "development"]
+CLOUD_ITEM = ["-s", "RiftMind.DeepSeek", "-a", "development"]
 SECURITY = "/usr/bin/security"
 
 
@@ -51,8 +52,8 @@ def stop_previous(pid):
     raise SystemExit("8098 尚未释放，请稍后重试。")
 
 
-def stored():
-    result = subprocess.run([SECURITY, "find-generic-password", *ITEM, "-w"],
+def stored(item=ITEM):
+    result = subprocess.run([SECURITY, "find-generic-password", *item, "-w"],
                             capture_output=True, text=True)
     if result.returncode == 44:  # errSecItemNotFound
         return ""
@@ -61,28 +62,37 @@ def stored():
     return result.stdout.strip()
 
 
-def credential(renew):
+def credential(renew, cloud=False):
+    item = CLOUD_ITEM if cloud else ITEM
+    label = "DeepSeek" if cloud else "Riot"
+    variable = "DEEPSEEK_API_KEY" if cloud else "RIOT_API_KEY"
     if not renew:
-        key = os.getenv("RIOT_API_KEY", "").strip() or stored()
+        key = os.getenv(variable, "").strip() or stored(item)
         if key:
             return key
-    if input("保存到 Mac 登录钥匙串，方便下次双击重启？[y/N] ").strip().lower() in ("y","yes"):
-        print("请在系统密码提示中粘贴 Riot API Key（不是 Mac 密码）。如要求确认，再粘贴一次。",flush=True)
+    if input(f"将 {label} 密钥保存到 Mac 登录钥匙串，方便下次双击重启？[y/N] ").strip().lower() in ("y","yes"):
+        print(f"请在系统密码提示中粘贴 {label} API Key（不是 Mac 密码）。如要求确认，再粘贴一次。",flush=True)
         # -w must be last so security reads the secret directly from the terminal.
-        subprocess.run([SECURITY,"add-generic-password",*ITEM,"-U","-w"],check=True)
-        return stored()
-    return getpass.getpass("请输入 Riot API Key（仅本次使用）：").strip()
+        subprocess.run([SECURITY,"add-generic-password",*item,"-U","-w"],check=True)
+        return stored(item)
+    return getpass.getpass(f"请输入 {label} API Key（仅本次使用）：").strip()
 
 
 def main():
-    if sys.argv[1:] not in ([],["--renew"]):
-        raise SystemExit("用法：./riot.command [--renew]")
+    if sys.argv[1:] not in ([],["--renew"],["--deepseek"],["--deepseek","--renew"]):
+        raise SystemExit("用法：./riot.command [--deepseek] [--renew]")
     pid = listener()
     if pid is not None and not owned(pid):
         raise SystemExit("8098 被其他服务占用，未停止该进程。")
-    key = credential("--renew" in sys.argv)
+    cloud = "--deepseek" in sys.argv
+    key = credential(not cloud and "--renew" in sys.argv)
     if not re.fullmatch(r"RGAPI-[A-Za-z0-9-]+", key):
         raise SystemExit("密钥格式异常，原服务未停止。请双击 renew-riot.command 重新输入。")
+    if cloud:
+        token = credential("--renew" in sys.argv, cloud=True)
+        if not re.fullmatch(r"sk-[A-Za-z0-9_-]+", token):
+            raise SystemExit("DeepSeek 密钥格式异常，原服务未停止。请运行 ./deepseek.command --renew 更新。")
+        os.environ["DEEPSEEK_API_KEY"] = token
     stop_previous(pid)
     os.chdir(ROOT)
     os.environ["RIOT_API_KEY"] = key

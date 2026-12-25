@@ -4,6 +4,22 @@ import riot_launcher as app
 
 
 class LauncherTest(unittest.TestCase):
+    def test_cloud_restart(self):
+        with patch.object(app.sys,"argv",["riot.command","--deepseek"]), patch.dict(app.os.environ,clear=True), \
+             patch.object(app,"stored",side_effect=["RGAPI-test","sk-test"]) as read, \
+             patch.object(app,"listener",return_value=None), patch.object(app.os,"chdir"), patch.object(app.os,"execv"):
+            app.main()
+            self.assertEqual(read.call_args_list,[call(app.ITEM),call(app.CLOUD_ITEM)])
+            self.assertEqual(app.os.environ["DEEPSEEK_API_KEY"],"sk-test")
+            self.assertEqual(app.os.environ["RIOT_API_KEY"],"RGAPI-test")
+
+    def test_cloud_invalid_keeps_service(self):
+        with patch.object(app.sys,"argv",["riot.command","--deepseek"]), patch.object(app,"listener",return_value=None), \
+             patch.object(app,"credential",side_effect=["RGAPI-test","bad"]), patch.object(app,"stop_previous") as stop:
+            with self.assertRaises(SystemExit):
+                app.main()
+            stop.assert_not_called()
+
     def test_ownership(self):
         cwd = f"p10\nn{app.ROOT / 'server'}"
         java = "java -cp /tmp/classes:/lib/example.jar riftmind.RiftMind"

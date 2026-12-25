@@ -4,6 +4,14 @@
 
 **Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
 
+## v2.8 DeepSeek 云端分析
+
+在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，双击 `deepseek.command`。启动器复用 Riot 密钥，另行询问是否将 DeepSeek 密钥保存在 Mac 登录钥匙串（RiftMind.DeepSeek）。选择 y 后下次双击即可复用。运行 `./deepseek.command --renew` 更新云端密钥。也可以直接给服务进程提供 `DEEPSEEK_API_KEY` 环境变量。不要在聊天、网页问题或仓库中填写密钥。
+
+使用 [本地页面](http://127.0.0.1:8098/)，在有攻略依据的对线回答或单局复盘下点击「请 DeepSeek 分析」。仅点击时才发送当次提问或复盘统计（含时间区间和历史汇总），附最多四段攻略。不会自动附加 Riot ID、整局时间线或对话历史。同步、定时任务、原有本地分析均不调用云端。
+
+每次点击最多发起一次 deepseek-flash 请求，关闭思考模式，输出最多 600 tokens。失败保留原建议，不自动重试。中途关闭页面仍可能计费。成功时显示接口返回的用量，费用以 [官方账单与定价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing) 为准。
+
 ## v2.7 对线教练执行追踪与固定评测
 
 在「对线教练」提问，展开回答下方的「查看执行过程」，可见规划来源、工具顺序、检索方式、候选条数和选答方式。下方「教练运行统计」可手动刷新。仅统计进入流式处理的对话，不包含战绩复盘、无效输入和知识库直查。
@@ -232,7 +240,7 @@ v1.7 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 ```bash
 (cd web && npm ci && npm run build)
 (cd server && mvn test && mvn package)
-java -jar server/target/riftmind-2.7.0.jar
+java -jar server/target/riftmind-2.8.0.jar
 ```
 
 直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。

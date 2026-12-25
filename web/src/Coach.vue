@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CloudAdvice from './CloudAdvice.vue'
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import CoachStats from './CoachStats.vue'
 import Trace,{type TraceData} from './Trace.vue'
@@ -130,6 +131,8 @@ function open(s:Source) {
         </div>
         <p v-if="t.notice">{{ t.notice }}</p>
         <Trace v-if="t.trace" :trace="t.trace" />
+        <CloudAdvice v-if="t.trace && t.parts.some(p=>p.sources.length)" :question="t.question"
+          :ids="t.parts.flatMap(p=>p.sources.slice(0,1).map(s=>s.id))" />
       </article>
       <small v-if="busy" role="status">正在查找和整理攻略…</small>
     </div>
