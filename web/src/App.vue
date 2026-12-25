@@ -163,7 +163,7 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v2.5</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v2.6</span
       >
     </div>
   </header>
@@ -186,7 +186,7 @@ function clearSelection() {
         /><kbd>/</kbd></label
       >
     </section>
-    <History v-show="view === 7" @brief="briefing" />
+    <History v-show="view === 7" :visible="view === 7" @brief="briefing" />
     <Coach v-show="view === 6" @detail="detail" @battle="battle" />
     <Knowledge v-if="view === 5" :query="query" @ask="query = $event" @detail="detail" @battle="battle" />
     <Draft v-else-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />

@@ -2,10 +2,14 @@
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Roster} from './timeline'
+import Background from './Background.vue'
 import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
 import Review from './Review.vue'
 import { hero, icon } from './data'
+defineProps<{visible:boolean}>()
+const background=ref(false)
+watch(background,active=>{if(active && auto.value) stop()})
 defineEmits<{brief:[ally:string,enemy:string]}>()
 type Game = {
   mapId:number; roster:Roster; id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
@@ -105,10 +109,11 @@ async function search() {
       </select>
       <button class="btn primary" :disabled="busy || !riotId.trim()">{{ busy ? '正在查询…' : '查询战绩' }}</button>
       <button v-if="auto" type="button" class="sync" @click="stop">停止自动同步</button>
-      <button v-else type="button" class="sync" :disabled="busy || !riotId.trim()" @click="start">开启自动同步与复盘</button>
+      <button v-else type="button" class="sync" :disabled="busy || background || !riotId.trim()" @click="start">开启页面同步与复盘</button>
     </form>
-    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'自动同步仅在本页面运行，不会自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
+    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'页面同步仅在本页面运行，不会自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
+    <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
     <p role="alert" v-if="error">{{ error }}</p>
     <template v-if="result">
       <Profile ref="profile" :account="riotId" />
