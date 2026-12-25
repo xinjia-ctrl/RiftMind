@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reminders } from './training'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero, icon, lanes, matches, type Hero } from './data'
 import { pool, member, ranks, focuses } from './pool'
@@ -140,7 +141,8 @@ watch([body, retry], async ([payload], _, cleanup) => {
           <template v-if="c.threat"><b class="accent">对线风险</b>　{{ c.threat.why }}<p>应对 · {{ c.threat.reply }}</p></template>
           <p v-if="!c.counter && !c.threat">暂无明确克制依据，按熟练度排列。</p>
           <p v-if="matchup(c.id)"><b>{{ focuses[pool.focus] }}</b>　{{ matchup(c.id)?.steps[pool.focus] }}</p>
-          <p class="personal" v-if="member(c.id)?.note">{{ member(c.id)?.note }}</p>
+          <p class="personal" v-for="g in reminders(c.id,enemy)" :key="g.id">训练 · {{ g.topic }}　{{ g.text }}</p>
+    <p class="personal" v-if="member(c.id)?.note">{{ member(c.id)?.note }}</p>
         </div>
         <div class="actions">
           <button class="btn primary" @click="emit('brief', c.id, enemy)">本局作战卡</button>

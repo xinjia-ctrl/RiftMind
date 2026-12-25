@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
+import Training from './Training.vue'
 import { hero } from './data'
 type Context = { ally?: string; enemy?: string; jungle?: string }
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
@@ -135,7 +136,8 @@ function open(s:Source) {
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止</button>
       <button v-else class="btn primary" :disabled="!input.trim()">发送</button>
     </form>
-    <small>记住当前英雄和对手，刷新后清空。不读取个人笔记。</small>
+    <small>对话刷新后清空。训练记录只在本机匹配。</small>
+    <Training :ally="context.ally" :enemy="context.enemy" />
   </section>
 </template>
 

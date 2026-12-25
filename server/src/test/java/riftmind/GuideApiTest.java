@@ -95,6 +95,15 @@ public class GuideApiTest {
             assertTrue(events.contains("event: extract") || events.contains("event: delta"));
             mvc.perform(post("/api/v1/coach").contentType("application/json").content("{\"question\":\" \"}"))
                 .andExpect(status().isBadRequest());
+            var multi = mvc.perform(post("/api/v1/coach").contentType("application/json").content("""
+                {"question":"纳尔打青钢影，敌方打野盲僧，三级怎么打，出装和连招呢？"}
+                """)).andExpect(request().asyncStarted()).andReturn();
+            String batch=mvc.perform(asyncDispatch(multi)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            for (String id : java.util.List.of("Gnar/vs/Camille/1","LeeSin/防抓","Gnar/出装","Gnar/连招"))
+                assertTrue(batch.contains(id),id);
+            assertFalse(batch.contains("event: failure"));
+            assertEquals(4,batch.lines().filter("event: tool"::equals).count());
             String pool = """
                 {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},
                 {"id":"Gwen","rank":1},{"id":"Ahri","rank":0}],"unavailable":[]}

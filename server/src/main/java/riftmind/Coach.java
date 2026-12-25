@@ -115,7 +115,11 @@ public class Coach {
         }
         if (gank && jungle!=null) tools.add("防抓");
         if (gank && jungle==null) event(out,"notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
-        for (String tool : tools) {
+        for (String extra : List.of("出装","符文","加点","连招","团战"))
+            if (ally!=null && q.contains(extra) && !tools.contains(extra)) tools.add(extra);
+        if (pair && STAGES.stream().anyMatch(q::contains) && !tools.contains("对线")) tools.add(0,"对线");
+        var scope = new CoachTools(knowledge,c);
+        for (String tool : tools.stream().limit(4).toList()) {
             boolean versus = tool.equals("对线");
             if (versus && !pair) {
                 event(out,"notice","请补充对手，例如「对面青钢影」。");
@@ -126,7 +130,7 @@ public class Coach {
             String stage = STAGES.stream().filter(q::contains).findFirst().orElse("");
             if (versus) query+=stage;
             event(out,"tool",tool);
-            var found = knowledge.retrieve(c,query+" "+question,tool,
+            var found = scope.lookup(tool,query+" "+question,
                 versus ? List.of(subject,enemy) : List.of(subject));
             var docs = found.hits().stream().filter(d -> subject.equals(d.hero()))
                 .filter(d -> !versus || enemy.equals(d.other())).toList();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reminders } from './training'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero, icon, request, type Match, type Hero } from './data'
 import { focuses, member, pool } from './pool'
@@ -47,6 +48,7 @@ watch([jungler,retry], async ([id],_,cleanup) => {
         <option v-for="h in choices" :key="h.id" :value="h.id">{{ h.name }} · {{ h.title }}</option>
       </select>
     </label>
+    <p class="personal" v-for="g in reminders(ally,enemy)" :key="g.id">训练 · {{ g.topic }}　{{ g.text }}</p>
     <p class="personal" v-if="member(ally)?.note">我的提醒 · {{ member(ally)?.note }}</p>
     <p v-if="failed" role="alert">作战卡需要本地服务，请确认已启动。 <button @click="retry++">重试</button></p>
     <p v-else-if="!card" role="status">正在整理本局要点…</p>
