@@ -15,6 +15,7 @@ import {
   type Match,
 } from './data'
 import Advice from './Advice.vue'
+import BattleCard from './BattleCard.vue'
 import Draft from './Draft.vue'
 import Pool from './Pool.vue'
 import { pool, member, poolError, focuses } from './pool'
@@ -29,7 +30,8 @@ const view = ref(0),
 const search = ref<HTMLInputElement>(),
   panel = ref<HTMLDialogElement>(),
   chosen = ref(''),
-  duel = ref<Match>()
+  duel = ref<Match>(),
+  brief = ref<{ ally: string; enemy: string }>()
 const saved = ref(new Set<string>()),
   saveError = ref(false)
 try {
@@ -116,6 +118,10 @@ function battle(a: string, b?: string) {
     show()
   }
 }
+function briefing(ally: string, enemy: string) {
+  brief.value = { ally, enemy }
+  show()
+}
 function shortcut(e: KeyboardEvent) {
   if (e.key === '/' && !panel.value?.open && e.target !== search.value && !(e.target instanceof HTMLTextAreaElement)) {
     e.preventDefault()
@@ -131,6 +137,7 @@ onMounted(() => {
 })
 onUnmounted(() => document.removeEventListener('keydown', shortcut))
 function clearSelection() {
+  brief.value = undefined
   chosen.value = ''
   duel.value = undefined
 }
@@ -151,7 +158,7 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.4</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.5</span
       >
     </div>
   </header>
@@ -173,7 +180,7 @@ function clearSelection() {
         /><kbd>/</kbd></label
       >
     </section>
-    <Draft v-if="view === 4" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
+    <Draft v-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
     <Pool v-else-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
     <template v-else-if="view === 1 || directDuel">
       <div v-if="directDuel" class="filters">
@@ -272,7 +279,8 @@ function clearSelection() {
       @detail="detail"
       @battle="battle"
     />
-    <div class="body" v-if="duel">
+    <BattleCard v-if="brief" v-bind="brief" :from-duel="!!duel" @back="brief = undefined; show()" />
+    <div class="body" v-else-if="duel">
       <div class="eyebrow">对线攻略</div>
       <h2>{{ hero(duel.ally).name }} vs {{ hero(duel.enemy).name }}</h2>
       <div class="pick">
@@ -284,6 +292,7 @@ function clearSelection() {
           <option v-for="id in opponents(duel.ally)" :value="id" :key="id">{{ hero(id).name }}</option>
         </select>
       </div>
+      <button class="btn primary" @click="briefing(duel.ally,duel.enemy)">查看本局作战卡 →</button>
       <div class="note">左侧为我方，点 ⇄ 换边。以下假设发育接近、打野未介入。</div>
       <p class="personal" v-if="member(duel.ally)?.note">我的提醒 · {{ member(duel.ally)?.note }}</p>
       <h3>{{ duel.title }}</h3>

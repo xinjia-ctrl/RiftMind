@@ -11,7 +11,7 @@ type Candidate = {
 }
 type Result = { bans: { id: string; reasons: Reason[] }[]; picks: Candidate[] }
 const props = defineProps<{ query: string }>()
-const emit = defineEmits<{ clear: []; edit: []; detail: [id: string]; battle: [a: string,b: string] }>()
+const emit = defineEmits<{ clear: []; edit: []; brief: [a: string,b: string]; detail: [id: string]; battle: [a: string,b: string] }>()
 const lane = ref(pool.lane)
 const intended = ref('')
 const enemy = ref('')
@@ -143,6 +143,7 @@ watch([body, retry], async ([payload], _, cleanup) => {
           <p class="personal" v-if="member(c.id)?.note">{{ member(c.id)?.note }}</p>
         </div>
         <div class="actions">
+          <button class="btn primary" @click="emit('brief', c.id, enemy)">本局作战卡</button>
           <button class="btn" v-if="c.matchup && matchup(c.id)" @click="emit('battle',c.id,enemy)">对线攻略</button>
           <button @click="block(c.id)">已选禁</button>
         </div>

@@ -40,6 +40,28 @@ public class GuideApiTest {
                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].steps.length()").value(4));
             mvc.perform(get("/api/v1/matchups").param("ally","Gnar").param("enemy","Camille"))
                .andExpect(jsonPath("$[0].title").value("留跳躲钩索第二段"));
+            mvc.perform(get("/api/v1/battle-card").param("ally","Gnar").param("enemy","Camille")
+                    .param("jungler","LeeSin"))
+               .andExpect(status().isOk())
+               .andExpect(jsonPath("$.matchup.steps.length()").value(4))
+               .andExpect(jsonPath("$.levels.length()").value(3))
+               .andExpect(jsonPath("$.gank").value(org.hamcrest.Matchers.containsString("天音波")));
+            mvc.perform(get("/api/v1/battle-card").param("ally","Gnar").param("enemy","Irelia"))
+               .andExpect(jsonPath("$.threat.target").value("Irelia"))
+               .andExpect(jsonPath("$.gank").doesNotExist());
+            mvc.perform(get("/api/v1/battle-card").param("ally","Camille").param("enemy","Aatrox"))
+               .andExpect(jsonPath("$.matchup").doesNotExist())
+               .andExpect(jsonPath("$.opening").isNotEmpty());
+            mvc.perform(get("/api/v1/battle-card").param("ally","Gnar").param("enemy","Gnar"))
+               .andExpect(status().isBadRequest());
+            for (String invalid : java.util.List.of("DrMundo","Gwen","Gnar"))
+                mvc.perform(get("/api/v1/battle-card").param("ally","DrMundo").param("enemy","Gwen")
+                    .param("jungler",invalid)).andExpect(status().isBadRequest());
+            for (var h : Catalog.bundled().heroes()) {
+                if (h.roles().contains("2"))
+                    mvc.perform(get("/api/v1/battle-card").param("ally","Gnar").param("enemy","Camille")
+                        .param("jungler",h.id())).andExpect(status().isOk()).andExpect(jsonPath("$.gank").isNotEmpty());
+            }
             String pool = """
                 {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},
                 {"id":"Gwen","rank":1},{"id":"Ahri","rank":0}],"unavailable":[]}
