@@ -18,6 +18,8 @@ public class CoachModel {
         enabled = env.getProperty("RIFTMIND_COACH",Boolean.class,false);
     }
 
+    boolean enabled() { return enabled; }
+
     List<String> plan(String question,List<String> tools) throws IOException {
         return select("plan",question,tools,s -> {})
             .map(s -> List.of(s.split(",",-1))).orElse(List.of());

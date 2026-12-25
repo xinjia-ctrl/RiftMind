@@ -21,6 +21,12 @@ public class Coach {
     private final CatalogStore store;
     private final Knowledge knowledge;
     private final CoachModel model;
+    private final CoachMetrics metrics=new CoachMetrics();
+
+    @GetMapping("/metrics")
+    public ResponseEntity<CoachMetrics.Snapshot> metrics() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(metrics.snapshot());
+    }
 
     public Coach(CatalogStore store, Knowledge knowledge, CoachModel model) {
         this.store = store;
@@ -80,17 +86,29 @@ public class Coach {
         Catalog c = store.current();
         Context ctx = resolve(c,q,input.context());
         return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).cacheControl(CacheControl.noStore()).body(out -> {
-            event(out,"context",ctx);
+            var run=new CoachMetrics.Run();
+            String outcome="中断";
             try {
-                respond(c,ctx,input.question(),q,out);
-                event(out,"done",true);
-            } catch (RuntimeException ex) {
-                event(out,"failure","攻略服务暂时不可用，请稍后重试。");
+                event(out,"context",ctx);
+                try {
+                    respond(c,ctx,input.question(),q,out,run);
+                    outcome=run.steps.stream().anyMatch(s->s.hits()>0) ? "已回答" : "仅提示";
+                } catch (RuntimeException ex) {
+                    outcome="失败";
+                }
+                var trace=run.finish(outcome);
+                event(out,"trace",trace);
+                if ("失败".equals(outcome)) event(out,"failure","攻略服务暂时不可用，请稍后重试。");
+                else event(out,"done",true);
+                metrics.record(trace);
+            } catch (IOException disconnect) {
+                metrics.record(run.finish("中断"));
+                throw disconnect;
             }
         });
     }
 
-    private void respond(Catalog c, Context ctx, String question, String q, OutputStream out) throws IOException {
+    private void respond(Catalog c, Context ctx, String question, String q, OutputStream out, CoachMetrics.Run run) throws IOException {
         String ally=ctx.ally(), enemy=ctx.enemy(), jungle=ctx.jungle();
         if (q.matches(".*(胜率|登场率|实时战绩|最新版本|实时排位|禁用率).*")) {
             event(out,"notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
@@ -103,7 +121,10 @@ public class Coach {
             return;
         }
         if (gank && jungle==null) event(out,"notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
+        long planStart=System.nanoTime();
         var plan = CoachPlan.build(q,ctx,gank,model.plan(question,CoachPlan.options(ctx)));
+        run.planMs=CoachMetrics.elapsed(planStart);
+        run.planner=plan.mode();
         event(out,"plan",plan);
         if (!plan.skipped().isEmpty())
             event(out,"notice","每轮最多查询四项，请继续追问："+String.join("、",plan.skipped())+"。");
@@ -121,11 +142,20 @@ public class Coach {
             String query = c.hero(subject).name()+(versus ? "打"+c.hero(enemy).name() : "")+tool;
             if (versus) query+=stage;
             event(out,"tool",step);
-            var found = scope.lookup(tool,query+" "+question,
-                versus ? List.of(subject,enemy) : List.of(subject));
+            long lookupStart=System.nanoTime();
+            Knowledge.Result found;
+            try {
+                found=scope.lookup(tool,query+" "+question,
+                    versus ? List.of(subject,enemy) : List.of(subject));
+            } catch (RuntimeException ex) {
+                run.steps.add(new CoachMetrics.Step(step,CoachMetrics.elapsed(lookupStart),"失败",-1,0,"未选答"));
+                throw ex;
+            }
+            long lookupMs=CoachMetrics.elapsed(lookupStart);
             var docs = found.hits().stream().filter(d -> subject.equals(d.hero()))
                 .filter(d -> !versus || enemy.equals(d.other())).toList();
             if (docs.isEmpty()) {
+                run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),0,0,"未选答"));
                 event(out,"notice",versus ? "还没有这组对局的专属攻略，可以问我方的通用打法、出装或连招。" : "暂未收录这项攻略。");
                 continue;
             }
@@ -134,13 +164,20 @@ public class Coach {
                 docs = docs.stream().filter(d -> d.id().endsWith(suffix)).toList();
             }
             if (docs.isEmpty()) {
+                run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),0,0,"未选答"));
                 event(out,"notice","没有收录这个对线阶段。");
                 continue;
             }
+            int position=run.steps.size();
+            run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),0,"未选答"));
             event(out,"sources",docs);
             event(out,"retrieval",found.mode());
             List<String> choices=docs.stream().map(d -> d.title()+"\n"+d.text()).toList();
+            long answerStart=System.nanoTime();
             boolean generated = model.answer(question,choices,chunk -> event(out,"delta",chunk));
+            String selection=generated?"Qwen":model.enabled()?"模型回退":"规则";
+            run.steps.set(position,new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),
+                CoachMetrics.elapsed(answerStart),selection));
             if (!generated) event(out,"extract",choices.get(0));
             event(out,"mode",generated ? "本地 Qwen · 原文选答" : "规则检索 · 攻略原文");
         }

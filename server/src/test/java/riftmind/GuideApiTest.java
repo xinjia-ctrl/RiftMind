@@ -107,6 +107,7 @@ public class GuideApiTest {
                 .review(new ReviewCoach.Summary("XinZhao","Amumu","JUNGLE",3,6,2,2,1,756,-25,3,2,true)).getBody();
             assertEquals("本地 Qwen 选练习",selected.mode());
             assertEquals("XinZhao/团战",selected.advice().source().id());
+            CoachEvaluation.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             var seed = new Catalog(Catalog.bundled());
             var ctx = Coach.resolve(seed,Knowledge.normalize("纳尔打青钢影，打野盲僧"),null);
             assertEquals(new Coach.Context("Gnar","Camille","LeeSin"),ctx);
@@ -165,6 +166,11 @@ public class GuideApiTest {
             for (String id : java.util.List.of("Gnar/vs/Camille/1","LeeSin/防抓","Gnar/出装","Gnar/连招"))
                 assertTrue(batch.contains(id),id);
             assertFalse(batch.contains("event: failure"));
+            assertTrue(batch.contains("event: trace") && batch.indexOf("event: trace")<batch.indexOf("event: done"));
+            mvc.perform(get("/api/v1/coach/metrics")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.requests").value(2))
+                .andExpect(jsonPath("$.recent[0].steps.length()").value(4));
             assertEquals(4,batch.lines().filter("event: tool"::equals).count());
             String pool = """
                 {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},

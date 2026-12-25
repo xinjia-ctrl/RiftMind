@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
+import CoachStats from './CoachStats.vue'
+import Trace,{type TraceData} from './Trace.vue'
 import Training from './Training.vue'
 import { hero } from './data'
 type Context = { ally?: string; enemy?: string; jungle?: string }
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
 type Part = { tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
-type Turn = { plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
+type Turn = { trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
 const emit = defineEmits<{ detail: [id:string,tab:number]; battle: [a:string,b:string] }>()
 const turns = ref<Turn[]>([])
 const context = ref<Context>({})
@@ -63,6 +65,7 @@ async function ask(text: string) {
         const data = JSON.parse(line.slice(6))
         const part = turn.parts.at(-1)
         switch(type.slice(7)) {
+          case 'trace': turn.trace=data; break
           case 'plan': turn.plan = data; break
           case 'context': next = data; break
           case 'notice': turn.notice += data; break
@@ -126,6 +129,7 @@ function open(s:Source) {
           </details>
         </div>
         <p v-if="t.notice">{{ t.notice }}</p>
+        <Trace v-if="t.trace" :trace="t.trace" />
       </article>
       <small v-if="busy" role="status">正在查找和整理攻略…</small>
     </div>
@@ -139,6 +143,7 @@ function open(s:Source) {
       <button v-else class="btn primary" :disabled="!input.trim()">发送</button>
     </form>
     <small>对话刷新后清空。训练记录只在本机匹配。</small>
+    <CoachStats :busy="busy" />
     <Training :ally="context.ally" :enemy="context.enemy" />
   </section>
 </template>
