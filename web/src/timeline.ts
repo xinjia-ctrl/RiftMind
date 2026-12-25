@@ -1,4 +1,8 @@
-export type PickInfo={champion:string;team:number}
+export type Score={
+  role:string; kills:number|null; deaths:number|null; assists:number|null
+  cs:number|null; gold:number|null; damage:number|null; items:(number|null)[]
+}
+export type PickInfo={champion:string;team:number;score?:Score|null}
 export type Roster=Record<number,PickInfo>
 export type Moment={seconds:number;kind:string;killer:number;team:number;assists:number[];x:number|null;y:number|null}
 export type Point={seconds:number;gold:number;cs:number;jungle:number;goldDiff:number|null;csDiff:number|null}

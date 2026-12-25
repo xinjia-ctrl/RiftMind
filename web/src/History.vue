@@ -9,6 +9,7 @@ import Background from './Background.vue'
 import ReviewAgent from './ReviewAgent.vue'
 import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
+import Scoreboard from './Scoreboard.vue'
 import Review from './Review.vue'
 import { hero, icon } from './data'
 defineProps<{visible:boolean;home:boolean}>()
@@ -182,6 +183,7 @@ async function search() {
           <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
+        <Scoreboard v-if="g.roster?.[g.player]?.score" :game="g" />
         <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
       </article>
     </template>

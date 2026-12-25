@@ -21,7 +21,26 @@ public class RiotHistory {
     public record Game(String id, long started, int seconds, int queue, String champion,
                        String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival,
                        int mapId, Map<Integer,Pick> roster) {}
-    public record Pick(String champion,int team) {}
+    public record Score(String role,Integer kills,Integer deaths,Integer assists,Integer cs,
+                        Integer gold,Integer damage,List<Integer> items) {}
+    public record Pick(String champion,int team,Score score) {
+        public Pick(String champion,int team) { this(champion,team,null); }
+    }
+
+    private static Integer stat(tools.jackson.databind.JsonNode p,String key) {
+        var value=p.path(key);
+        return value.isIntegralNumber() && value.asLong()>=0 && value.asLong()<=Integer.MAX_VALUE
+            ? value.asInt() : null;
+    }
+
+    private static Score score(tools.jackson.databind.JsonNode p) {
+        Integer minions=stat(p,"totalMinionsKilled"), monsters=stat(p,"neutralMinionsKilled");
+        var items=new ArrayList<Integer>(7);
+        for (int i=0;i<7;i++) items.add(stat(p,"item"+i));
+        return new Score(p.path("teamPosition").asString(""),stat(p,"kills"),stat(p,"deaths"),
+            stat(p,"assists"),minions==null || monsters==null ? null : minions+monsters,
+            stat(p,"goldEarned"),stat(p,"totalDamageDealtToChampions"),items);
+    }
     public record ReviewQuery(String id,int player,int rival) {}
     record Reply(int status, String body, String retry) {}
     interface Transport { Reply get(String path) throws IOException, InterruptedException; }
@@ -160,7 +179,7 @@ public class RiotHistory {
         var roster = new HashMap<Integer,Pick>();
         for (var p : players) {
             int number=p.path("participantId").asInt();
-            if (number>0) roster.put(number,new Pick(p.path("championName").asString(""),p.path("teamId").asInt()));
+            if (number>0) roster.put(number,new Pick(p.path("championName").asString(""),p.path("teamId").asInt(),score(p)));
         }
         for (var me : players) {
             if (!puuid.equals(me.path("puuid").asString(""))) continue;
