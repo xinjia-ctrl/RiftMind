@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Practice from './Practice.vue'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero } from './data'
 import { goals, reminders, topics, unsaved } from './training'
@@ -33,12 +34,20 @@ function save() {
   if (!own.value || own.value === vs.value || !note.value.trim()) return
   const fields = {ally:own.value,enemy:vs.value,topic:topic.value,text:note.value.trim()}
   const row = goals.value.find(g => g.id === editing.value)
-  if (row) Object.assign(row,fields)
-  else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false})
+  if (row) {
+    const changed = row.ally !== fields.ally || row.enemy !== fields.enemy ||
+      row.topic !== fields.topic || row.text !== fields.text
+    if (changed && row.attempts.length) {
+      if (!confirm('修改目标会清空这项目标的自评，继续吗？')) return
+      row.attempts = []
+    }
+    Object.assign(row,fields)
+  }
+  else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
   reset()
 }
 function remove(id:string) {
-  if (!confirm('删除这条训练记录？')) return
+  if (!confirm('删除这条训练记录及其自评？')) return
   goals.value = goals.value.filter(g => g.id!==id)
   if (editing.value === id) reset()
 }
@@ -69,6 +78,7 @@ function remove(id:string) {
       <div class="goal" v-for="g in visible" :key="g.id">
         <small>{{ g.date }} · {{ hero(g.ally).name }} {{ g.enemy ? '对 '+hero(g.enemy).name : '通用' }} · {{ g.topic }}</small>
         <p :class="{done:g.done}">{{ g.text }}</p>
+        <Practice :goal="g" />
         <button @click="g.done=!g.done">{{ g.done ? '重新练习' : '标记完成' }}</button>
         <button @click="editing=g.id; own=g.ally; vs=g.enemy; note=g.text; topic=g.topic">编辑</button>
         <button @click="remove(g.id)">删除</button>

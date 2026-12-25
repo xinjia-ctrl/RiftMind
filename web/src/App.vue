@@ -162,7 +162,7 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.8</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.8.1</span
       >
     </div>
   </header>
