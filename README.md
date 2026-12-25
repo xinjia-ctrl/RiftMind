@@ -24,9 +24,13 @@
 
 ## v2.0 日服战绩
 
-1. 在 [Riot Developer Portal](https://developer.riotgames.com/) 登录获取开发密钥。先停止占用 8098 端口的旧服务。
-2. 在项目根目录运行 `./riot.command`，在终端隐藏输入密钥。脚本以只读模式启动，无需 Docker。密钥不写入文件。如已有自己的启动方式，可在启动后端前设置环境变量 `RIOT_API_KEY`。
+1. 在 [Riot Developer Portal](https://developer.riotgames.com/) 登录获取开发密钥。
+2. 在 Mac 上双击 `riot.command`（需要 Python 3）。首次输入 y 可将密钥存入 macOS 钥匙串，按提示粘贴密钥。如要求确认，再粘贴一次。直接回车则只在本次使用。启动器优先读取已有环境变量 `RIOT_API_KEY`。
 3. 打开 [本地服务](http://127.0.0.1:8098/)，进入「日服战绩」，输入游戏名#标签，选择单双排、灵活排位或所有模式。对位双方均在图鉴中时可打开作战卡。对位依据双方 teamPosition 推断，不代表实际交手时间。
+
+更新代码后双击 `riot.command`，它会检查 8098 端口和当前项目路径，读取密钥，停止旧的 RiftMind Java 主进程，并以只读模式重新启动。启动完成后刷新网页。其他程序占用端口时会退出。使用 `java -jar` 启动的服务需自行停止。
+
+密钥过期时，在 Riot 网站重新生成后双击 `renew-riot.command`，选 y 更新钥匙串并重启。选 n 只用于本次，不会覆盖旧记录。可在「钥匙串访问」中搜索 `RiftMind.RiotAPI` 删除记录。脚本仅检查格式，密钥有效性以战绩查询为准。运行 `python3 server/test_riot_launcher.py` 可在不触碰真实钥匙串和进程的情况下测试重启逻辑。
 
 `POST /api/v1/riot/history` 接收 `{"riotId":"游戏名#标签","queue":420}`（420 单双排、440 灵活排位、0 所有模式）。服务端通过亚洲路由的 Account-V1 查询 PUUID，再从 Match-V5 最近 5 条记录中筛选 JP1 并读取详情。每次最多 7 个外部请求。仅返回展示所需的对局数据，不返回 PUUID，不写入数据库。遇到限流按 Retry-After 暂停后续请求，开发密钥过期后需更换并重启。缺失密钥时其他攻略功能仍可使用。
 

@@ -1,0 +1,53 @@
+import unittest
+from unittest.mock import patch, call
+import riot_launcher as app
+
+
+class LauncherTest(unittest.TestCase):
+    def test_ownership(self):
+        cwd = f"p10\nn{app.ROOT / 'server'}"
+        java = "java -cp /tmp/classes:/lib/example.jar riftmind.RiftMind"
+        for path, cmd, expected in [(cwd, java, True), ("n/another/server",java,False),
+                                    (cwd,"java -cp x other.App",False)]:
+            with patch.object(app,"output",side_effect=[path,cmd]):
+                self.assertEqual(app.owned(10),expected)
+
+    def test_replaced_process(self):
+        with patch.object(app,"listener",return_value=11), patch.object(app.os,"kill") as kill:
+            with self.assertRaises(SystemExit):
+                app.stop_previous(10)
+            kill.assert_not_called()
+
+    def test_restart_with_saved_key(self):
+        with patch.object(app.sys,"argv",["riot.command"]), patch.dict(app.os.environ,clear=True), \
+             patch.object(app,"stored",return_value="RGAPI-test"), patch.object(app.os,"chdir"), \
+             patch.object(app,"listener",side_effect=[10,10,10,None]), patch.object(app,"owned",return_value=True), \
+             patch.object(app.os,"kill") as kill, patch.object(app.os,"execv") as start:
+            app.main()
+            kill.assert_called_once_with(10,app.signal.SIGTERM)
+            start.assert_called_once_with("./start.command",["./start.command","--readonly"])
+            self.assertEqual(app.os.environ["RIOT_API_KEY"],"RGAPI-test")
+
+    def test_cancel_before_stop(self):
+        with patch.object(app.sys,"argv",["riot.command"]), patch.object(app,"listener",return_value=10), \
+             patch.object(app,"owned",return_value=True), patch.object(app,"credential",return_value=""), \
+             patch.object(app.os,"kill") as kill:
+            with self.assertRaises(SystemExit):
+                app.main()
+            kill.assert_not_called()
+
+    def test_temporary_key(self):
+        with patch("builtins.input",return_value="n"), patch.object(app.getpass,"getpass",return_value="RGAPI-test"), \
+             patch.object(app.subprocess,"run") as run:
+            self.assertEqual(app.credential(True),"RGAPI-test")
+            run.assert_not_called()
+
+    def test_keychain_prompt(self):
+        with patch("builtins.input",return_value="y"), patch.object(app,"stored",return_value="RGAPI-test"), \
+             patch.object(app.subprocess,"run") as run:
+            self.assertEqual(app.credential(True),"RGAPI-test")
+            self.assertEqual(run.call_args,call([app.SECURITY,"add-generic-password",*app.ITEM,"-U","-w"],check=True))
+
+
+if __name__=="__main__":
+    unittest.main()
