@@ -102,9 +102,42 @@ public class RiotHistoryTest {
         assertEquals(404,api.review(new ReviewQuery("JP1_42",2,0)).getStatusCode().value());
         assertEquals(404,new RiotHistory(path->new Reply(404,"","")).review(new ReviewQuery("JP1_42",1,0)).getStatusCode().value());
     }
+    @Test public void incremental() {
+        var requests=new ArrayList<String>();
+        var api=new RiotHistory(path -> {
+            requests.add(path);
+            if (path.contains("/accounts/")) return new Reply(200,path.endsWith("/A") ?
+                "{\"puuid\":\"one\"}" : "{\"puuid\":\"two\"}","");
+            if (path.contains("/ids?")) return new Reply(200,"[\"JP1_7\"]","");
+            if (path.endsWith("/timeline")) return new Reply(200,"""
+                {"info":{"frames":[{"timestamp":300000,"participantFrames":{
+                 "1":{"totalGold":1000,"minionsKilled":15,"jungleMinionsKilled":0},
+                 "6":{"totalGold":900,"minionsKilled":13,"jungleMinionsKilled":0}}}]}}
+                ""","");
+            return new Reply(200,"""
+                {"info":{"participants":[
+                  {"puuid":"one","participantId":1,"championName":"Gnar","win":true},
+                  {"puuid":"two","participantId":6,"championName":"Camille","win":false}]}}
+                ""","");
+        });
+        for (String tag:List.of("A","A","B")) {
+            var res=api.history(new Query("Name#"+tag,0));
+            assertEquals(200,res.getStatusCode().value());
+            assertTrue(res.getBody().toString().contains(tag.equals("A")?"champion=Gnar":"champion=Camille"));
+        }
+        assertEquals(2,requests.stream().filter(p->p.endsWith("/JP1_7")).count());
+        var first=new ReviewQuery("JP1_7",1,6);
+        assertEquals(100,((MatchReview)api.review(first).getBody()).points().get(0).goldDiff());
+        assertEquals(200,api.review(first).getStatusCode().value());
+        assertEquals(-100,((MatchReview)api.review(new ReviewQuery("JP1_7",6,1)).getBody()).points().get(0).goldDiff());
+        assertEquals(2,requests.stream().filter(p->p.endsWith("/timeline")).count());
+        var limited=new RiotHistory(path->new Reply(429,"","240"));
+        assertEquals("240",limited.review(first).getHeaders().getFirst("Retry-After"));
+    }
     public static void main(String[] args) throws Exception {
         var test=new RiotHistoryTest();
         test.contract();
         test.review();
+        test.incremental();
     }
 }

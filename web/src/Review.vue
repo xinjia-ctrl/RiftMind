@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, nextTick, onUnmounted } from 'vue'
 import { goals, unsaved } from './training'
 import { hero } from './data'
 
@@ -23,22 +23,45 @@ const loading=ref(false)
 const error=ref('')
 const report=ref<Report>()
 const signed=(n:number|null)=>n==null ? '—' : (n>0 ? '+' : '')+n
-async function toggle() {
+const coach=ref<InstanceType<typeof Debrief>>()
+const status=ref(0)
+const retryAfter=ref(0)
+let controller:AbortController|undefined
+onUnmounted(()=>controller?.abort())
+function toggle() {
   expanded.value=!expanded.value
-  if (!expanded.value || report.value || loading.value) return
+  if (expanded.value) void load()
+}
+async function load() {
+  if (report.value || loading.value) return
+  controller=new AbortController()
+  const timer=setTimeout(()=>controller?.abort(),20000)
+  status.value=0
+  retryAfter.value=0
   loading.value=true
   error.value=''
   try {
     const {id,player,rival}=props.game
     const res=await fetch('/api/v1/riot/review',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id,player,rival})})
+      signal:controller.signal,body:JSON.stringify({id,player,rival})})
+    status.value=res.status
+    retryAfter.value=Number(res.headers.get('Retry-After')) || 0
     const data=await res.json()
     if (res.ok) report.value=data
     else error.value=data.error || '无法读取时间线。'
   } catch { error.value='连接失败，请检查本地服务。' }
-  finally { loading.value=false }
+  finally { clearTimeout(timer); loading.value=false }
 }
 
+async function prepare(signal:AbortSignal) {
+  if (loading.value || coach.value?.busy || coach.value?.result) return
+  await load()
+  if (signal.aborted) return
+  if (!report.value) return {status:status.value,retry:retryAfter.value}
+  await nextTick()
+  if (!signal.aborted) await coach.value?.generate()
+}
+defineExpose({prepare,gameId:computed(()=>props.game.id)})
 const focus=computed(()=>{
   const first=report.value?.deaths[0]
   const jungle=props.game.role==='JUNGLE'
@@ -65,9 +88,10 @@ function save() {
 <template>
   <div class="review">
     <button :aria-expanded="expanded" @click="toggle">{{ expanded ? '收起复盘 ↑' : '单局复盘 ↓' }}</button>
+    <small v-if="!expanded" role="status">{{ loading ? '正在读取时间线…' : error || (coach?.busy ? '正在生成报告…' : coach?.result ? '深度复盘已就绪 · '+coach.result.advice.title : coach?.error ? '报告生成失败，可展开重试' : report ? '时间线已就绪' : '') }}</small>
     <p v-if="expanded && loading" role="status">正在读取对局时间线…</p>
     <p v-else-if="expanded && error" role="alert">{{ error }} <button @click="expanded=false; toggle()">重试</button></p>
-    <section v-else-if="expanded && report">
+    <section v-if="report" v-show="expanded">
       <h3>前 15 分钟</h3>
       <div v-if="report.points.length" class="scroll">
         <table>
@@ -86,7 +110,7 @@ function save() {
       <Timeline :game="game" :report="report" />
       <button v-if="game.mapId===11 && game.deaths===report.deaths.length" :disabled="included"
         @click="saveProfile">{{ included?'已加入复盘画像':'加入复盘画像（仅本机）' }}</button>
-      <Debrief v-if="game.mapId===11 && game.deaths===report.deaths.length && hero(game.champion)"
+      <Debrief ref="coach" v-if="game.mapId===11 && game.deaths===report.deaths.length && hero(game.champion)"
         :report="report" :game="game" :samples="samples" />
       <div class="personal" v-if="focus && game.deaths===report.deaths.length">
         <p>{{ focus.reason }}</p>

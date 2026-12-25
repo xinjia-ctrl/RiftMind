@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import {interval,delay,runQueue} from './sync'
+import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Roster} from './timeline'
 import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
@@ -19,36 +20,94 @@ const error = ref('')
 const result = ref<{games:Game[];skipped:number}>()
 const wins = computed(() => result.value?.games.filter(g=>g.win).length || 0)
 const championId = (raw:string) => raw === 'FiddleSticks' ? 'Fiddlesticks' : raw
+const auto=ref(false)
+const last=ref('')
+const progress=ref('')
+const reviews=ref<InstanceType<typeof Review>[]>([])
+let timer:ReturnType<typeof setTimeout>|undefined
+let running:AbortController|undefined
+function stop() {
+  auto.value=false
+  clearTimeout(timer)
+  running?.abort()
+  progress.value=''
+}
+onUnmounted(stop)
+function clear() {
+  stop()
+  result.value=undefined
+  error.value=last.value=''
+}
+watch([riotId,queue],clear,{flush:'sync'})
+function start() {
+  if (busy.value || !riotId.value.trim()) return
+  auto.value=true
+  void search()
+}
 async function search() {
   if (busy.value) return
-  busy.value = true
-  error.value = ''
-  result.value = undefined
+  clearTimeout(timer)
+  const controller=new AbortController()
+  running=controller
+  busy.value=true
+  error.value=''
+  let wait=interval
+  const timeout=setTimeout(()=>controller.abort('timeout'),55000)
   try {
-    const res = await fetch('/api/v1/riot/history',{
-      method:'POST',headers:{'Content-Type':'application/json'},
+    const res=await fetch('/api/v1/riot/history',{
+      method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
       body:JSON.stringify({riotId:riotId.value.trim(),queue:queue.value})
     })
-    const data = await res.json()
-    if (!res.ok) error.value = data.error || '战绩查询失败，请稍后再试。'
-    else result.value = {...data,games:data.games.map((g:Game)=>({
+    const data=await res.json()
+    clearTimeout(timeout)
+    if (controller.signal.aborted) return
+    if (!res.ok) {
+      error.value=data.error || '战绩查询失败，请稍后再试。'
+      wait=delay({status:res.status,retry:Number(res.headers.get('Retry-After'))})
+      return
+    }
+    const games:Game[]=data.games.map((g:Game)=>({
       ...g,champion:championId(g.champion),opponent:championId(g.opponent)
-    }))}
+    }))
+    result.value={games,skipped:data.skipped}
+    last.value=new Date().toLocaleTimeString('zh-CN')
+    if (!auto.value) return
+    await nextTick()
+    const jobs=games.filter(g=>g.mapId===11).map(g=>reviews.value.find(r=>r.gameId===g.id))
+      .filter((r):r is InstanceType<typeof Review>=>!!r).map(r=>r.prepare)
+    const show=(n:number)=>{progress.value='复盘检查 '+n+'/'+jobs.length}
+    show(0)
+    const failure=await runQueue(jobs,controller.signal,show)
+    if (failure) {
+      wait=delay(failure)
+      error.value=wait ? '复盘遇到限流，稍后自动重试。' : '复盘鉴权失败，请检查密钥。'
+    }
   } catch {
-    error.value = '无法连接战绩服务，请启动 riot.command 并通过本地服务打开页面。'
-  } finally { busy.value = false }
+    if (!controller.signal.aborted || controller.signal.reason==='timeout')
+      error.value='查询未完成，请检查本地服务或网络。'
+  } finally {
+    clearTimeout(timeout)
+    busy.value=false
+    running=undefined
+    progress.value=''
+    if (auto.value && wait) timer=setTimeout(search,wait)
+    else auto.value=false
+  }
 }
 </script>
 
 <template>
   <section>
-    <form @submit.prevent="search" @input="result=undefined; error=''">
+    <form @submit.prevent="search">
       <input v-model="riotId" aria-label="Riot ID" placeholder="游戏名#标签" required maxlength="129" :disabled="busy" />
       <select v-model="queue" aria-label="对局类型" :disabled="busy">
         <option :value="420">单双排</option><option :value="440">灵活排位</option><option :value="0">所有模式</option>
       </select>
       <button class="btn primary" :disabled="busy || !riotId.trim()">{{ busy ? '正在查询…' : '查询战绩' }}</button>
+      <button v-if="auto" type="button" class="sync" @click="stop">停止自动同步</button>
+      <button v-else type="button" class="sync" :disabled="busy || !riotId.trim()" @click="start">开启自动同步与复盘</button>
     </form>
+    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'自动同步仅在本页面运行，不会自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
     <p role="alert" v-if="error">{{ error }}</p>
     <template v-if="result">
@@ -70,13 +129,14 @@ async function search() {
           <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
-        <Review v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
+        <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
       </article>
     </template>
   </section>
 </template>
 
 <style scoped>
+.sync{border:1px solid var(--line);padding:8px 12px;color:var(--red)}
 form,.player{display:flex;gap:12px;align-items:center}
 form{flex-wrap:wrap;margin-bottom:12px}
 input{border:1px solid var(--line);padding:10px;width:min(100%,300px);flex:none}

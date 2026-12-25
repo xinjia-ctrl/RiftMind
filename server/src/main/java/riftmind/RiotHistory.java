@@ -29,6 +29,14 @@ public class RiotHistory {
     private static final String MATCH = "/lol/match/v5/matches/";
     private final Transport transport;
     private long retryAt;
+    // Access is serialized by history/review. Never cache failures or share player data by match alone.
+    private record PlayerMatch(String puuid,String match) {}
+    private static class Recent<K,V> extends LinkedHashMap<K,V> {
+        Recent() { super(32,0.75f,true); }
+        @Override protected boolean removeEldestEntry(Map.Entry<K,V> eldest) { return size()>100; }
+    }
+    private final Recent<PlayerMatch,Game> gamesByPlayer=new Recent<>();
+    private final Recent<ReviewQuery,MatchReview> timelines=new Recent<>();
 
     @Autowired
     public RiotHistory(Environment env) {
@@ -93,7 +101,12 @@ public class RiotHistory {
                 if (!match.matches("JP1_[0-9]+")) continue;
                 if (games.size()+skipped>=5) break;
                 try {
-                    var game=parse(match,puuid,read(MATCH+match).path("info"));
+                    var key=new PlayerMatch(puuid,match);
+                    var game=gamesByPlayer.get(key);
+                    if (game==null) {
+                        game=parse(match,puuid,read(MATCH+match).path("info"));
+                        if (game!=null) gamesByPlayer.put(key,game);
+                    }
                     if (game==null) skipped++; else games.add(game);
                 } catch (Problem e) {
                     if (e.status!=404) throw e;
@@ -110,9 +123,12 @@ public class RiotHistory {
             if (q.id()==null || !q.id().matches("JP1_[0-9]{1,20}") || q.player()<1 || q.player()>10 ||
                 q.rival()<0 || q.rival()>10 || q.rival()==q.player())
                 throw new Problem(400,"无效的对局或参与者编号。");
+            var cached=timelines.get(q);
+            if (cached!=null) return cached;
             var frames=read(MATCH+q.id()+"/timeline").path("info").path("frames");
             var review=MatchReview.from(frames,q.player(),q.rival());
             if (review==null) throw new Problem(404,"缺少该玩家的时间线数据。");
+            timelines.put(q,review);
             return review;
         });
     }
@@ -125,6 +141,7 @@ public class RiotHistory {
             if (transport==null) throw new Problem(503,"请在后端设置 RIOT_API_KEY 后重启服务。");
             return ResponseEntity.ok().headers(headers).body(load.get());
         } catch (Problem e) {
+            if (e.status==429) headers.set("Retry-After",Long.toString(Math.max(1,(retryAt-System.currentTimeMillis()+999)/1000)));
             return ResponseEntity.status(e.status).headers(headers).body(Map.of("error",e.getMessage()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

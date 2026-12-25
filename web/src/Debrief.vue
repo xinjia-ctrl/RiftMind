@@ -23,7 +23,7 @@ function reset() {
 watch(request,reset)
 onUnmounted(reset)
 async function generate() {
-  if (busy.value) return
+  if (busy.value || result.value) return
   reset()
   busy.value=true
   const controller=new AbortController()
@@ -42,6 +42,7 @@ async function generate() {
     if (controller===pending) busy.value=false
   }
 }
+defineExpose({generate,busy,result,error})
 const added=computed(()=>goals.value.some(g=>!g.done && !g.enemy && g.ally===props.game.champion && g.text===result.value?.advice.action))
 function save() {
   if (added.value || !result.value) return
