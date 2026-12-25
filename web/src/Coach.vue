@@ -5,10 +5,10 @@ import CoachStats from './CoachStats.vue'
 import Trace,{type TraceData} from './Trace.vue'
 import Training from './Training.vue'
 import { hero } from './data'
-type Context = { ally?: string; enemy?: string; jungle?: string }
+import {cloudTurn,type Context} from './coachContext'
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
 type Part = { tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
-type Turn = { trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
+type Turn = { id:number; cloud?:ReturnType<typeof cloudTurn>; trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
 const emit = defineEmits<{ detail: [id:string,tab:number]; battle: [a:string,b:string] }>()
 const turns = ref<Turn[]>([])
 const context = ref<Context>({})
@@ -18,6 +18,7 @@ const log = ref<HTMLElement>()
 const examples = computed(() => context.value.enemy
   ? ['三级后怎么打？','那六级后呢？','盲僧来抓怎么办？','换边看开局']
   : ['纳尔打青钢影，三级和六级怎么换血？出装呢？','蒙多建议 Ban 谁？','兰博怎么打团？'])
+let turnId=0
 let pending: AbortController | undefined
 function clear() {
   pending?.abort()
@@ -35,7 +36,7 @@ async function scroll() {
 async function ask(text: string) {
   const question = text.trim()
   if (!question || busy.value) return
-  const turn = reactive<Turn>({ question, parts: [], notice: '' })
+  const turn = reactive<Turn>({ id:++turnId, question, parts: [], notice: '' })
   turns.value = [...turns.value.slice(-19), turn]
   input.value = ''
   busy.value = true
@@ -76,7 +77,11 @@ async function ask(text: string) {
           case 'delta': part!.text += data; break
           case 'extract': part!.text = data; break
           case 'mode': part!.mode = data; break
-          case 'done': finished = true; context.value = next; break
+          case 'done':
+            finished = true
+            context.value = next
+            turn.cloud = cloudTurn(next,turn.parts)
+            break
           case 'failure': throw Error()
         }
       }
@@ -114,7 +119,7 @@ function open(s:Source) {
         <h2>你玩谁，对面是谁？</h2>
         <p>先聊这局怎么打，再追问换血、出装或防抓。回答取自已收录的攻略。</p>
       </div>
-      <article v-for="(t,i) in turns" :key="i">
+      <article v-for="t in turns" :key="t.id">
         <h3>{{ t.question }}</h3>
         <small v-if="t.plan?.steps.length">{{ t.plan.mode }}　{{ t.plan.steps.join(' → ') }}</small>
         <div class="reply" v-for="p in t.parts" :key="p.tool">
@@ -131,8 +136,8 @@ function open(s:Source) {
         </div>
         <p v-if="t.notice">{{ t.notice }}</p>
         <Trace v-if="t.trace" :trace="t.trace" />
-        <CloudAdvice v-if="t.trace && t.parts.some(p=>p.sources.length)" :question="t.question"
-          :ids="t.parts.flatMap(p=>p.sources.slice(0,1).map(s=>s.id))" />
+        <CloudAdvice v-if="t.cloud?.ids.length" :question="t.question"
+          :ids="t.cloud.ids" :context="t.cloud.context" />
       </article>
       <small v-if="busy" role="status">正在查找和整理攻略…</small>
     </div>
@@ -147,7 +152,7 @@ function open(s:Source) {
     </form>
     <small>对话刷新后清空。训练记录只在本机匹配。</small>
     <CoachStats :busy="busy" />
-    <Training :ally="context.ally" :enemy="context.enemy" />
+    <Training :ally="context.ally ?? undefined" :enemy="context.enemy ?? undefined" />
   </section>
 </template>
 

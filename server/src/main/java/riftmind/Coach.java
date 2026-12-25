@@ -67,7 +67,7 @@ public class Coach {
                 if (!gank) j = null;
             }
         } else if (!jungleOnly && (q.contains("换边") || q.contains("反过来")) && b != null) {
-            String tmp = a; a = b; b = tmp;
+            String tmp = a; a = b; b = tmp; j = null;
         }
         if (j!=null && (j.equals(a) || j.equals(b))) j=null;
         return new Context(a,b,j);
