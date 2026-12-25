@@ -18,7 +18,7 @@ public class RiotHistoryTest {
                 case 2 -> new Reply(200,"[\"KR_99\",\"JP1_41\",\"JP1_42\"]","");
                 case 3 -> new Reply(404,"","");
                 case 4 -> new Reply(200,"""
-                    {"info":{"gameDuration":1500,"gameStartTimestamp":1700000000000,"queueId":420,"participants":[
+                    {"info":{"mapId":11,"gameDuration":1500,"gameStartTimestamp":1700000000000,"queueId":420,"participants":[
                     {"puuid":"other","participantId":6,"teamId":200,"championName":"Camille","teamPosition":"TOP"},
                     {"puuid":"private-id","participantId":1,"teamId":100,"championName":"Gnar","teamPosition":"TOP","win":true,
                      "kills":4,"deaths":2,"assists":6,"totalMinionsKilled":180,"neutralMinionsKilled":5}]}}
@@ -31,6 +31,8 @@ public class RiotHistoryTest {
             .content("{\"riotId\":\"A B#JP1\",\"queue\":420}")).andExpect(status().isOk())
             .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.games.length()").value(1))
             .andExpect(jsonPath("$.games[0].opponent").value("Camille")).andExpect(jsonPath("$.games[0].cs").value(185))
+            .andExpect(jsonPath("$.games[0].roster.6.champion").value("Camille"))
+            .andExpect(jsonPath("$.games[0].roster.1.team").value(100))
             .andExpect(jsonPath("$.skipped").value(1)).andReturn().getResponse().getContentAsString();
         assertTrue(body.contains("\"player\":1") && body.contains("\"rival\":6"));
         assertFalse(body.contains("private-id"));
@@ -58,12 +60,16 @@ public class RiotHistoryTest {
                     "1":{"totalGold":1400,"minionsKilled":2,"jungleMinionsKilled":30},
                     "6":{"totalGold":1600,"minionsKilled":0,"jungleMinionsKilled":36}},
                    "events":[{"type":"CHAMPION_KILL","victimId":6,"timestamp":200000},
-                             {"type":"CHAMPION_KILL","victimId":1,"timestamp":268999}]},
+                             {"type":"CHAMPION_KILL","victimId":1,"timestamp":268999,"killerId":6,
+                              "assistingParticipantIds":[7,8,7],"position":{"x":3000,"y":8100}}]},
                   {"timestamp":601000,"participantFrames":{
                     "1":{"totalGold":3300,"minionsKilled":4,"jungleMinionsKilled":64}}},
                   {"timestamp":899500,"participantFrames":{
                     "1":{"totalGold":5010,"minionsKilled":6,"jungleMinionsKilled":96}},
-                   "events":[{"type":"CHAMPION_KILL","victimId":1,"timestamp":802000}]}
+                   "events":[{"type":"CHAMPION_KILL","victimId":1,"timestamp":802000},
+                             {"type":"ELITE_MONSTER_KILL","monsterType":"DRAGON","killerTeamId":200,
+                              "timestamp":780000,"killerId":6,"position":{"x":9900,"y":4500}},
+                             {"type":"ELITE_MONSTER_KILL","monsterType":"OTHER","timestamp":777000}]}
                 ]}}
                 ""","");
         });
@@ -77,6 +83,14 @@ public class RiotHistoryTest {
             .andExpect(jsonPath("$.points[1].seconds").value(601))
             .andExpect(jsonPath("$.points[1].cs").value(68))
             .andExpect(jsonPath("$.points[1].goldDiff").doesNotExist())
+             .andExpect(jsonPath("$.events.length()").value(3))
+            .andExpect(jsonPath("$.events[0].kind").value("DEATH"))
+            .andExpect(jsonPath("$.events[0].killer").value(6))
+            .andExpect(jsonPath("$.events[0].assists.length()").value(2))
+            .andExpect(jsonPath("$.events[0].y").value(8100))
+            .andExpect(jsonPath("$.events[1].kind").value("DRAGON"))
+            .andExpect(jsonPath("$.events[1].team").value(200))
+            .andExpect(jsonPath("$.events[2].x").doesNotExist())
             .andExpect(jsonPath("$.deaths.length()").value(2))
             .andExpect(jsonPath("$.deaths[0]").value(268))
             .andExpect(jsonPath("$.deaths[1]").value(802));

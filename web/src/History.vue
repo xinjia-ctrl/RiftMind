@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import type {Roster} from './timeline'
+import Profile from './Profile.vue'
+const profile=ref<InstanceType<typeof Profile>>()
 import Review from './Review.vue'
 import { hero, icon } from './data'
 defineEmits<{brief:[ally:string,enemy:string]}>()
 type Game = {
-  id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
+  mapId:number; roster:Roster; id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
   role:string; win:boolean; kills:number; deaths:number; assists:number; cs:number
 }
 const roles:Record<string,string> = {TOP:'上路',JUNGLE:'打野',MIDDLE:'中路',BOTTOM:'下路',UTILITY:'辅助'}
@@ -49,6 +52,7 @@ async function search() {
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
     <p role="alert" v-if="error">{{ error }}</p>
     <template v-if="result">
+      <Profile ref="profile" :account="riotId" />
       <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
       <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
       <h2 v-else>{{ wins }} 胜 · {{ result.games.length-wins }} 负</h2>
@@ -66,7 +70,7 @@ async function search() {
           <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
-        <Review v-if="g.player>0 && g.player<=10" :game="g" />
+        <Review v-if="g.player>0 && g.player<=10" :game="g" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
       </article>
     </template>
   </section>

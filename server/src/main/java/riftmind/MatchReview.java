@@ -3,7 +3,39 @@ package riftmind;
 import java.util.*;
 import tools.jackson.databind.JsonNode;
 
-public record MatchReview(List<Point> points, List<Integer> deaths) {
+public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events) {
+    public record Event(int seconds, String kind, int killer, int team, List<Integer> assists,
+                        Integer x, Integer y) {}
+
+    private static Event parseEvent(JsonNode e,int player) {
+        int ms=e.path("timestamp").asInt(-1);
+        if (ms<0) return null;
+        String kind;
+        switch (e.path("type").asString("")) {
+            case "CHAMPION_KILL" -> {
+                if (e.path("victimId").asInt()!=player) return null;
+                kind="DEATH";
+            }
+            case "ELITE_MONSTER_KILL" -> {
+                kind=e.path("monsterType").asString("");
+                if (!Set.of("DRAGON","RIFTHERALD","BARON_NASHOR","HORDE","ATAKHAN").contains(kind)) return null;
+                if (kind.equals("DRAGON") && "ELDER_DRAGON".equals(e.path("monsterSubType").asString("")))
+                    kind="ELDER_DRAGON";
+            }
+            default -> { return null; }
+        }
+        int killer=e.path("killerId").asInt();
+        var assists=new LinkedHashSet<Integer>();
+        for (var a:e.path("assistingParticipantIds")) {
+            int id=a.asInt();
+            if (id>0 && id!=killer) assists.add(id);
+        }
+        var pos=e.path("position");
+        boolean located=pos.path("x").isNumber() && pos.path("y").isNumber();
+        return new Event(ms/1000,kind,killer,e.path("killerTeamId").asInt(),List.copyOf(assists),
+            located ? pos.path("x").asInt() : null,located ? pos.path("y").asInt() : null);
+    }
+
     public record Point(int seconds, int gold, int cs, int jungle, Integer goldDiff, Integer csDiff) {}
     private static boolean complete(JsonNode p) {
         return p.path("totalGold").asInt(-1)>=0 && p.path("minionsKilled").asInt(-1)>=0
@@ -16,13 +48,12 @@ public record MatchReview(List<Point> points, List<Integer> deaths) {
     static MatchReview from(JsonNode frames, int player, int opponent) {
         if (!frames.isArray() || frames.size()==0) return null;
         var points = new TreeMap<Integer,Point>();
-        var deaths = new ArrayList<Integer>();
+        var events = new ArrayList<Event>();
         boolean found=false;
         for (var frame : frames) {
             for (var event : frame.path("events")) {
-                int time=event.path("timestamp").asInt(-1);
-                if (time>=0 && "CHAMPION_KILL".equals(event.path("type").asString("")) &&
-                    event.path("victimId").asInt()==player) deaths.add(time/1000);
+                var parsed=parseEvent(event,player);
+                if (parsed!=null) events.add(parsed);
             }
             var players=frame.path("participantFrames");
             var me=players.path(String.valueOf(player));
@@ -38,7 +69,8 @@ public record MatchReview(List<Point> points, List<Integer> deaths) {
             points.putIfAbsent(minute,new Point(ms/1000,gold,cs(me),me.path("jungleMinionsKilled").asInt(),
                 compare ? gold-other.path("totalGold").asInt() : null,compare ? cs(me)-cs(other) : null));
         }
-        deaths.sort(Integer::compare);
-        return found ? new MatchReview(List.copyOf(points.values()),deaths) : null;
+        events.sort(Comparator.comparingInt(Event::seconds));
+        var deaths=events.stream().filter(e->e.kind().equals("DEATH")).map(Event::seconds).toList();
+        return found ? new MatchReview(List.copyOf(points.values()),deaths,events) : null;
     }
 }

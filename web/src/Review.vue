@@ -3,14 +3,23 @@ import { computed, ref } from 'vue'
 import { goals, unsaved } from './training'
 import { hero } from './data'
 
-type Point = { seconds:number; gold:number; cs:number; jungle:number; goldDiff:number|null; csDiff:number|null }
-type Review = { points:Point[]; deaths:number[] }
-const props = defineProps<{game:{id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
+import Timeline from './Timeline.vue'
+import {clock,type Report,type Roster,type Sample} from './timeline'
+const props = defineProps<{included?:boolean;game:{started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
+const emit=defineEmits<{saveProfile:[sample:Sample]}>()
+function saveProfile() {
+  const r=report.value
+  if (!r) return
+  const {id,started,champion,role,roster,player}=props.game
+  const multi=r.events.filter(e=>e.kind==='DEATH' &&
+    [e.killer,...e.assists].filter(n=>roster[n]?.team && roster[n].team!==roster[player]?.team).length>=2).length
+  emit('saveProfile',{id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
+    gap:r.points.find(p=>p.seconds>=600 && p.seconds<660)?.goldDiff ?? null})
+}
 const expanded=ref(false)
 const loading=ref(false)
 const error=ref('')
-const report=ref<Review>()
-const clock=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+const report=ref<Report>()
 const signed=(n:number|null)=>n==null ? '—' : (n>0 ? '+' : '')+n
 async function toggle() {
   expanded.value=!expanded.value
@@ -72,6 +81,9 @@ function save() {
       <h3>全场阵亡</h3>
       <p>{{ report.deaths.map(clock).join('　') || (game.deaths ? '未找到对应事件' : '本局零阵亡') }}</p>
       <small v-if="game.deaths!==report.deaths.length">时间线与结算阵亡数不一致，部分事件可能缺失。</small>
+      <Timeline :game="game" :report="report" />
+      <button v-if="game.mapId===11 && game.deaths===report.deaths.length" :disabled="included"
+        @click="saveProfile">{{ included?'已加入复盘画像':'加入复盘画像（仅本机）' }}</button>
       <div class="personal" v-if="focus && game.deaths===report.deaths.length">
         <p>{{ focus.reason }}</p>
         <p>下局建议 · {{ focus.text }}</p>

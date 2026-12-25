@@ -19,7 +19,9 @@ import tools.jackson.databind.json.JsonMapper;
 public class RiotHistory {
     public record Query(String riotId, int queue) {}
     public record Game(String id, long started, int seconds, int queue, String champion,
-                       String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival) {}
+                       String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival,
+                       int mapId, Map<Integer,Pick> roster) {}
+    public record Pick(String champion,int team) {}
     public record ReviewQuery(String id,int player,int rival) {}
     record Reply(int status, String body, String retry) {}
     interface Transport { Reply get(String path) throws IOException, InterruptedException; }
@@ -134,6 +136,11 @@ public class RiotHistory {
 
     private static Game parse(String id,String puuid,tools.jackson.databind.JsonNode info) {
         var players=info.path("participants");
+        var roster = new HashMap<Integer,Pick>();
+        for (var p : players) {
+            int number=p.path("participantId").asInt();
+            if (number>0) roster.put(number,new Pick(p.path("championName").asString(""),p.path("teamId").asInt()));
+        }
         for (var me : players) {
             if (!puuid.equals(me.path("puuid").asString(""))) continue;
             String role=me.path("teamPosition").asString("");
@@ -154,7 +161,7 @@ public class RiotHistory {
                 info.path("queueId").asInt(),me.path("championName").asString(),opponent,role,
                 me.path("win").asBoolean(),me.path("kills").asInt(),me.path("deaths").asInt(),
                 me.path("assists").asInt(),me.path("totalMinionsKilled").asInt()+me.path("neutralMinionsKilled").asInt(),
-                me.path("participantId").asInt(),rival);
+                me.path("participantId").asInt(),rival,info.path("mapId").asInt(),roster);
         }
         return null;
     }

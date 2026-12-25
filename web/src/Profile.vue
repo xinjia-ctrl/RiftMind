@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import {computed,ref,watch} from 'vue'
+import {mergeSamples,summarize,type Sample} from './timeline'
+import {hero} from './data'
+const props=defineProps<{account:string}>()
+const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
+const rows=ref<Sample[]>([])
+const error=ref(false)
+const filter=ref('')
+const stats=computed(()=>summarize(rows.value.filter(r=>!filter.value || r.champion===filter.value)))
+watch(key,()=>{
+  filter.value=''
+  rows.value=[]
+  error.value=false
+  try {
+    const saved=JSON.parse(localStorage.getItem(key.value)||'[]')
+    if (!Array.isArray(saved) || saved.some(r=>!r || typeof r.champion!=='string' ||
+      typeof r.id!=='string' || typeof r.early!=='boolean' || !Number.isFinite(r.started) ||
+      !Number.isInteger(r.multi) || !(r.gap===null || Number.isFinite(r.gap)))) throw Error()
+    rows.value=saved
+  } catch {error.value=true}
+},{immediate:true})
+function update(next:Sample[]) {
+  try {
+    if (next.length) localStorage.setItem(key.value,JSON.stringify(next))
+    else localStorage.removeItem(key.value)
+    rows.value=next
+    if (!next.some(r=>r.champion===filter.value)) filter.value=''
+    error.value=false
+  } catch {error.value=true}
+}
+function clear() {
+  if (confirm('清除这个 Riot ID 在本浏览器保存的复盘画像？训练目标会保留。')) update([])
+}
+function add(sample:Sample) {
+  if (!error.value) update(mergeSamples(rows.value,sample))
+}
+defineExpose({add,rows})
+</script>
+<template>
+  <aside v-if="rows.length || error">
+    <strong>我的复盘画像</strong>
+    <select v-model="filter" aria-label="按英雄查看画像">
+      <option value="">全部英雄</option>
+      <option v-for="id in new Set(rows.map(r=>r.champion))" :key="id" :value="id">{{ hero(id)?.name || id }}</option>
+    </select>
+    <button @click="clear">清除本账号画像</button>
+    <p v-if="error" role="alert">本地记录读写失败，暂时无法加入画像。</p>
+    <p v-else>已选 {{ stats.count }} 场中，{{ stats.early }} 场在 10 分钟前阵亡，{{ stats.multi }} 场有多人参与击杀你。
+      <template v-if="stats.gap!=null">10 分钟平均经济差 {{ stats.gap>0?'+':'' }}{{ stats.gap }} 金（{{ stats.compared }} 场有对位数据）。</template>
+    </p>
+    <small>仅统计手动加入的最近 50 场，跨模式汇总。多人参与指击杀者和助攻者合计至少两名敌方英雄。</small>
+  </aside>
+</template>
+<style scoped>
+aside{border-left:3px solid var(--red);padding:12px 16px;background:#fff9;margin:16px 0}
+select,button{font-size:13px;margin-left:12px}
+small,button{color:var(--quiet)}
+</style>
