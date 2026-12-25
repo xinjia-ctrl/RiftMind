@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue'
+import type { Personal } from './personal'
 import type { Context } from './coachContext'
 import { hero } from './data'
-const props=defineProps<{context?:Context;question?:string;ids:string[];summary?:object;interval?:string}>()
+const props=defineProps<{personal?:Personal;context?:Context;question?:string;ids:string[];summary?:object;interval?:string}>()
 const perspective=computed(()=>{
   const c=props.context
   return [c?.ally && '我方 '+hero(c.ally).name,c?.enemy && '对手 '+hero(c.enemy).name,
@@ -56,7 +57,7 @@ async function generate(){
     </template>
     <template v-else>
       <button type="button" class="btn" :disabled="busy" @click="generate">{{ busy?'分析中…':'请 DeepSeek 分析' }}</button>
-      <small>点击会将{{ summary?'本局区间、对局统计和历史汇总':'本条问题、上述英雄信息' }}及攻略片段发送至 DeepSeek，按用量计费。</small>
+      <small>点击会将{{ personal?'上方个人摘要':summary?'本局区间、对局统计和历史汇总':'本条问题、上述英雄信息' }}及攻略片段发送至 DeepSeek，按用量计费。</small>
       <p v-if="error">{{ error }}</p>
     </template>
   </section>
