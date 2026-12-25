@@ -8,7 +8,16 @@ import riftmind.Catalog.*;
 @RequestMapping("/api/v1")
 public class GuideApi {
     private final CatalogStore data;
-    public GuideApi(CatalogStore data) { this.data = data; }
+    private final DraftService draft;
+    public GuideApi(CatalogStore data, DraftService draft) {
+        this.data = data;
+        this.draft = draft;
+    }
+
+    @PostMapping("/draft")
+    public DraftService.Result recommend(@RequestBody DraftService.Request request) {
+        return draft.recommend(request);
+    }
 
     @GetMapping("/catalog")
     public org.springframework.http.ResponseEntity<Snapshot> catalog() {

@@ -1,6 +1,7 @@
 package riftmind;
 
 import org.junit.jupiter.api.Test;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -39,6 +40,38 @@ public class GuideApiTest {
                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].steps.length()").value(4));
             mvc.perform(get("/api/v1/matchups").param("ally","Gnar").param("enemy","Camille"))
                .andExpect(jsonPath("$[0].title").value("留跳躲钩索第二段"));
+            String pool = """
+                {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},
+                {"id":"Gwen","rank":1},{"id":"Ahri","rank":0}],"unavailable":[]}
+                """;
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content(pool))
+               .andExpect(status().isOk()).andExpect(jsonPath("$.bans[0].id").value("Jax"))
+               .andExpect(jsonPath("$.bans[0].reasons.length()").value(2))
+               .andExpect(jsonPath("$.bans[1].id").value("Irelia"));
+            mvc.perform(post("/api/v1/draft").contentType("application/json")
+                    .content(pool.replace("[]","[\"Jax\"]")))
+               .andExpect(jsonPath("$.bans.length()").value(1))
+               .andExpect(jsonPath("$.bans[0].id").value("Irelia"));
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content("""
+                {"lane":1,"members":[{"id":"DrMundo","rank":1},{"id":"Gnar","rank":0}],
+                "intended":"DrMundo","unavailable":[]}
+                """)).andExpect(jsonPath("$.bans[0].id").value("Aatrox"));
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content("""
+                {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Gwen","rank":1},
+                {"id":"DrMundo","rank":0},{"id":"Ahri","rank":0}],"enemy":"DrMundo","unavailable":[]}
+                """)).andExpect(jsonPath("$.picks.length()").value(2))
+               .andExpect(jsonPath("$.picks[0].id").value("Gwen"))
+               .andExpect(jsonPath("$.picks[0].counter.plan").isNotEmpty())
+               .andExpect(jsonPath("$.picks[0].matchup").value(true));
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content("""
+                {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Rumble","rank":1}],
+                 "enemy":"Irelia","unavailable":[]}
+                """)).andExpect(jsonPath("$.picks[0].id").value("Rumble"))
+               .andExpect(jsonPath("$.picks[1].threat.why").isNotEmpty());
+            for (String invalid : java.util.List.of(pool.replace("Gwen","Gnar"),
+                    pool.replace("rank\":0","rank\":3"),pool.replace("lane\":1","lane\":9")))
+                mvc.perform(post("/api/v1/draft").contentType("application/json").content(invalid))
+                   .andExpect(status().isBadRequest());
             mvc.perform(get("/api/v1/heroes/nobody")).andExpect(status().isNotFound());
             mvc.perform(get("/api/v1/heroes").param("lane","6")).andExpect(status().isBadRequest());
         }

@@ -15,10 +15,11 @@ import {
   type Match,
 } from './data'
 import Advice from './Advice.vue'
+import Draft from './Draft.vue'
 import Pool from './Pool.vue'
 import { pool, member, poolError, focuses } from './pool'
 import Details from './Details.vue'
-const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池']
+const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人']
 const view = ref(0),
   lane = ref(0),
   query = ref(''),
@@ -150,14 +151,14 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.3</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v1.4</span
       >
     </div>
   </header>
   <main class="wrap">
     <section class="heading">
       <h1>{{ pages[directDuel ? 1 : view] }}</h1>
-      <span id="count">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
+      <span id="count" v-if="view !== 4">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
       <label class="search"
         ><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="10" cy="10" r="7" />
@@ -167,12 +168,13 @@ function clearSelection() {
           ref="search"
           type="search"
           v-model="query"
-          :aria-label="view === 3 ? '搜索并添加英雄' : '搜索英雄'"
-          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : view === 3 ? '搜索并添加英雄，如青钢影' : '搜英雄、谁克制蒙多、纳尔打青钢影'"
+          :aria-label="view === 4 ? '搜索对手或已选禁英雄' : view === 3 ? '搜索并添加英雄' : '搜索英雄'"
+          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : view === 4 ? '搜索对手或已选禁英雄' : view === 3 ? '搜索并添加英雄，如青钢影' : '搜英雄、谁克制蒙多、纳尔打青钢影'"
         /><kbd>/</kbd></label
       >
     </section>
-    <Pool v-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
+    <Draft v-if="view === 4" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
+    <Pool v-else-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
     <template v-else-if="view === 1 || directDuel">
       <div v-if="directDuel" class="filters">
         <button @click="query = terms.slice().reverse().join('打')">⇄ 换边</button>
