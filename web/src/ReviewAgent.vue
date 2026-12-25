@@ -18,6 +18,9 @@ function remember(){
 const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
 const facts=ref<string[]>([])
+type Card={number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
+const cards=ref<Card[]>([])
+const citation=ref<number>()
 type Report={comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string;sample?:Observation|null}[]}
 const report=ref<Report>()
 const answer=ref('')
@@ -30,6 +33,8 @@ function reset(){
   pending=undefined
   steps.value=[]
   facts.value=[]
+  cards.value=[]
+  citation.value=undefined
   report.value=undefined
   usage.value=[]
   answer.value=error.value=''
@@ -55,6 +60,8 @@ async function ask(){
       if(pending!==controller) return
       switch(type){
         case 'step': steps.value.push(data); break
+        case 'card': cards.value.push(data); break
+        case 'citation': citation.value=data; break
         case 'facts': facts.value.push(...data); break
         case 'report': report.value=data; break
         case 'usage': usage.value.push(data); break
@@ -104,6 +111,19 @@ async function ask(){
       <small v-else-if="report.rows.some(r=>r.sample)">有效场次已在本机画像中。</small>
       <small v-else>没有可保存的完整 10 分钟采样，可在单局复盘中查看。</small>
     </section>
+    <div v-if="cards.length" class="references">
+      <section v-for="c in cards" :key="c.number" :class="{picked:c.number===citation}">
+        <b>第{{ c.number }}场 · {{ c.hero }}</b>
+        <strong v-if="c.number===citation">练习依据</strong>
+        <p>{{ c.cue }}</p>
+        <small>{{ c.method }} · {{ c.patch }} · {{ c.source }}</small>
+        <details :open="c.number===citation">
+          <summary>{{ c.title }}</summary>
+          <p>{{ c.quote }}</p>
+        </details>
+      </section>
+    </div>
+    <small v-if="cards.length">资源只关联阵亡后 60 秒内首次符合条件的敌方击杀，经济回落按连续三分钟比较。事件先后无法证明因果。</small>
     <details v-if="facts.length">
       <summary>查看 {{ facts.length }} 条依据</summary>
       <p v-for="(f,i) in facts" :key="i">{{ f }}</p>
@@ -123,5 +143,9 @@ p{margin:8px 0;overflow-wrap:anywhere}
 .memory{margin-bottom:10px}.memory select{padding:6px;background:white;border:1px solid var(--line);max-width:100%}.report button{margin-top:10px}
 .report{margin:14px 0;background:var(--paper);padding:12px 16px}
 .game{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.references{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.references section{border:1px solid var(--line);padding:14px;overflow-wrap:anywhere}
+.references strong{float:right;color:#225d56;font-size:13px}
+.references .picked{border-color:#225d56;background:#eff6f1}
 .answer{white-space:pre-wrap}
 </style>

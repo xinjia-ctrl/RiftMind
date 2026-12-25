@@ -14,6 +14,7 @@ final class ReviewAgentTest {
         assertTrue(ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
         assertEquals(List.of("时间线"),ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
         regression(store,knowledge);
+        retrieval(store,knowledge);
         var reads=new AtomicInteger();
         var riot=new RiotHistory((Transport)null) {
             @Override List<Game> snapshot(String key) {
@@ -98,6 +99,8 @@ final class ReviewAgentTest {
         assertEquals("首次阵亡 5:31，10 分钟对位经济差 -390 金",report.rows().get(1).timeline());
         assertEquals("未读取时间线",report.rows().get(2).timeline());
         assertTrue(events.contains("回看此前 30 秒"));
+        assertTrue(events.contains("event: citation\ndata: 3") && events.contains("XinZhao/打法"));
+        assertTrue(events.indexOf("读取第3场时间线")<events.indexOf("event: card"));
         assertEquals(new ReviewAgent.Observation(false,411,0),report.rows().get(0).sample());
         assertEquals(new ReviewAgent.Observation(true,-390,0),report.rows().get(1).sample());
         assertNull(report.rows().get(2).sample());
@@ -126,5 +129,38 @@ final class ReviewAgentTest {
             new ReviewAgent.Memory("XinZhao","JUNGLE",3,2,3,-100)),out);
         assertTrue(out.toString().contains("已召回") && out.toString().contains("每次过河前"));
         assertTrue(out.toString().contains("胜局 2 场，场均阵亡 1.5 次"));
+    }
+
+    static void retrieval(CatalogStore store,Knowledge knowledge) {
+        var catalog=store.current();
+        var tools=new CoachTools(knowledge,catalog);
+        var points=new ArrayList<MatchReview.Point>();
+        for (int v:List.of(-170,-400,-700,-881))
+            points.add(new MatchReview.Point(660+60*points.size(),1000,10,0,v,null));
+        var game=new Game("JP1_3",100,1101,400,"XinZhao","Amumu","JUNGLE",false,3,1,2,117,1,6,11,
+            Map.of(1,new Pick("XinZhao",100),6,new Pick("Amumu",200)));
+        var events=List.of(new MatchReview.Event(921,"DEATH",6,0,List.of(),null,null),
+            new MatchReview.Event(922,"DRAGON",1,100,List.of(),null,null),
+            new MatchReview.Event(961,"RIFTHERALD",6,0,List.of(),null,null));
+        var review=new MatchReview(List.of(),List.of(921),events,points);
+        var card=TacticalReview.retrieve(tools,catalog,game,3,review,"我最近赵信的资源团",null);
+        assertEquals("XinZhao/团战",card.source());
+        assertEquals(catalog.hero("XinZhao").guide().get(4),card.quote());
+        assertTrue(card.cue().contains("11:00–14:00 对位经济差下降 711 金"));
+        assertTrue(card.cue().contains("15:21 阵亡，40 秒后敌方拿下峡谷先锋"));
+        assertEquals("XinZhao/出装",TacticalReview.retrieve(tools,catalog,game,3,review,"出装",null).source());
+        points.remove(1);
+        assertEquals("",TacticalReview.drop(review));
+        assertEquals("",TacticalReview.objective(game,new MatchReview(List.of(),List.of(),events)));
+        var lane=new Game("JP1_4",100,1101,400,"Gnar","Camille","TOP",false,3,0,2,117,1,6,11,Map.of());
+        var matchup=TacticalReview.retrieve(tools,catalog,lane,4,null,"对线六级",null);
+        assertEquals("Gnar/vs/Camille/2",matchup.source());
+        var unseen=new Game("JP1_5",100,1101,400,"Gnar","Unknown","TOP",false,3,0,2,117,1,6,11,Map.of());
+        var fallback=TacticalReview.retrieve(tools,catalog,unseen,5,null,"对线",null);
+        assertTrue(fallback.method().contains("未收录"));
+        assertEquals("Gnar/打法",fallback.source());
+        var history=new ReviewAgent.Memory("Gnar","TOP",4,3,0,null);
+        assertEquals("Gnar/vs/Camille/0",TacticalReview.retrieve(tools,catalog,lane,4,null,"怎么练",history).source());
+        assertFalse(TacticalReview.retrieve(tools,catalog,game,3,review,"怎么练",history).cue().contains("历史"));
     }
 }
