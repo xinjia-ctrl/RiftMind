@@ -1,0 +1,137 @@
+package riftmind;
+
+import java.io.IOException;
+import java.net.*;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.json.JsonMapper;
+
+@RestController
+@RequestMapping("/api/v1/riot")
+public class RiotHistory {
+    public record Query(String riotId, int queue) {}
+    public record Game(String id, long started, int seconds, int queue, String champion,
+                       String opponent, String role, boolean win, int kills, int deaths, int assists, int cs) {}
+    record Reply(int status, String body, String retry) {}
+    interface Transport { Reply get(String path) throws IOException, InterruptedException; }
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String MATCH = "/lol/match/v5/matches/";
+    private final Transport transport;
+    private long retryAt;
+
+    @Autowired
+    public RiotHistory(Environment env) {
+        this(client(env.getProperty("RIOT_API_KEY","").strip()));
+    }
+    RiotHistory(Transport transport) { this.transport = transport; }
+
+    private static Transport client(String key) {
+        if (key.isEmpty()) return null;
+        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+        return path -> {
+            var req = HttpRequest.newBuilder(URI.create("https://asia.api.riotgames.com"+path))
+                .timeout(Duration.ofSeconds(7)).header("X-Riot-Token",key).GET().build();
+            var res = http.send(req,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return new Reply(res.statusCode(),res.body(),res.headers().firstValue("Retry-After").orElse("60"));
+        };
+    }
+
+    private static class Problem extends RuntimeException {
+        final int status;
+        Problem(int status,String message) { super(message); this.status=status; }
+    }
+    private static String segment(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+","%20");
+    }
+    private tools.jackson.databind.JsonNode read(String path) throws IOException, InterruptedException {
+        if (retryAt>System.currentTimeMillis()) throw limited();
+        var res = transport.get(path);
+        if (res.status()==429) {
+            int wait;
+            try { wait = Integer.parseInt(res.retry()); } catch (NumberFormatException e) { wait=60; }
+            retryAt=System.currentTimeMillis()+1000L*Math.max(1,wait);
+            throw limited();
+        }
+        if (res.status()==401 || res.status()==403) throw new Problem(503,"Riot 密钥无效、已过期或权限不足。");
+        if (res.status()==404) throw new Problem(404,"未找到该账号，请核对游戏名和标签。");
+        if (res.status()!=200) throw new Problem(502,"Riot 服务暂时不可用。");
+        return JSON.readTree(res.body());
+    }
+    private Problem limited() {
+        return new Problem(429,"Riot 请求已限流，请在 "+Math.max(1,(retryAt-System.currentTimeMillis()+999)/1000)+" 秒后重试。");
+    }
+
+    @PostMapping(value="/history",consumes="application/json")
+    public synchronized ResponseEntity<?> history(@RequestBody Query query) {
+        var headers = new HttpHeaders();
+        headers.setCacheControl("no-store");
+        try {
+            String[] id = Objects.toString(query.riotId(),"").strip().split("#",-1);
+            if (id.length!=2 || Arrays.stream(id).anyMatch(s -> s.isBlank() || s.length()>64 ||
+                s.strip().matches("\\.{1,2}") || s.chars().anyMatch(Character::isISOControl)) ||
+                !Set.of(0,420,440).contains(query.queue()))
+                throw new Problem(400,"请输入游戏名#标签，并选择有效队列。");
+            if (transport==null) throw new Problem(503,"请在后端设置 RIOT_API_KEY 后重启服务。");
+            String puuid=read("/riot/account/v1/accounts/by-riot-id/"+segment(id[0].strip())+"/"+segment(id[1].strip()))
+                .path("puuid").asString("");
+            if (!puuid.matches("[A-Za-z0-9_-]+")) throw new IOException();
+            var ids=read(MATCH+"by-puuid/"+puuid+"/ids?start=0&count=5"+
+                (query.queue()==0 ? "" : "&queue="+query.queue()));
+            if (!ids.isArray()) throw new IOException();
+            List<Game> games=new ArrayList<>();
+            int skipped=0;
+            for (var item : ids) {
+                String match=item.asString("");
+                if (!match.matches("JP1_[0-9]+")) continue;
+                if (games.size()+skipped>=5) break;
+                try {
+                    var game=parse(match,puuid,read(MATCH+match).path("info"));
+                    if (game==null) skipped++; else games.add(game);
+                } catch (Problem e) {
+                    if (e.status!=404) throw e;
+                    skipped++;
+                }
+            }
+            return ResponseEntity.ok().headers(headers).body(Map.of("games",games,"skipped",skipped));
+        } catch (Problem e) {
+            return ResponseEntity.status(e.status).headers(headers).body(Map.of("error",e.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ResponseEntity.status(503).headers(headers).body(Map.of("error","查询已中断。"));
+        } catch (IOException | RuntimeException e) {
+            return ResponseEntity.status(502).headers(headers).body(Map.of("error","无法获取战绩，请检查网络或稍后重试。"));
+        }
+    }
+
+    private static Game parse(String id,String puuid,tools.jackson.databind.JsonNode info) {
+        var players=info.path("participants");
+        for (var me : players) {
+            if (!puuid.equals(me.path("puuid").asString(""))) continue;
+            String role=me.path("teamPosition").asString("");
+            String opponent="";
+            if (Set.of("TOP","JUNGLE","MIDDLE","BOTTOM","UTILITY").contains(role)) {
+                for (var p : players) {
+                    if (p.path("teamId").asInt()!=me.path("teamId").asInt() &&
+                        role.equals(p.path("teamPosition").asString(""))) {
+                        opponent=p.path("championName").asString("");
+                        break;
+                    }
+                }
+            }
+            if (!me.path("win").isBoolean() || !me.path("championName").isString()) return null;
+            return new Game(id,info.path("gameStartTimestamp").asLong(),info.path("gameDuration").asInt(),
+                info.path("queueId").asInt(),me.path("championName").asString(),opponent,role,
+                me.path("win").asBoolean(),me.path("kills").asInt(),me.path("deaths").asInt(),
+                me.path("assists").asInt(),me.path("totalMinionsKilled").asInt()+me.path("neutralMinionsKilled").asInt());
+        }
+        return null;
+    }
+}

@@ -11,7 +11,7 @@ while IFS= read -r path; do
     echo "缓存缺少 ${path##*/}，改用 Maven 构建。"
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.9.0.jar
+    exec java -jar target/riftmind-2.0.0.jar
   fi
   cp="${cp:+$cp:}$jar"
 done < "$mode.classpath"
@@ -26,7 +26,7 @@ if [[ -n "${RIFTMIND_DB_URL:-}" ]]; then
   if [[ ! -f "$jar" ]]; then
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.9.0.jar
+    exec java -jar target/riftmind-2.0.0.jar
   fi
   cp="$cp:$jar"
 fi
@@ -34,7 +34,7 @@ if [[ -n "${RIFTMIND_PG_URL:-}" ]]; then
   driver="$HOME/.m2/repository/org/postgresql/postgresql/42.7.11/postgresql-42.7.11.jar"
   if [[ ! -f "$driver" ]]; then
     mvn package
-    exec java -jar target/riftmind-1.9.0.jar
+    exec java -jar target/riftmind-2.0.0.jar
   fi
   cp="$cp:$driver"
 fi
@@ -48,6 +48,7 @@ if [[ "$mode" == tests ]]; then src+=(src/test/java/riftmind/*.java); fi
 javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" "${src[@]}"
 if [[ "$mode" == tests ]]; then
   java -cp "$out:$cp" riftmind.GuideApiTest
+  java -cp "$out:$cp" riftmind.RiotHistoryTest
   java -cp "$out:$cp" riftmind.SqlCatalogTest
   java -cp "$out:$cp" riftmind.EditorTest
   echo "接口与数据库测试通过"

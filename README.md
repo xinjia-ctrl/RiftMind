@@ -4,6 +4,16 @@
 
 **Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
 
+## v2.0 日服战绩
+
+1. 在 [Riot Developer Portal](https://developer.riotgames.com/) 登录获取开发密钥。先停止占用 8098 端口的旧服务。
+2. 在项目根目录运行 `./riot.command`，在终端隐藏输入密钥。脚本以只读模式启动，无需 Docker。密钥不写入文件。如已有自己的启动方式，可在启动后端前设置环境变量 `RIOT_API_KEY`。
+3. 打开 [本地服务](http://127.0.0.1:8098/)，进入「日服战绩」，输入游戏名#标签，选择单双排、灵活排位或所有模式。对位双方均在图鉴中时可打开作战卡。对位依据双方 teamPosition 推断，不代表实际交手时间。
+
+`POST /api/v1/riot/history` 接收 `{"riotId":"游戏名#标签","queue":420}`（420 单双排、440 灵活排位、0 所有模式）。服务端通过亚洲路由的 Account-V1 查询 PUUID，再从 Match-V5 最近 5 条记录中筛选 JP1 并读取详情。每次最多 7 个外部请求。仅返回展示所需的对局数据，不返回 PUUID，不写入数据库。遇到限流按 Retry-After 暂停后续请求，开发密钥过期后需更换并重启。缺失密钥时其他攻略功能仍可使用。
+
+`./start.command --check` 使用模拟 Riot 响应验证接口，无需密钥。真实战绩需要本机可访问 Riot API。
+
 ## v1.9 多步骤对线教练
 
 试问「纳尔打青钢影，3 级和 6 级怎么换血？出装呢？」。教练先展示查询计划，再分别列出两个阶段和出装的攻略依据。每轮最多执行四步，超出的项目会提示继续追问。
@@ -161,7 +171,7 @@ v1.7 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 ```bash
 (cd web && npm ci && npm run build)
 (cd server && mvn test && mvn package)
-java -jar server/target/riftmind-1.9.0.jar
+java -jar server/target/riftmind-2.0.0.jar
 ```
 
 直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。
