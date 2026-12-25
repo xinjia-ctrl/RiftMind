@@ -23,6 +23,8 @@ public class BattleCards {
         }
     }
 
+    String gank(String id) { return jungle.get(id); }
+
     public record Card(Match matchup, Ban threat, Pick counter, String opening, String combo,
                        String teamfight, String mistake, List<String> levels, String rune, String gank) {}
 

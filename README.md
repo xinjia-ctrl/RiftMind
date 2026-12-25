@@ -4,6 +4,24 @@
 
 **Vue 3 · TypeScript · Vite · Spring Boot 4.1 · Java 17 · MySQL 8.4**
 
+## v1.6 攻略知识库
+
+「知识库」按版本、英雄、对手和类型检索原文。输入「纳尔打青钢影六级后」「盲僧怎么防抓」「谁克制蒙多」或「兰博团战」。点结果进入英雄、出装或对应方向的对线攻略。当前只收录 16.24.1，图标 CDN 的动态版本不改变攻略版本。检索结果是原文片段，不生成回答。
+
+- 普通启动用 `./start.command`，无需模型即可搜索关键词。双击 HTML 无法调用检索接口。
+- 混合检索用 `./knowledge.command` 替代普通启动。先停止占用 8098 的旧服务。需要 Docker Compose、Java 17、Maven、Python 3.12、curl 和 shasum。首次启动会创建独立向量库、安装 Python 虚拟环境，并从 ModelScope 下载 [BAAI/bge-small-zh-v1.5](https://modelscope.cn/models/BAAI/bge-small-zh-v1.5) 的权重与分词器，校验 SHA-256。模型缓存和向量库密码位于已忽略的 `.knowledge/`。请保留密码以便重用 Docker 卷。
+- MySQL 仍保存可编辑攻略。PostgreSQL 只存派生的片段和向量，使用独立的 `vectors` 卷和本地端口 55438。本地编码器使用 18166，NumPy 实现四层 BERT 推理，GELU 使用 tanh 近似，取归一化 CLS 向量。查询与攻略在本机编码，个人笔记不进入知识库。
+- 如已有独立 pgvector 库，可设置 `RIFTMIND_PG_URL`（JDBC）、`RIFTMIND_PG_USER`、`RIFTMIND_PG_PASSWORD` 跳过向量库容器。账户需要有建表权限，且 vector 扩展已安装或可创建。已有 MySQL 服务可用 `./knowledge.command --existing`。
+- 首次建库在后台进行。已有条目按版本、模型和稳定 ID 比对正文，只重新编码变化的内容。攻略编辑后，下一次检索会触发同步。建库期间或向量查询失败时回退为关键词检索，页面显示实际模式。
+
+### 检索接口和验证
+
+`GET /api/v1/knowledge?q=纳尔打青钢影6级后&patch=16.24.1&kind=对线`。仅 q 必填，限 120 字。其他版本返回 unavailable 和空结果。空类型表示全部类型。初始数据有 1,856 条片段，包含每位英雄的六类基础攻略、禁用、反选、四阶段对线和防抓。MySQL 编辑后数量可能变化。
+
+先识别英雄名和别名，按我方、对手顺序过滤。中文双字关键词与 pgvector 余弦距离各取前 40 条，以 RRF（k=60）合并，再按问题类型和对线阶段调整，返回前 6 条。混合检索的排序是经验规则，不代表胜率。
+
+启动后运行 `python3 knowledge/evaluate.py --hybrid` 校验 12 个固定问题的首条和前三命中情况。关键词模式去掉 `--hybrid`。测试用例是回归样本，不能评估任意对局的攻略质量。
+
 ## 本局作战卡
 
 在「排位选人」设定对手后，点击候选英雄右侧的「本局作战卡」。也可以直接搜「纳尔打青钢影」，进入对线攻略再打开卡片。选择敌方打野后，卡片会显示防抓提醒。未选打野时不猜测敌方路线或到达时间。
@@ -44,7 +62,7 @@ Spring Boot 接口 `GET /api/v1/battle-card?ally=Gnar&enemy=Camille&jungler=LeeS
 | 详细打法 | 173 | 加点、出装、符文、连招和团战 |
 | 单向对线攻略 | 100 | 开局、三级后、六级后和撤退信号 |
 
-v1.5 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选中「有对线攻略」可筛出有具体对手拆解的英雄，50 组对局均有双方视角，共 100 篇。上路 30 组、中路 8 组、下路射手和辅助各 6 组。首页和对线页均可搜「纳尔怎么打青钢影」「蒙多 vs 剑魔」。
+v1.6 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选中「有对线攻略」可筛出有具体对手拆解的英雄，50 组对局均有双方视角，共 100 篇。上路 30 组、中路 8 组、下路射手和辅助各 6 组。首页和对线页均可搜「纳尔怎么打青钢影」「蒙多 vs 剑魔」。
 
 英雄和装备资料来自 [Riot Data Dragon 16.24.1](https://ddragon.leagueoflegends.com/cdn/16.24.1/data/zh_CN/championFull.json)，新增路线参考 [OP.GG 英雄页](https://op.gg/lol/champions) 的出装、加点与符文搭配（2026-12-24 整理）。推荐适用于所标位置，未接入实时排位胜率。
 
@@ -96,7 +114,7 @@ v1.5 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 ```bash
 (cd web && npm ci && npm run build)
 (cd server && mvn test && mvn package)
-java -jar server/target/riftmind-1.5.0.jar
+java -jar server/target/riftmind-1.6.0.jar
 ```
 
 直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。

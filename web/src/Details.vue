@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { addHero, member, removeHero } from './pool'
 import Advice from './Advice.vue'
 import { art, hero, cdn, version, lanes, text, catalog, request, type Hero } from './data'
-const props = defineProps<{ h: Hero; favorites: Set<string> }>()
+const props = defineProps<{ h: Hero; favorites: Set<string>; initialTab?: number }>()
 const emit = defineEmits<{ detail: [id: string]; battle: [a: string, b: string] }>()
 type Spell = { name: string; description: string; cooldownBurn?: string }
 type Info = {
@@ -22,7 +22,7 @@ type Item = {
   requiredChampion?: string
 }
 type Path = { name: string; slots: { runes: { name: string; icon: string; shortDesc: string }[] }[] }
-const tab = ref(0),
+const tab = ref(props.initialTab ?? 0),
   info = ref<Info>(),
   items = ref<Record<string, Item>>({}),
   paths = ref<Path[]>([])

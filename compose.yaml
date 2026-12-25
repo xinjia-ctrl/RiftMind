@@ -20,8 +20,28 @@ services:
       timeout: 5s
       retries: 40
       start_period: 15s
+  vector:
+    profiles: [knowledge]
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: riftmind
+      POSTGRES_USER: riftmind
+      POSTGRES_PASSWORD_FILE: /run/secrets/vector_password
+    ports:
+      - "127.0.0.1:55438:5432"
+    volumes:
+      - vectors:/var/lib/postgresql/data
+    secrets: [vector_password]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U riftmind -d riftmind"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
 volumes:
+  vectors:
   db_data:
 secrets:
+  vector_password:
+    file: .knowledge/password
   db_password:
     file: ${RIFTMIND_SECRET_FILE:-.mysql-password}

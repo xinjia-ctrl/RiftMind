@@ -11,7 +11,7 @@ while IFS= read -r path; do
     echo "缓存缺少 ${path##*/}，改用 Maven 构建。"
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.5.0.jar
+    exec java -jar target/riftmind-1.6.0.jar
   fi
   cp="${cp:+$cp:}$jar"
 done < "$mode.classpath"
@@ -26,9 +26,17 @@ if [[ -n "${RIFTMIND_DB_URL:-}" ]]; then
   if [[ ! -f "$jar" ]]; then
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.5.0.jar
+    exec java -jar target/riftmind-1.6.0.jar
   fi
   cp="$cp:$jar"
+fi
+if [[ -n "${RIFTMIND_PG_URL:-}" ]]; then
+  driver="$HOME/.m2/repository/org/postgresql/postgresql/42.7.11/postgresql-42.7.11.jar"
+  if [[ ! -f "$driver" ]]; then
+    mvn package
+    exec java -jar target/riftmind-1.6.0.jar
+  fi
+  cp="$cp:$driver"
 fi
 out=$(mktemp -d "${TMPDIR:-/tmp}/riftmind.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT

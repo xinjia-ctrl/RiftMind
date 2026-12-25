@@ -62,6 +62,21 @@ public class GuideApiTest {
                     mvc.perform(get("/api/v1/battle-card").param("ally","Gnar").param("enemy","Camille")
                         .param("jungler",h.id())).andExpect(status().isOk()).andExpect(jsonPath("$.gank").isNotEmpty());
             }
+            mvc.perform(get("/api/v1/knowledge").param("q","纳尔打青钢影6级后"))
+               .andExpect(status().isOk()).andExpect(jsonPath("$.hits[0].id").value("Gnar/vs/Camille/2"))
+               .andExpect(jsonPath("$.total").value(1856));
+            mvc.perform(get("/api/v1/knowledge").param("q","谁克制蒙多"))
+               .andExpect(jsonPath("$.hits[0].kind").value("反选"));
+            mvc.perform(get("/api/v1/knowledge").param("q","盲僧怎么防抓").param("kind","防抓"))
+               .andExpect(jsonPath("$.hits.length()").value(1))
+               .andExpect(jsonPath("$.hits[0].id").value("LeeSin/防抓"));
+            mvc.perform(get("/api/v1/knowledge").param("q","兰博").param("patch","15.1.1"))
+               .andExpect(jsonPath("$.hits").isEmpty()).andExpect(jsonPath("$.mode").value("unavailable"));
+            mvc.perform(get("/api/v1/knowledge").param("q","   ")).andExpect(status().isBadRequest());
+            var scores = new java.util.HashMap<String,Double>();
+            Knowledge.fuse(scores,java.util.List.of("a","b"));
+            Knowledge.fuse(scores,java.util.List.of("c","b"));
+            org.junit.jupiter.api.Assertions.assertTrue(scores.get("b")>scores.get("a"));
             String pool = """
                 {"lane":1,"members":[{"id":"Gnar","rank":0},{"id":"Camille","rank":1},
                 {"id":"Gwen","rank":1},{"id":"Ahri","rank":0}],"unavailable":[]}
