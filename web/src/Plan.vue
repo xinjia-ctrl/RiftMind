@@ -55,7 +55,7 @@ try {
     } else error.value=true
   }
 } catch {error.value=true}
-defineExpose({record})
+defineExpose({record,plan})
 </script>
 
 <template>

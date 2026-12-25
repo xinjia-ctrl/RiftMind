@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Home from './Home.vue'
+import {overview,restore,type Overview} from './home'
 import {eligibleSample} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
@@ -9,18 +11,30 @@ import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
 import Review from './Review.vue'
 import { hero, icon } from './data'
-defineProps<{visible:boolean}>()
+defineProps<{visible:boolean;home:boolean}>()
 const background=ref(false)
 watch(background,active=>{if(active && auto.value) stop()})
-defineEmits<{brief:[ally:string,enemy:string]}>()
+const emit=defineEmits<{navigate:[view:number];brief:[ally:string,enemy:string]}>()
 type Game = {
   mapId:number; roster:Roster; id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
   role:string; win:boolean; kills:number; deaths:number; assists:number; cs:number
 }
 const roles:Record<string,string> = {TOP:'上路',JUNGLE:'打野',MIDDLE:'中路',BOTTOM:'下路',UTILITY:'辅助'}
 const modes:Record<number,string> = {420:'单双排',440:'灵活排位',450:'极地大乱斗',400:'匹配征召',430:'匹配'}
-const riotId = ref('')
-const queue = ref(0)
+const key='rm.home.v1'
+const summary=ref<Overview>()
+try { summary.value=restore(sessionStorage.getItem(key)) } catch {}
+const riotId=ref(summary.value?.account ?? '')
+const queue=ref(summary.value?.queue ?? 0)
+const reviewBox=ref<HTMLElement>()
+const trainingBox=ref<HTMLElement>()
+async function jump(target:'review'|'training') {
+  emit('navigate',7)
+  await nextTick()
+  const box=target==='review'?reviewBox.value:trainingBox.value
+  box?.scrollIntoView({block:'start'})
+  box?.querySelector('input')?.focus({preventScroll:true})
+}
 const busy = ref(false)
 const error = ref('')
 const result = ref<{games:Game[];skipped:number;snapshot:string}>()
@@ -46,6 +60,8 @@ function clear() {
   remember.value=false
   added.value=0
   result.value=undefined
+  summary.value=undefined
+  try { sessionStorage.removeItem(key) } catch {}
   error.value=last.value=''
 }
 watch([riotId,queue],clear,{flush:'sync'})
@@ -80,6 +96,8 @@ async function search() {
       ...g,champion:championId(g.champion),opponent:championId(g.opponent)
     }))
     result.value={games,skipped:data.skipped,snapshot:data.snapshot}
+    summary.value=overview(riotId.value,queue.value,games,Date.now())
+    try { sessionStorage.setItem(key,JSON.stringify(summary.value)) } catch {}
     last.value=new Date().toLocaleTimeString('zh-CN')
     if (!auto.value) return
     await nextTick()
@@ -116,7 +134,11 @@ async function search() {
 </script>
 
 <template>
-  <section>
+  <Home v-if="home" v-model="riotId" :summary="summary" :busy="busy" :error="error"
+    :rows="profile?.rows ?? []" :plan="profile?.active" :queue="queue" :modes="modes"
+    :can-review="!!result?.snapshot && result.games.some(g=>g.mapId===11)"
+    @search="search" @navigate="emit('navigate',$event)" @jump="jump" />
+  <section v-show="visible">
     <form @submit.prevent="search">
       <input v-model="riotId" aria-label="Riot ID" placeholder="游戏名#标签" required maxlength="129" :disabled="busy" />
       <select v-model="queue" aria-label="对局类型" :disabled="busy">
@@ -134,11 +156,15 @@ async function search() {
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
     <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
     <p role="alert" v-if="error">{{ error }}</p>
-    <template v-if="result">
+    <div ref="reviewBox" v-if="result">
       <ReviewAgent v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :snapshot="result.snapshot"
         :scope="result.games.map(g=>g.id).join(',')" :games="result.games" :saved="profile?.rows ?? []"
         @remember="profile?.add($event)" />
+    </div>
+    <div v-if="summary" ref="trainingBox">
       <Profile ref="profile" :account="riotId" />
+    </div>
+    <template v-if="result">
       <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
       <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
       <h2 v-else>{{ wins }} 胜 · {{ result.games.length-wins }} 负</h2>

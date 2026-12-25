@@ -23,8 +23,8 @@ import Draft from './Draft.vue'
 import Pool from './Pool.vue'
 import { pool, member, poolError, focuses } from './pool'
 import Details from './Details.vue'
-const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库', '对线教练', '日服战绩']
-const view = ref(0),
+const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库', '对线教练', '日服战绩', '个人首页']
+const view = ref(8),
   lane = ref(0),
   query = ref(''),
   only = ref(false),
@@ -135,7 +135,7 @@ function shortcut(e: KeyboardEvent) {
 }
 onMounted(() => {
   const initial = new URLSearchParams(location.search).get('hero')
-  if (initial) query.value = initial
+  if (initial) { view.value = 0; query.value = initial }
   connect()
   patch()
   document.addEventListener('keydown', shortcut)
@@ -150,25 +150,26 @@ function clearSelection() {
 <template>
   <header>
     <div class="wrap bar">
-      <button class="logo" @click="reset(0)">RiftMind</button>
+      <button class="logo" @click="reset(8)">RiftMind</button>
       <nav>
         <button
-          v-for="(label, i) in pages"
+          v-for="i in [8,7,6,4,3,0,1,5,2]"
+          :aria-current="view === i ? 'page' : undefined"
           :key="i"
           :class="{ active: view === i }"
           @click="reset(i)"
         >
-          {{ label }}
+          {{ pages[i] }}
         </button>
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v3.6</span
+        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v4.0</span
       >
     </div>
   </header>
   <main class="wrap">
-    <section class="heading">
+    <section v-if="view !== 8" class="heading">
       <h1>{{ pages[directDuel ? 1 : view] }}</h1>
       <span id="count" v-if="view < 4">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
       <label v-if="view < 6" class="search"
@@ -186,7 +187,7 @@ function clearSelection() {
         /><kbd>/</kbd></label
       >
     </section>
-    <History v-show="view === 7" :visible="view === 7" @brief="briefing" />
+    <History :home="view === 8" @navigate="reset" :visible="view === 7" @brief="briefing" />
     <Coach v-show="view === 6" @detail="detail" @battle="battle" />
     <Knowledge v-if="view === 5" :query="query" @ask="query = $event" @detail="detail" @battle="battle" />
     <Draft v-else-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />

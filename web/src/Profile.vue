@@ -45,7 +45,7 @@ function add(sample:Sample) {
   update(mergeSamples(rows.value,sample))
   if (!error.value) plan.value?.record(sample)
 }
-defineExpose({add,rows})
+defineExpose({add,rows,active:computed(()=>plan.value?.plan)})
 </script>
 <template>
   <aside v-if="rows.length || error">
