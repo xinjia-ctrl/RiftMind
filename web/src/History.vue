@@ -3,6 +3,7 @@ import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Roster} from './timeline'
 import Background from './Background.vue'
+import ReviewAgent from './ReviewAgent.vue'
 import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
 import Review from './Review.vue'
@@ -21,7 +22,7 @@ const riotId = ref('')
 const queue = ref(0)
 const busy = ref(false)
 const error = ref('')
-const result = ref<{games:Game[];skipped:number}>()
+const result = ref<{games:Game[];skipped:number;snapshot:string}>()
 const wins = computed(() => result.value?.games.filter(g=>g.win).length || 0)
 const championId = (raw:string) => raw === 'FiddleSticks' ? 'Fiddlesticks' : raw
 const auto=ref(false)
@@ -73,7 +74,7 @@ async function search() {
     const games:Game[]=data.games.map((g:Game)=>({
       ...g,champion:championId(g.champion),opponent:championId(g.opponent)
     }))
-    result.value={games,skipped:data.skipped}
+    result.value={games,skipped:data.skipped,snapshot:data.snapshot}
     last.value=new Date().toLocaleTimeString('zh-CN')
     if (!auto.value) return
     await nextTick()
@@ -116,13 +117,15 @@ async function search() {
     <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
     <p role="alert" v-if="error">{{ error }}</p>
     <template v-if="result">
+      <ReviewAgent v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :snapshot="result.snapshot"
+        :scope="result.games.map(g=>g.id).join(',')" />
       <Profile ref="profile" :account="riotId" />
       <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
       <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
       <h2 v-else>{{ wins }} 胜 · {{ result.games.length-wins }} 负</h2>
-      <article v-for="g in result.games" :key="g.id">
+      <article v-for="(g,index) in result.games" :key="g.id">
         <div>
-          <b :class="{win:g.win}">{{ g.win ? '胜利' : '失败' }}</b>　{{ modes[g.queue] || '队列 '+g.queue }}
+          第{{ index+1 }}场 · <b :class="{win:g.win}">{{ g.win ? '胜利' : '失败' }}</b>　{{ modes[g.queue] || '队列 '+g.queue }}
           <small>{{ new Date(g.started).toLocaleDateString() }} · {{ Math.floor(g.seconds/60) }}分{{ g.seconds%60 }}秒</small>
         </div>
         <div class="player">

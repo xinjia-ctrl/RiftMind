@@ -36,6 +36,8 @@ public class RiotHistory {
         @Override protected boolean removeEldestEntry(Map.Entry<K,V> eldest) { return size()>100; }
     }
     private final Recent<PlayerMatch,Game> gamesByPlayer=new Recent<>();
+    private final Recent<String,List<Game>> snapshots=new Recent<>();
+    synchronized List<Game> snapshot(String key) { return snapshots.get(key); }
     private final Recent<ReviewQuery,MatchReview> timelines=new Recent<>();
 
     @Autowired
@@ -113,7 +115,9 @@ public class RiotHistory {
                     skipped++;
                 }
             }
-            return Map.of("games",games,"skipped",skipped);
+            String snapshot=UUID.randomUUID().toString();
+            snapshots.put(snapshot,List.copyOf(games));
+            return Map.of("games",games,"skipped",skipped,"snapshot",snapshot);
         });
     }
 

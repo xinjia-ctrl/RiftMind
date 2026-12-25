@@ -36,6 +36,9 @@ public class RiotHistoryTest {
             .andExpect(jsonPath("$.skipped").value(1)).andReturn().getResponse().getContentAsString();
         assertTrue(body.contains("\"player\":1") && body.contains("\"rival\":6"));
         assertFalse(body.contains("private-id"));
+        String key=tools.jackson.databind.json.JsonMapper.builder().build().readTree(body).path("snapshot").asString();
+        assertEquals("JP1_42",api.snapshot(key).get(0).id());
+        assertNull(api.snapshot("unknown"));
         assertTrue(calls.get(0).endsWith("/A%20B/JP1"));
         assertTrue(calls.get(1).endsWith("/private-id/ids?start=0&count=5&queue=420"));
         assertTrue(calls.get(2).endsWith("/JP1_41"));
