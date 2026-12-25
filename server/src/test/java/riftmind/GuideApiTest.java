@@ -206,6 +206,28 @@ public class GuideApiTest {
                  "enemy":"Irelia","unavailable":[]}
                 """)).andExpect(jsonPath("$.picks[0].id").value("Rumble"))
                .andExpect(jsonPath("$.picks[1].threat.why").isNotEmpty());
+            String lineup = """
+                {"lane":0,"members":[{"id":"Camille","rank":0},{"id":"Rumble","rank":0},
+                {"id":"Jinx","rank":0},{"id":"Zed","rank":0}],"allies":["Jinx","Zed","JarvanIV"],
+                "opponents":["Jax"],"unavailable":[]}
+                """;
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content(lineup))
+               .andExpect(status().isOk()).andExpect(jsonPath("$.picks.length()").value(2))
+               .andExpect(jsonPath("$.picks[0].id").value("Rumble"))
+               .andExpect(jsonPath("$.picks[0].fit.bonus").value(1))
+               .andExpect(jsonPath("$.picks[0].fit.reasons[0]").value("队友偏物理，补充魔法伤害"))
+               .andExpect(jsonPath("$.bans").isNotEmpty());
+            mvc.perform(post("/api/v1/draft").contentType("application/json").content("""
+                {"lane":0,"members":[{"id":"Gragas","rank":0}],"allies":["Jinx","Zed"],
+                 "opponents":["Vi"],"enemy":"Jax","unavailable":[]}
+                """)).andExpect(jsonPath("$.picks[0].fit.bonus").value(2))
+               .andExpect(jsonPath("$.picks[0].fit.reasons.length()").value(4))
+               .andExpect(jsonPath("$.bans").isEmpty());
+            for (String invalid : java.util.List.of(lineup.replace("Jax","Zed"),
+                    lineup.replace("[]","[\"Jinx\"]"), lineup.replace("Jax","Jax\",\"Jax"),
+                    lineup.replace("Jax","Jax\",\"Ahri\",\"Gnar\",\"Gwen\",\"Vi")))
+                mvc.perform(post("/api/v1/draft").contentType("application/json").content(invalid))
+                   .andExpect(status().isBadRequest());
             for (String invalid : java.util.List.of(pool.replace("Gwen","Gnar"),
                     pool.replace("rank\":0","rank\":3"),pool.replace("lane\":1","lane\":9")))
                 mvc.perform(post("/api/v1/draft").contentType("application/json").content(invalid))
