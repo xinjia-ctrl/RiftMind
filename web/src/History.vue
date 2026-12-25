@@ -70,7 +70,7 @@ async function search() {
           <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
-        <Review v-if="g.player>0 && g.player<=10" :game="g" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
+        <Review v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
       </article>
     </template>
   </section>

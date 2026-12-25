@@ -28,7 +28,9 @@ for n in {1..60}; do
   if curl -fsS --max-time 2 http://127.0.0.1:18167/health >/dev/null 2>&1; then
     kill -0 "$runner" || exit 1
     export RIFTMIND_COACH=true
-    if [[ "${1:-}" == --keyword ]]; then
+    if [[ "${1:-}" == --riot ]]; then
+      ./riot.command
+    elif [[ "${1:-}" == --keyword ]]; then
       shift
       ./start.command "$@"
     else

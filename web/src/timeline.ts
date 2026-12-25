@@ -13,16 +13,20 @@ export function project(e:Moment) {
   if (e.x==null || e.y==null || e.x<0 || e.y<0 || e.x>15000 || e.y>15000) return null
   return {left:e.x/150+'%',top:(15000-e.y)/150+'%'}
 }
-export function biggestDrop(points:Point[]) {
-  let drop=0, interval=''
+function decline(points:Point[]) {
+  let drop=0, index=0
   for (let i=1;i<points.length;i++) {
     const a=points[i-1], b=points[i]
     if (a.goldDiff!=null && b.goldDiff!=null && a.goldDiff-b.goldDiff>drop) {
       drop=a.goldDiff-b.goldDiff
-      interval=clock(a.seconds)+'–'+clock(b.seconds)
+      index=i
     }
   }
-  return interval ? {interval,drop} : null
+  return index ? {a:points[index-1],b:points[index],drop} : null
+}
+export function biggestDrop(points:Point[]) {
+  const d=decline(points)
+  return d ? {interval:clock(d.a.seconds)+'–'+clock(d.b.seconds),drop:d.drop} : null
 }
 
 export type Sample={hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
@@ -36,4 +40,22 @@ export function summarize(rows:Sample[]) {
     multi:rows.filter(r=>r.multi>0).length,compared:gaps.length,
     gap:gaps.length?Math.round(gaps.reduce((a,b)=>a+b,0)/gaps.length):null
   }
+}
+
+export type ReviewGame={id:string;started:number;champion:string;opponent:string;role:string;player:number;
+  roster:Roster;kills:number;deaths:number;assists:number;seconds:number}
+export function evidence(game:ReviewGame,report:Report,rows:Sample[]) {
+  const {champion,opponent,role,kills,deaths,assists}=game
+  const past=rows.filter(r=>r.id!==game.id && r.started>0 && r.started<game.started &&
+    r.champion===champion && r.role===role && (r.hasTen || r.gap!=null))
+  const d=decline(report.points)
+  const from=d?.a.seconds ?? 0
+  const to=d?.b.seconds ?? Math.min(900,game.seconds)
+  const events=report.events.filter(e=>e.seconds>=from && e.seconds<to)
+  const csChange=d && d.a.csDiff!=null && d.b.csDiff!=null ? d.b.csDiff-d.a.csDiff : null
+  const summary={champion,opponent,role,kills,deaths,assists,drop:d?.drop ?? 0,csChange,
+    windowDeaths:events.filter(e=>e.kind==='DEATH').length,
+    enemyObjectives:events.filter(e=>e.kind!=='DEATH' && side(e,game.player,game.roster)==='敌方').length,
+    previous:past.length,previousEarly:past.filter(r=>r.early).length,early:report.deaths.some(t=>t<600)}
+  return {summary,interval:clock(from)+'–'+clock(to),events}
 }

@@ -3,9 +3,10 @@ import { computed, ref } from 'vue'
 import { goals, unsaved } from './training'
 import { hero } from './data'
 
+import Debrief from './Debrief.vue'
 import Timeline from './Timeline.vue'
 import {clock,type Report,type Roster,type Sample} from './timeline'
-const props = defineProps<{included?:boolean;game:{started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
+const props = defineProps<{samples:Sample[];included?:boolean;game:{kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
 function saveProfile() {
   const r=report.value
@@ -85,6 +86,8 @@ function save() {
       <Timeline :game="game" :report="report" />
       <button v-if="game.mapId===11 && game.deaths===report.deaths.length" :disabled="included"
         @click="saveProfile">{{ included?'已加入复盘画像':'加入复盘画像（仅本机）' }}</button>
+      <Debrief v-if="game.mapId===11 && game.deaths===report.deaths.length && hero(game.champion)"
+        :report="report" :game="game" :samples="samples" />
       <div class="personal" v-if="focus && game.deaths===report.deaths.length">
         <p>{{ focus.reason }}</p>
         <p>下局建议 · {{ focus.text }}</p>

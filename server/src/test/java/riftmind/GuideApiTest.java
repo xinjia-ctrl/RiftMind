@@ -80,6 +80,33 @@ public class GuideApiTest {
             Knowledge.fuse(scores,java.util.List.of("a","b"));
             Knowledge.fuse(scores,java.util.List.of("c","b"));
             org.junit.jupiter.api.Assertions.assertTrue(scores.get("b")>scores.get("a"));
+            String summary="""
+                {"champion":"XinZhao","opponent":"Amumu","role":"JUNGLE","kills":3,"deaths":6,"assists":2,
+                 "windowDeaths":2,"enemyObjectives":1,"drop":756,"csChange":-25,"previous":0,"previousEarly":0,"early":true}
+                """;
+            var offline=new CoachModel(new org.springframework.mock.env.MockEnvironment());
+            var reviews=MockMvcBuilders.standaloneSetup(new ReviewCoach(context.getBean(CatalogStore.class),
+                context.getBean(Knowledge.class),offline)).build();
+            reviews.perform(post("/api/v1/coach/review").contentType("application/json").content(summary))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.mode").value("规则复盘"))
+                .andExpect(jsonPath("$.advice.title").value("发育节奏"))
+                .andExpect(jsonPath("$.advice.source.id").value("XinZhao/打法"));
+            reviews.perform(post("/api/v1/coach/review").contentType("application/json")
+                .content(summary.replace("\"previousEarly\":0","\"previousEarly\":2")))
+                .andExpect(status().isBadRequest());
+            var selector=new CoachModel(new org.springframework.mock.env.MockEnvironment()) {
+                @Override boolean answer(String question,List<String> choices,Sink sink) throws java.io.IOException {
+                    assertTrue(question.contains("756") && question.contains("此前3场中2场"));
+                    assertTrue(choices.get(0).startsWith("进场与撤退"));
+                    sink.send(choices.get(1));
+                    return true;
+                }
+            };
+            var selected=new ReviewCoach(context.getBean(CatalogStore.class),context.getBean(Knowledge.class),selector)
+                .review(new ReviewCoach.Summary("XinZhao","Amumu","JUNGLE",3,6,2,2,1,756,-25,3,2,true)).getBody();
+            assertEquals("本地 Qwen 选练习",selected.mode());
+            assertEquals("XinZhao/团战",selected.advice().source().id());
             var seed = new Catalog(Catalog.bundled());
             var ctx = Coach.resolve(seed,Knowledge.normalize("纳尔打青钢影，打野盲僧"),null);
             assertEquals(new Coach.Context("Gnar","Camille","LeeSin"),ctx);

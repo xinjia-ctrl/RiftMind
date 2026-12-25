@@ -28,3 +28,28 @@ test('画像按对局去重、按时间截断并排除缺失经济差',()=>{
   assert.equal(full.length,50)
   assert.equal(full.at(-1).started,3)
 })
+
+import {evidence} from './src/timeline.ts'
+test('复盘只使用此前同英雄同位置记录，对齐经济和事件区间',()=>{
+  const game={id:'this',champion:'XinZhao',role:'JUNGLE',started:100,seconds:1101,
+    roster:{1:{team:100}},player:1,deaths:6,kills:3,assists:2}
+  const points=[-275,-390,-1146].map((goldDiff,i)=>({goldDiff,csDiff:[4,1,-24][i],seconds:300*(i+1)}))
+  const events=[331,683,785,921,1025,1096].map(seconds=>({seconds,kind:'DEATH'}))
+  events.push({seconds:600,kind:'DRAGON',team:200},{seconds:900,kind:'HORDE',team:200})
+  const row={champion:'XinZhao',role:'JUNGLE',early:true,gap:0,id:'old',started:50}
+  const past=[row,{...row,started:150},{...row,id:'this'},{...row,role:'TOP'},{...row,gap:null}]
+  const {summary,interval}=evidence(game,{points,events,deaths:[331]},past)
+  assert.equal(interval,'10:00–15:00')
+  assert.equal(summary.drop,756)
+  assert.equal(summary.csChange,-25)
+  assert.equal(summary.windowDeaths,2)
+  assert.equal(summary.previous,1)
+  assert.equal(summary.enemyObjectives,1)
+  assert.ok(!('id' in summary || 'roster' in summary))
+})
+test('短局没有对位采样时不虚构经济差与补刀差',()=>{
+  const r=evidence({seconds:350},{points:[],events:[],deaths:[]},[])
+  assert.equal(r.interval,'0:00–5:50')
+  assert.equal(r.summary.csChange,null)
+  assert.equal(r.summary.drop,0)
+})
