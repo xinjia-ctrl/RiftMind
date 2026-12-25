@@ -11,7 +11,7 @@ while IFS= read -r path; do
     echo "缓存缺少 ${path##*/}，改用 Maven 构建。"
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.1.0.jar
+    exec java -jar target/riftmind-1.2.0.jar
   fi
   cp="${cp:+$cp:}$jar"
 done < "$mode.classpath"
@@ -26,7 +26,7 @@ if [[ -n "${RIFTMIND_DB_URL:-}" ]]; then
   if [[ ! -f "$jar" ]]; then
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-1.1.0.jar
+    exec java -jar target/riftmind-1.2.0.jar
   fi
   cp="$cp:$jar"
 fi

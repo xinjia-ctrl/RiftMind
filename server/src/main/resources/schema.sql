@@ -29,3 +29,6 @@ CREATE TABLE IF NOT EXISTS rm_matchup (
 CREATE TABLE IF NOT EXISTS rm_label (
  label_id VARCHAR(24) PRIMARY KEY, label_name VARCHAR(100) NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rm_migration (
+ migration_id VARCHAR(64) PRIMARY KEY
+);

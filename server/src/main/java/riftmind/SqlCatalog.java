@@ -24,6 +24,7 @@ final class SqlCatalog {
             }
             if (empty) insert(db, seed);
             fillMissingGuides(db, seed, empty ? null : read(db));
+            upgradeMatchups(db,seed,empty);
             Snapshot saved = read(db);
             if (empty && !saved.equals(seed)) throw new SQLException("导入校验失败");
             db.commit();
@@ -32,6 +33,38 @@ final class SqlCatalog {
             throw failure;
         } finally {
             db.setAutoCommit(true);
+        }
+    }
+
+    // 按双方英雄去重，保留编辑稿和原顺序。恢复历史后不再重复导入。
+    private static void upgradeMatchups(Connection db, Snapshot seed, boolean empty) throws SQLException {
+        try (var s = db.createStatement()) {
+            try (var rows = s.executeQuery("SELECT 1 FROM rm_migration WHERE migration_id='matchups-1.2'")) {
+                if (rows.next()) return;
+            }
+            if (!empty) {
+                var ids = new HashSet<String>();
+                try (var rows = s.executeQuery("SELECT id FROM rm_hero")) {
+                    while (rows.next()) ids.add(rows.getString(1));
+                }
+                record Pair(String ally, String enemy) {}
+                var pairs = new HashSet<Pair>();
+                int seq = -1;
+                try (var rows = s.executeQuery("SELECT ally,enemy,seq_no FROM rm_matchup")) {
+                    while (rows.next()) {
+                        pairs.add(new Pair(rows.getString(1),rows.getString(2)));
+                        seq = Math.max(seq,rows.getInt(3));
+                    }
+                }
+                try (var insert = db.prepareStatement("INSERT INTO rm_matchup VALUES (?,?,?,?,?)")) {
+                    for (Match m : seed.matches()) {
+                        if (ids.contains(m.ally()) && ids.contains(m.enemy()) && pairs.add(new Pair(m.ally(),m.enemy())))
+                            add(insert,m.ally(),m.enemy(),++seq,m.title(),JSON.writeValueAsString(m.steps()));
+                    }
+                    insert.executeBatch();
+                }
+            }
+            s.executeUpdate("INSERT INTO rm_migration VALUES ('matchups-1.2')");
         }
     }
 

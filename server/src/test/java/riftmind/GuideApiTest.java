@@ -27,7 +27,7 @@ public class GuideApiTest {
             mvc.perform(get("/api/v1/catalog")).andExpect(status().isOk())
                .andExpect(header().string("X-RiftMind-Source","snapshot"))
                .andExpect(jsonPath("$.heroes.length()").value(173))
-               .andExpect(jsonPath("$.matches.length()").value(36));
+               .andExpect(jsonPath("$.matches.length()").value(100));
             mvc.perform(get("/api/editor/DrMundo/history")).andExpect(status().isNotFound());
             mvc.perform(get("/api/v1/heroes").param("q","鳄鱼").param("lane","1"))
                .andExpect(jsonPath("$[0].id").value("Renekton"));
@@ -37,6 +37,8 @@ public class GuideApiTest {
                .andExpect(jsonPath("$.picks[1].ours").value("Gwen"));
             mvc.perform(get("/api/v1/matchups").param("ally","Gwen").param("enemy","DrMundo"))
                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].steps.length()").value(4));
+            mvc.perform(get("/api/v1/matchups").param("ally","Gnar").param("enemy","Camille"))
+               .andExpect(jsonPath("$[0].title").value("留跳躲钩索第二段"));
             mvc.perform(get("/api/v1/heroes/nobody")).andExpect(status().isNotFound());
             mvc.perform(get("/api/v1/heroes").param("lane","6")).andExpect(status().isBadRequest());
         }

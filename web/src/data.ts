@@ -18,6 +18,11 @@ export function matches(h: Hero, s: string, exact = false) {
   const q = norm(s)
   return [h.name, h.title, h.id, ...h.aliases].some((v) => (exact ? norm(v) === q : norm(v).includes(q)))
 }
+export function duelWords(raw: string) {
+  return raw.trim().replace(/[？?]+$/, '')
+    .split(/\s*(?:怎么打|对线|对阵|打|vs\.?|对|[，,／/])\s*|\s+/i)
+    .filter(Boolean)
+}
 export function question(raw: string) {
   const text = raw.trim().replace(/[？?]+$/, '')
   const q = text

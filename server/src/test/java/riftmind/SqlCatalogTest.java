@@ -19,6 +19,15 @@ public class SqlCatalogTest {
             }
             SqlCatalog.initialize(db,seed);
             assertEquals(seed,SqlCatalog.read(db));
+            for (var m : seed.matches()) {
+                assertEquals(4,m.steps().size());
+                assertTrue(seed.matches().stream().anyMatch(n ->
+                    n.ally().equals(m.enemy()) && n.enemy().equals(m.ally())),m.title());
+            }
+            // 模拟旧库有自定义同方向稿件，序号非连续。
+            s.executeUpdate("DELETE FROM rm_migration");
+            s.executeUpdate("DELETE FROM rm_matchup WHERE seq_no > 36");
+            assertEquals(1,s.executeUpdate("UPDATE rm_matchup SET seq_no=150,title='自定义对线' WHERE seq_no=36"));
             for (var hero : seed.heroes()) {
                 assertEquals(6,hero.guide().size(),hero.id());
                 assertEquals(18,hero.build().levels().size(),hero.id());
@@ -34,6 +43,10 @@ public class SqlCatalogTest {
             SqlCatalog.initialize(db,seed);
             var catalog = new Catalog(SqlCatalog.read(db));
             assertEquals("实测修改",catalog.hero("DrMundo").bans().get(0).why());
+            assertEquals("自定义对线",catalog.matches("Gnar","Camille").get(0).title());
+            assertEquals(1,catalog.matches("Camille","Gnar").size());
+            assertEquals(100,SqlCatalog.read(db).matches().size());
+            assertEquals(1,s.executeUpdate("DELETE FROM rm_matchup WHERE ally='Camille' AND enemy='Gnar'"));
             var upgraded = SqlCatalog.read(db);
             SqlCatalog.initialize(db,seed);
             assertEquals(upgraded,SqlCatalog.read(db));

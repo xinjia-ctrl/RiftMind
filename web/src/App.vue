@@ -7,6 +7,7 @@ import {
   connect,
   patch,
   question,
+  duelWords,
   matches,
   lanes,
   icon,
@@ -63,11 +64,11 @@ const editorUrl = computed(() => {
 })
 const ids = computed(() => [...new Set(catalog.value.matches.flatMap((m) => [m.ally,m.enemy]))])
 const opponents = (id: string) => catalog.value.matches.filter((m) => m.ally === id).map((m) => m.enemy)
+const terms = computed(() => duelWords(query.value))
+const directDuel = computed(() => view.value === 0 && terms.value.length === 2 &&
+  terms.value.every((word) => catalog.value.heroes.some((h) => matches(h, word, true))))
 const results = computed(() => {
-  const words = query.value
-    .trim()
-    .split(/\s*(?:对线|对阵|打|vs\.?|对|[，,\/])\s*|\s+/i)
-    .filter(Boolean)
+  const words = terms.value
   return catalog.value.matches.filter(
     (m) =>
       (!ally.value || m.ally === ally.value) &&
@@ -146,14 +147,14 @@ function clearSelection() {
         <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
       </nav>
       <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ saveError ? '收藏仅本次有效' : source }} · v1.1</span
+        >{{ saveError ? '收藏仅本次有效' : source }} · v1.2</span
       >
     </div>
   </header>
   <main class="wrap">
     <section class="heading">
-      <h1>{{ ['英雄图鉴', '对线攻略', '我的收藏'][view] }}</h1>
-      <span id="count">{{ view === 1 ? results.length + ' 篇' : heroes.length + ' 位英雄' }}</span>
+      <h1>{{ ['英雄图鉴', '对线攻略', '我的收藏'][directDuel ? 1 : view] }}</h1>
+      <span id="count">{{ view === 1 || directDuel ? results.length + ' 篇' : heroes.length + ' 位英雄' }}</span>
       <label class="search"
         ><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="10" cy="10" r="7" />
@@ -164,12 +165,16 @@ function clearSelection() {
           type="search"
           v-model="query"
           aria-label="搜索英雄"
-          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : '搜英雄，或问「谁克制蒙多」'"
+          :placeholder="view === 1 ? '搜对局，如 鳄鱼打盖伦' : '搜英雄、谁克制蒙多、纳尔打青钢影'"
         /><kbd>/</kbd></label
       >
     </section>
-    <template v-if="view === 1">
-      <div class="filters">
+    <template v-if="view === 1 || directDuel">
+      <div v-if="directDuel" class="filters">
+        <button @click="query = terms.slice().reverse().join('打')">⇄ 换边</button>
+        <button @click="reset(0)">返回图鉴</button>
+      </div>
+      <div v-else class="filters">
         <div class="duel-filter">
           <select v-model="ally" aria-label="我方英雄">
             <option value="">我方英雄</option>
@@ -266,9 +271,9 @@ function clearSelection() {
       <h2>{{ hero(duel.ally).name }} vs {{ hero(duel.enemy).name }}</h2>
       <div class="pick">
         <select aria-label="我方英雄" :value="duel.ally" @change="battle(select($event))">
-          <option v-for="id in ids" :value="id" :key="id">{{ hero(id).name }}</option>
+          <option v-for="id in ids.filter((id) => opponents(id).length)" :value="id" :key="id">{{ hero(id).name }}</option>
         </select>
-        <button aria-label="切换对方视角" @click="battle(duel.enemy, duel.ally)">⇄</button>
+        <button :disabled="!opponents(duel.enemy).includes(duel.ally)" aria-label="切换对方视角" @click="battle(duel.enemy, duel.ally)">⇄</button>
         <select aria-label="对方英雄" :value="duel.enemy" @change="battle(duel.ally, select($event))">
           <option v-for="id in opponents(duel.ally)" :value="id" :key="id">{{ hero(id).name }}</option>
         </select>
