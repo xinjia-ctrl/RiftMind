@@ -195,7 +195,7 @@ public class ReviewAgent {
             send(out,"step","规划格式异常，回退到本地胜负对比");
             plan=List.of("胜负对比");
         }
-        if (plan.contains("时间线") || question.matches(".*(资源|小龙|先锋|经济|转折|时间线).*") && validPlan) {
+        if (plan.contains("时间线") || validPlan && (GearReview.requested(question) || question.matches(".*(资源|小龙|先锋|经济|转折|时间线).*"))) {
             var ordered=new ArrayList<>(plan);
             ordered.remove("英雄攻略");
             if (!ordered.contains("时间线")) ordered.add("时间线");
@@ -235,6 +235,11 @@ public class ReviewAgent {
                             if (card==null) continue;
                             cards.add(card);
                             send(out,"card",card);
+                            if (card.gear()!=null) {
+                                var gear=card.gear();
+                                facts.add("第"+number+"场 "+gear.lineup()+"。结算装备："+gear.inventory()+"。"
+                                    +gear.overlap()+"。"+gear.pressure()+"。"+gear.encounter());
+                            }
                             facts.add("第"+number+"场 "+card.cue()+" · "+card.title()+"："+card.quote());
                         } catch (RuntimeException failed) {
                             facts.add("第"+number+"场攻略检索失败，保留已核实的战绩。");

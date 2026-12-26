@@ -5,7 +5,7 @@ import riftmind.RiotHistory.Game;
 
 /** Local evidence and document selection. Only the numbered exercise is chosen remotely. */
 final class TacticalReview {
-    record Card(int number,String hero,String cue,String method,String patch,String source,String title,String quote,String exercise) {}
+    record Card(int number,String hero,String cue,String method,String patch,String source,String title,String quote,String exercise,GearReview gear) {}
     private static final Map<String,String> OBJECTIVES=Map.of("DRAGON","小龙","ELDER_DRAGON","远古巨龙",
         "RIFTHERALD","峡谷先锋","HORDE","虚空巢虫","BARON_NASHOR","纳什男爵","ATAKHAN","厄塔汗");
     private static String clock(int seconds) {
@@ -59,10 +59,11 @@ final class TacticalReview {
         if (cue.isEmpty() && died) cue=clock(review.deaths().get(0))+" 首次阵亡";
         if (useMemory) cue+=(cue.isEmpty()?"":"；")+"历史 "+memory.games()+" 场中 "+memory.early()+" 场前 10 分钟有阵亡";
         if (cue.isEmpty()) cue="按问题和英雄查阅，未使用关键事件";
-        String kind=q.contains("出装")?"出装":q.contains("连招")?"连招":
+        boolean gearQuestion=GearReview.requested(q);
+        String kind=gearQuestion?"出装":q.contains("连招")?"连招":
             q.contains("团战") || !resource.isEmpty()?"团战":"打法";
         String query=hero+" "+question+" "+cue;
-        boolean pair=!"JUNGLE".equals(game.role()) && game.opponent()!=null && !game.opponent().isBlank()
+        boolean pair=!gearQuestion && !"JUNGLE".equals(game.role()) && game.opponent()!=null && !game.opponent().isBlank()
             && (q.contains("对线") || ("打法".equals(kind) && (useMemory || !loss.isEmpty())));
         Knowledge.Result result=null;
         if (pair) {
@@ -80,15 +81,16 @@ final class TacticalReview {
             !loss.isEmpty()?"回看经济回落区间，核对兵线、野怪与参战取舍。":
             died?"回看此前 30 秒，检查队友能否先到。":"下局结束后回看一次交手。";
         String quote=doc.text().substring(0,Math.min(350,doc.text().length()));
+        var gear=gearQuestion?GearReview.analyze(catalog,game,review):null;
         String task=switch(doc.kind()) {
             case "团战" -> "下局团战前选定目标，结束后核对一次进场决策。";
-            case "出装" -> "下局第一次回城时，对照攻略记录选装理由。";
+            case "出装" -> gear!=null?gear.task():"下局第一次回城时，对照攻略记录选装理由。";
             case "连招" -> "下局找一次换血，回看技能顺序是否符合攻略。";
             case "对线" -> "下局在对应阶段执行一次攻略动作，记录换血结果。";
             default -> useMemory?"下局前 10 分钟每次过河前检查退路，记录能否零阵亡。":
                 "下局选一次交手，核对是否执行了攻略里的核心动作。";
         };
         return new Card(number,hero,cue,method,result.patch(),doc.id(),doc.title(),quote,
-            "第"+number+"场 · "+hero+"。"+action+task);
+            "第"+number+"场 · "+hero+"。"+action+task,gear);
     }
 }

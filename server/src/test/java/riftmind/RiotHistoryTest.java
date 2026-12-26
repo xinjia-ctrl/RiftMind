@@ -21,7 +21,7 @@ public class RiotHistoryTest {
                     {"info":{"mapId":11,"gameDuration":1500,"gameStartTimestamp":1700000000000,"queueId":420,"participants":[
                     {"puuid":"other","participantId":6,"teamId":200,"championName":"Camille","teamPosition":"TOP","goldEarned":10240,"item0":3078,"item6":3340},
                     {"puuid":"private-id","participantId":1,"teamId":100,"championName":"Gnar","teamPosition":"TOP","win":true,
-                     "goldEarned":11120,"totalDamageDealtToChampions":16543,"item0":0,
+                     "physicalDamageTaken":123,"magicDamageTaken":80,"trueDamageTaken":0,"goldEarned":11120,"totalDamageDealtToChampions":16543,"item0":0,
                      "kills":4,"deaths":2,"assists":6,"totalMinionsKilled":180,"neutralMinionsKilled":5}]}}
                     ""","");
                 default -> throw new AssertionError(path);
@@ -34,6 +34,9 @@ public class RiotHistoryTest {
             .andExpect(jsonPath("$.games[0].opponent").value("Camille")).andExpect(jsonPath("$.games[0].cs").value(185))
             .andExpect(jsonPath("$.games[0].roster.6.champion").value("Camille"))
             .andExpect(jsonPath("$.games[0].roster.1.team").value(100))
+            .andExpect(jsonPath("$.games[0].roster.1.score.physicalTaken").value(123))
+            .andExpect(jsonPath("$.games[0].roster.1.score.magicTaken").value(80))
+            .andExpect(jsonPath("$.games[0].roster.1.score.trueTaken").value(0))
             .andExpect(jsonPath("$.games[0].roster.1.score.cs").value(185))
             .andExpect(jsonPath("$.games[0].roster.1.score.damage").value(16543))
             .andExpect(jsonPath("$.games[0].roster.1.score.items[0]").value(0))

@@ -1,20 +1,7 @@
-<script lang="ts">
-import {cdn,request,version} from './data'
-type Items=Record<string,{name:string}>
-const cache=new Map<string,Promise<Items>>()
-function equipment(patch:string) {
-  let pending=cache.get(patch)
-  if (!pending) {
-    pending=request<{data:Items}>(cdn+patch+'/data/zh_CN/item.json')
-      .then(r=>r.data).catch(()=>{cache.delete(patch);return {}})
-    cache.set(patch,pending)
-  }
-  return pending
-}
-</script>
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {hero,icon} from './data'
+import {hero,icon,cdn,version} from './data'
+import {equipment,type Items} from './equipment'
 import {positions} from './plan'
 import type {Roster} from './timeline'
 import {board} from './scoreboard'

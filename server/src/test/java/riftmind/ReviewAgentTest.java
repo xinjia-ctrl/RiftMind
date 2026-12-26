@@ -149,6 +149,25 @@ final class ReviewAgentTest {
         assertTrue(card.cue().contains("11:00–14:00 对位经济差下降 711 金"));
         assertTrue(card.cue().contains("15:21 阵亡，40 秒后敌方拿下峡谷先锋"));
         assertEquals("XinZhao/出装",TacticalReview.retrieve(tools,catalog,game,3,review,"出装",null).source());
+        var score=new Score("JUNGLE",3,1,2,117,8000,5000,List.of(3748,99999,0,0,0,0,3340),3000,6000,20);
+        var equipped=new Game("JP1_3",100,1101,400,"XinZhao","Amumu","JUNGLE",false,3,1,2,117,1,6,11,
+            Map.of(1,new Pick("XinZhao",100,score),6,new Pick("Amumu",200)));
+        var gearCard=TacticalReview.retrieve(tools,catalog,equipped,3,review,"阵容和装备怎么选",null);
+        var gear=gearCard.gear();
+        assertEquals("XinZhao/出装",gearCard.source());
+        assertTrue(gear.inventory().contains("#99999") && !gear.inventory().contains("3340"));
+        assertTrue(gear.overlap().contains("巨型九头蛇"));
+        assertTrue(gear.encounter().contains("15:21") && gear.encounter().contains("阿木木"));
+        assertTrue(gearCard.exercise().contains("补魔抗"));
+        assertNull(GearReview.analyze(catalog,game,review));
+        var partial=new Score("JUNGLE",3,1,2,117,8000,5000,Arrays.asList(null,0,0,0,0,0,3340),3000,null,20);
+        var incomplete=new Game("JP1_3",100,1101,400,"XinZhao","Amumu","JUNGLE",false,3,2,2,117,1,6,11,
+            Map.of(1,new Pick("XinZhao",100,partial),6,new Pick("Amumu",200)));
+        var sparse=GearReview.analyze(catalog,incomplete,review);
+        assertEquals("数据缺失",sparse.inventory());
+        assertEquals("",sparse.encounter());
+        assertEquals("承伤明细不足",sparse.pressure());
+        assertFalse(sparse.task().contains("护甲"));
         points.remove(1);
         assertEquals("",TacticalReview.drop(review));
         assertEquals("",TacticalReview.objective(game,new MatchReview(List.of(),List.of(),events)));

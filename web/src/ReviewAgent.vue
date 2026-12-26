@@ -4,7 +4,8 @@ import {computed,onUnmounted,ref,watch} from 'vue'
 import {recall,samplesForReport,type Observation} from './memory'
 import {groups,positions} from './plan'
 import type {Sample} from './timeline'
-import {hero} from './data'
+import {hero,version} from './data'
+import {equipment,type Items} from './equipment'
 type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number}
 const props=defineProps<{snapshot:string;scope:string;games:Game[];saved:Sample[]}>()
 const emit=defineEmits<{remember:[sample:Sample]}>()
@@ -18,8 +19,19 @@ function remember(){
 const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
 const facts=ref<string[]>([])
-type Card={number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
+type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;task:string}
+type Card={gear?:Gear|null;number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
 const cards=ref<Card[]>([])
+const items=ref<Items>({})
+const displayItems=(text:string)=>text.replace(/装备 #(\d+)/g,(raw,id)=>items.value[id]?.name || raw)
+watch([()=>cards.value.some(c=>c.gear?.inventory.includes('装备 #')),version],async ([needed,patch],_,cleanup)=>{
+  items.value={}
+  if (!needed) return
+  let active=true
+  cleanup(()=>{active=false})
+  const data=await equipment(patch)
+  if (active) items.value=data
+})
 const citation=ref<number>()
 type Report={comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string;sample?:Observation|null}[]}
 const report=ref<Report>()
@@ -93,12 +105,13 @@ async function ask(){
       </label>
       <small v-if="memory">本次会附上同英雄同位置的跨模式摘要。此前 {{ memory.games }} 场中有 {{ memory.early }} 场在 10 分钟前阵亡，{{ memory.gap==null?'缺少经济数据':memory.compared+' 场的 10 分钟平均对位经济差为 '+memory.gap+' 金' }}。不包含对局编号。</small>
     </div>
+    <button class="preset" :disabled="busy" @click="question='结合双方阵容、出装和首次阵亡，我下局该怎么选装备？'">填入阵容与出装问题 →</button>
     <form @submit.prevent="ask">
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
       <button v-else class="btn primary" :disabled="!question.trim()">请 DeepSeek 复盘</button>
     </form>
-    <small>点击后最多调用两次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。请勿在问题里填写账号或密钥。</small>
+    <small>点击后最多调用两次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。询问阵容或装备时还会发送双方英雄、本人结算装备和承伤摘要。请勿在问题里填写账号或密钥。</small>
     <div v-if="steps.length" role="status">{{ steps.join(' → ') }}</div>
     <section v-if="report" class="report" aria-label="战绩核对">
       <b>{{ report.comparison }}</b>
@@ -116,6 +129,15 @@ async function ask(){
         <b>第{{ c.number }}场 · {{ c.hero }}</b>
         <strong v-if="c.number===citation">练习依据</strong>
         <p>{{ c.cue }}</p>
+        <div class="gear" v-if="c.gear">
+          <p>{{ c.gear.lineup }}</p>
+          <p><b>结算六格</b>　{{ displayItems(c.gear.inventory) }}</p>
+          <p v-if="c.gear.overlap">{{ displayItems(c.gear.overlap) }}</p>
+          <p>{{ c.gear.pressure }}</p>
+          <p v-if="c.gear.encounter">{{ c.gear.encounter }}</p>
+          <p>{{ c.gear.task }}</p>
+          <small>结算栏无法还原购买顺序。全场承伤包含非英雄来源，不能据此判断单次阵亡原因。</small>
+        </div>
         <small>{{ c.method }} · {{ c.patch }} · {{ c.source }}</small>
         <details :open="c.number===citation">
           <summary>{{ c.title }}</summary>
@@ -126,7 +148,7 @@ async function ask(){
     <small v-if="cards.length">资源只关联阵亡后 60 秒内首次符合条件的敌方击杀，经济回落按连续三分钟比较。事件先后无法证明因果。</small>
     <details v-if="facts.length">
       <summary>查看 {{ facts.length }} 条依据</summary>
-      <p v-for="(f,i) in facts" :key="i">{{ f }}</p>
+      <p v-for="(f,i) in facts" :key="i">{{ displayItems(f) }}</p>
     </details>
     <p v-if="error" role="alert">{{ error }}</p>
     <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
@@ -135,6 +157,8 @@ async function ask(){
 </template>
 <style scoped>
 .agent{padding:16px;background:#fff9;border-left:3px solid var(--red);margin:16px 0;line-height:1.65}
+.preset{color:var(--red);font-size:14px;margin-bottom:8px}
+.gear{background:#fff9;padding:6px 12px;margin:10px 0;border-left:2px solid #225d56}
 form{display:flex;gap:8px;flex-wrap:wrap}
 input{flex:1 1 240px;min-width:0;background:white;border:1px solid var(--line);padding:10px}
 small,[role=status]{display:block;color:var(--quiet);font-size:13px;margin-top:8px}

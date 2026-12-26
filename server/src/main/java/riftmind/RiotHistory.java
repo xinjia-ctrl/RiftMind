@@ -22,7 +22,8 @@ public class RiotHistory {
                        String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival,
                        int mapId, Map<Integer,Pick> roster) {}
     public record Score(String role,Integer kills,Integer deaths,Integer assists,Integer cs,
-                        Integer gold,Integer damage,List<Integer> items) {}
+                        Integer gold,Integer damage,List<Integer> items,
+                        Integer physicalTaken,Integer magicTaken,Integer trueTaken) {}
     public record Pick(String champion,int team,Score score) {
         public Pick(String champion,int team) { this(champion,team,null); }
     }
@@ -39,7 +40,8 @@ public class RiotHistory {
         for (int i=0;i<7;i++) items.add(stat(p,"item"+i));
         return new Score(p.path("teamPosition").asString(""),stat(p,"kills"),stat(p,"deaths"),
             stat(p,"assists"),minions==null || monsters==null ? null : minions+monsters,
-            stat(p,"goldEarned"),stat(p,"totalDamageDealtToChampions"),items);
+            stat(p,"goldEarned"),stat(p,"totalDamageDealtToChampions"),items,
+            stat(p,"physicalDamageTaken"),stat(p,"magicDamageTaken"),stat(p,"trueDamageTaken"));
     }
     public record ReviewQuery(String id,int player,int rival) {}
     record Reply(int status, String body, String retry) {}
