@@ -92,3 +92,41 @@ export function afterDeath(events:Moment[],player:number,roster:Roster) {
     return delay>0 && delay<=60?[{death,objective:i,delay}]:[]
   })
 }
+
+export function enemyParticipants(event:Moment,player:number,roster:Roster) {
+  const own=roster[player]?.team
+  return [...new Set([event.killer,...event.assists])].filter(id=>
+    own && roster[id]?.team && roster[id].team!==own)
+}
+
+export function deathReview(report:Report,game:Pick<ReviewGame,'player'|'roster'|'deaths'|'role'>) {
+  const {events}=report
+  const count=events.filter(e=>e.kind==='DEATH').length
+  const complete=count===game.deaths && count===report.deaths.length
+  const links=complete?afterDeath(events,game.player,game.roster):[]
+  const points=report.trend?.length?report.trend:report.points
+  const deaths=events.flatMap((event,index)=>{
+    if (event.kind!=='DEATH') return []
+    const enemies=enemyParticipants(event,game.player,game.roster)
+    const objectives=links.filter(link=>link.death===index)
+    const time=event.seconds
+    // Never substitute a future sample or silently skip a missing minute.
+    const before=points.filter(p=>p.seconds<time && time-p.seconds<=60).at(-1)
+    const after=points.find(p=>p.seconds>time && p.seconds-time<=60)
+    const delta=before?.goldDiff!=null && after?.goldDiff!=null &&
+      Math.floor(after.seconds/60)===Math.floor(before.seconds/60)+1
+      ? after.goldDiff-before.goldDiff : null
+    const early=time<600
+    const advice=objectives.length
+      ? '争夺资源前先确认视野和队友支援距离，落单时保留撤退路线。'
+      : enemies.length>=2
+        ? '接战前标记视野外的敌人，确认队友能否跟上，再决定是否交位移。'
+        : early
+          ? game.role==='JUNGLE'?'进河道或反野前检查相邻两路线权，提前选好撤退方向。':'换血前检查兵线、双方等级和敌方打野最后出现的位置。'
+          : '进场前确认关键控制技能和自己的退出路线，结束后回看一次进场时机。'
+    return [{index,time,start:Math.max(0,time-30),enemies,objectives,before,after,delta,early,advice}]
+  })
+  // Prefer an objective window, then an early multi-enemy event, then the first death.
+  const priority=deaths.find(d=>d.objectives.length) ?? deaths.find(d=>d.early && d.enemies.length>=2) ?? deaths[0]
+  return {deaths,complete,priority}
+}

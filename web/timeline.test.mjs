@@ -78,3 +78,38 @@ test('资源只归到最近一次阵亡，排除同秒、超过60秒、己方与
   assert.deepEqual(afterDeath(events,1,{1:{team:100}}),[
     {death:3,objective:6,delay:3},{death:3,objective:7,delay:60}])
 })
+
+import {deathReview} from './src/timeline.ts'
+const lossAt=seconds=>({kind:'DEATH',seconds,killer:6,assists:[6,7,7,2,0,9]})
+const match={role:'JUNGLE',deaths:1,player:1,roster:{1:{team:100},2:{team:100},6:{team:200},7:{team:200}}}
+test('阵亡参与者只计确认的敌方英雄，按相邻采样计算变化，保留零值',()=>{
+  const trend=[{seconds:120,goldDiff:0},{seconds:181,goldDiff:-210}]
+  const {deaths}=deathReview({events:[lossAt(150)],deaths:[150],trend},match)
+  assert.deepEqual(deaths[0].enemies,[6,7])
+  assert.equal(deaths[0].delta,-210)
+  assert.equal(deaths[0].start,120)
+})
+test('缺帧、同秒、过期或未知阵营时不推算',()=>{
+  const trend=[{seconds:60,goldDiff:200},{seconds:121,goldDiff:123},{seconds:180,goldDiff:42}]
+  const {deaths}=deathReview({events:[lossAt(121)],deaths:[121],trend},{...match,roster:{}})
+  assert.equal(deaths[0].before,undefined)
+  assert.equal(deaths[0].delta,null)
+  assert.deepEqual(deaths[0].enemies,[])
+  const gap=deathReview({events:[lossAt(125)],deaths:[125],trend:[{seconds:69,goldDiff:1},trend[2]]},match)
+  assert.equal(gap.deaths[0].delta,null)
+})
+test('资源窗口优先且只关联最近阵亡，记录不完整时禁用关联',()=>{
+  const events=[lossAt(9),lossAt(30),{kind:'DRAGON',seconds:45,team:200}]
+  const report={events,deaths:[9,30],points:[]}
+  const result=deathReview(report,{...match,deaths:2})
+  assert.equal(result.deaths[0].start,0)
+  assert.equal(result.priority.index,1)
+  assert.equal(result.priority.objectives[0].delay,15)
+  const partial=deathReview(report,match)
+  assert.equal(partial.complete,false)
+  assert.equal(partial.deaths[1].objectives.length,0)
+})
+test('十分钟整不算前期，零阵亡不生成建议',()=>{
+  assert.equal(deathReview({events:[lossAt(600)],deaths:[600],points:[]},match).deaths[0].early,false)
+  assert.equal(deathReview({events:[],deaths:[],points:[]},{...match,deaths:0}).priority,undefined)
+})

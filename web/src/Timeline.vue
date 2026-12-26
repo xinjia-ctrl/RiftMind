@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import DeathReview from './DeathReview.vue'
 import Shop from './Shop.vue'
 import GoldTrend from './GoldTrend.vue'
 import { hero } from './data'
 import { clock, project, side, biggestDrop, type Roster, type Report } from './timeline'
-const props=defineProps<{report:Report;game:{player:number;mapId:number;roster:Roster}}>()
+const props=defineProps<{report:Report;game:{player:number;mapId:number;roster:Roster;champion:string;deaths:number;role:string}}>()
 const labels:Record<string,string>={DEATH:'阵亡',DRAGON:'小龙',ELDER_DRAGON:'远古巨龙',RIFTHERALD:'峡谷先锋',HORDE:'虚空巢虫',BARON_NASHOR:'纳什男爵',ATAKHAN:'厄塔汗'}
 const selected=ref(0)
 const drop=computed(()=>biggestDrop(props.report.points))
@@ -54,6 +55,8 @@ function locate(i:number) {
     </div>
   </div>
   <small>事件按时间排列。击杀记录无法判定谁先开团，也无法确认阵亡是否导致资源丢失。</small>
+  <DeathReview v-if="game.mapId===11" :game="game" :report="report" :selected="selected"
+    :names="name" :labels="labels" @locate="locate" />
   <Shop v-if="game.mapId===11" :trades="report.trades" :event="active" />
 </template>
 <style scoped>

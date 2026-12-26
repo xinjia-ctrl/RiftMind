@@ -5,7 +5,7 @@ import { hero } from './data'
 
 import Debrief from './Debrief.vue'
 import Timeline from './Timeline.vue'
-import {clock,type Report,type Roster,type Sample} from './timeline'
+import {clock,enemyParticipants,type Report,type Roster,type Sample} from './timeline'
 const props = defineProps<{samples:Sample[];included?:boolean;game:{kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
 const sample=computed<Sample|undefined>(()=>{
@@ -13,7 +13,7 @@ const sample=computed<Sample|undefined>(()=>{
   if (!r || props.game.mapId!==11 || r.deaths.length!==props.game.deaths) return
   const {id,started,champion,role,roster,player}=props.game
   const multi=r.events.filter(e=>e.kind==='DEATH' &&
-    [e.killer,...e.assists].filter(n=>roster[n]?.team && roster[n].team!==roster[player]?.team).length>=2).length
+    enemyParticipants(e,player,roster).length>=2).length
   const ten=r.points.find(p=>p.seconds>=600 && p.seconds<660)
   return {hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
     gap:ten?.goldDiff ?? null}
