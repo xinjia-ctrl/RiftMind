@@ -159,6 +159,13 @@ final class ReviewAgentTest {
         assertTrue(gear.overlap().contains("巨型九头蛇"));
         assertTrue(gear.encounter().contains("15:21") && gear.encounter().contains("阿木木"));
         assertTrue(gearCard.exercise().contains("补魔抗"));
+        var shopping=new MatchReview(List.of(),List.of(),List.of(),List.of(),List.of(
+            new MatchReview.Trade(10000,"BUY",3748,true,false),
+            new MatchReview.Trade(11000,"UNDO_BUY",3748,false,true),
+            new MatchReview.Trade(655000,"BUY",3748,false,false),
+            new MatchReview.Trade(660000,"BUY",3748,false,false),
+            new MatchReview.Trade(725000,"BUY",3340,false,false)));
+        assertEquals("结算物品首次有效购买 · 10:55 巨型九头蛇",GearReview.analyze(catalog,equipped,shopping).purchases());
         assertNull(GearReview.analyze(catalog,game,review));
         var partial=new Score("JUNGLE",3,1,2,117,8000,5000,Arrays.asList(null,0,0,0,0,0,3340),3000,null,20);
         var incomplete=new Game("JP1_3",100,1101,400,"XinZhao","Amumu","JUNGLE",false,3,2,2,117,1,6,11,

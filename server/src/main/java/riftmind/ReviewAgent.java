@@ -238,7 +238,7 @@ public class ReviewAgent {
                             if (card.gear()!=null) {
                                 var gear=card.gear();
                                 facts.add("第"+number+"场 "+gear.lineup()+"。结算装备："+gear.inventory()+"。"
-                                    +gear.overlap()+"。"+gear.pressure()+"。"+gear.encounter());
+                                    +gear.overlap()+"。"+gear.pressure()+"。"+gear.encounter()+"。"+gear.purchases());
                             }
                             facts.add("第"+number+"场 "+card.cue()+" · "+card.title()+"："+card.quote());
                         } catch (RuntimeException failed) {

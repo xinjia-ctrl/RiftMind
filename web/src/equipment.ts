@@ -1,5 +1,5 @@
 import {cdn,request} from './data'
-export type Items=Record<string,{name:string}>
+export type Items=Record<string,{name:string;gold?:{total:number}}>
 const cache=new Map<string,Promise<Items>>()
 export function equipment(patch:string) {
   let pending=cache.get(patch)

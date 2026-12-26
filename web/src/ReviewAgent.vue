@@ -19,7 +19,7 @@ function remember(){
 const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
 const facts=ref<string[]>([])
-type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;task:string}
+type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;purchases:string;task:string}
 type Card={gear?:Gear|null;number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
 const cards=ref<Card[]>([])
 const items=ref<Items>({})
@@ -111,7 +111,7 @@ async function ask(){
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
       <button v-else class="btn primary" :disabled="!question.trim()">请 DeepSeek 复盘</button>
     </form>
-    <small>点击后最多调用两次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。询问阵容或装备时还会发送双方英雄、本人结算装备和承伤摘要。请勿在问题里填写账号或密钥。</small>
+    <small>点击后最多调用两次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
     <div v-if="steps.length" role="status">{{ steps.join(' → ') }}</div>
     <section v-if="report" class="report" aria-label="战绩核对">
       <b>{{ report.comparison }}</b>
@@ -132,6 +132,7 @@ async function ask(){
         <div class="gear" v-if="c.gear">
           <p>{{ c.gear.lineup }}</p>
           <p><b>结算六格</b>　{{ displayItems(c.gear.inventory) }}</p>
+          <p v-if="c.gear.purchases">{{ displayItems(c.gear.purchases) }}</p>
           <p v-if="c.gear.overlap">{{ displayItems(c.gear.overlap) }}</p>
           <p>{{ c.gear.pressure }}</p>
           <p v-if="c.gear.encounter">{{ c.gear.encounter }}</p>

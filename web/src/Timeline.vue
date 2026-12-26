@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import Shop from './Shop.vue'
 import GoldTrend from './GoldTrend.vue'
 import { hero } from './data'
 import { clock, project, side, biggestDrop, type Roster, type Report } from './timeline'
@@ -53,6 +54,7 @@ function locate(i:number) {
     </div>
   </div>
   <small>事件按时间排列。击杀记录无法判定谁先开团，也无法确认阵亡是否导致资源丢失。</small>
+  <Shop v-if="game.mapId===11" :trades="report.trades" :event="active" />
 </template>
 <style scoped>
 h3{font-size:15px;margin:15px 0 6px}

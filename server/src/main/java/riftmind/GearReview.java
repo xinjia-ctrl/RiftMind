@@ -5,7 +5,7 @@ import java.util.stream.Collectors;
 import riftmind.RiotHistory.Game;
 import riftmind.RiotHistory.Score;
 
-record GearReview(String lineup,String inventory,String overlap,String pressure,String encounter,String task) {
+record GearReview(String lineup,String inventory,String overlap,String pressure,String encounter,String purchases,String task) {
     static boolean requested(String question) {
         return List.of("出装","装备","阵容","护甲","魔抗").stream().anyMatch(question::contains);
     }
@@ -76,7 +76,16 @@ record GearReview(String lineup,String inventory,String overlap,String pressure,
             else if (2L*t>total) check="真实承伤过半，优先检查能否避开伤害来源";
             else check="承伤类型较分散，先核对关键团战中谁对你威胁最大";
         }
-        return new GearReview(lineup,inventory,overlap,pressure,encounter,
+        String purchases="";
+        if (review!=null && review.trades()!=null) {
+            var seen=new HashSet<Integer>();
+            purchases=review.trades().stream().filter(r->"BUY".equals(r.kind()) && !r.undone()
+                && held.contains(r.item()) && seen.add(r.item()))
+                .map(r->String.format(Locale.ROOT,"%d:%02d %s",r.ms()/60000,r.ms()/1000%60,item(catalog,r.item())))
+                .collect(Collectors.joining("、"));
+            if (!purchases.isEmpty()) purchases="结算物品首次有效购买 · "+purchases;
+        }
+        return new GearReview(lineup,inventory,overlap,pressure,encounter,purchases,
             check+"。下局回城时记录一次选装理由，并与攻略示例对照。");
     }
 }

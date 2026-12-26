@@ -6,7 +6,7 @@ export type PickInfo={champion:string;team:number;score?:Score|null}
 export type Roster=Record<number,PickInfo>
 export type Moment={seconds:number;kind:string;killer:number;team:number;assists:number[];x:number|null;y:number|null}
 export type Point={seconds:number;gold:number;cs:number;jungle:number;goldDiff:number|null;csDiff:number|null}
-export type Report={points:Point[];trend?:Point[];deaths:number[];events:Moment[]}
+export type Report={trades?:import('./shop').Trade[]|null;points:Point[];trend?:Point[];deaths:number[];events:Moment[]}
 export const clock=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
 export function side(e:Moment,player:number,roster:Roster) {
   const team=e.team || roster[e.killer]?.team

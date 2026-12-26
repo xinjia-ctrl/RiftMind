@@ -3,7 +3,57 @@ package riftmind;
 import java.util.*;
 import tools.jackson.databind.JsonNode;
 
-public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events,List<Point> trend) {
+public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events,List<Point> trend,
+                          List<Trade> trades) {
+    public MatchReview(List<Point> points,List<Integer> deaths,List<Event> events,List<Point> trend) {
+        this(points,deaths,events,trend,List.of());
+    }
+    public record Trade(int ms,String kind,int item,boolean undone,boolean matched) {}
+    private static int integer(JsonNode e,String field) {
+        var n=e.path(field);
+        return n.isIntegralNumber() && n.canConvertToInt()?n.asInt():-1;
+    }
+
+    private static Trade trade(JsonNode e,int player) {
+        if (integer(e,"participantId")!=player) return null;
+        int ms=integer(e,"timestamp");
+        if (ms<0) return null;
+        String type=e.path("type").asString("");
+        int item=integer(e,"itemId");
+        if (type.equals("ITEM_UNDO")) {
+            int before=integer(e,"beforeId"),after=integer(e,"afterId");
+            if (before>0 && after==0) return new Trade(ms,"UNDO_BUY",before,false,false);
+            if (after>0 && before==0) return new Trade(ms,"UNDO_SELL",after,false,false);
+            return null;
+        }
+        if (item<=0) return null;
+        return switch(type) {
+            case "ITEM_PURCHASED" -> new Trade(ms,"BUY",item,false,false);
+            case "ITEM_SOLD" -> new Trade(ms,"SELL",item,false,false);
+            default -> null;
+        };
+    }
+
+    // Sort stably before matching. Repeated copies of a component undo newest first.
+    private static List<Trade> reconcile(List<Trade> trades) {
+        trades.sort(Comparator.comparingInt(Trade::ms));
+        var buys=new HashMap<Integer,Deque<Integer>>();
+        var sales=new HashMap<Integer,Deque<Integer>>();
+        for (int i=0;i<trades.size();i++) {
+            Trade t=trades.get(i);
+            var pending=t.kind().endsWith("BUY")?buys:sales;
+            var stack=pending.computeIfAbsent(t.item(),k->new ArrayDeque<>());
+            if (!t.kind().startsWith("UNDO_")) stack.push(i);
+            else if (!stack.isEmpty()) {
+                int index=stack.pop();
+                Trade original=trades.get(index);
+                trades.set(index,new Trade(original.ms(),original.kind(),original.item(),true,false));
+                trades.set(i,new Trade(t.ms(),t.kind(),t.item(),false,true));
+            }
+        }
+        return List.copyOf(trades);
+    }
+
     public MatchReview(List<Point> points,List<Integer> deaths,List<Event> events) {
         this(points,deaths,events,List.of());
     }
@@ -53,9 +103,12 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
         var points = new TreeMap<Integer,Point>();
         var trend = new TreeMap<Integer,Point>();
         var events = new ArrayList<Event>();
+        var trades = new ArrayList<Trade>();
         boolean found=false;
         for (var frame : frames) {
             for (var event : frame.path("events")) {
+                var transaction=trade(event,player);
+                if (transaction!=null) trades.add(transaction);
                 var parsed=parseEvent(event,player);
                 if (parsed!=null) events.add(parsed);
             }
@@ -77,6 +130,6 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
         }
         events.sort(Comparator.comparingInt(Event::seconds));
         var deaths=events.stream().filter(e->e.kind().equals("DEATH")).map(Event::seconds).toList();
-        return found ? new MatchReview(List.copyOf(points.values()),deaths,events,List.copyOf(trend.values())) : null;
+        return found ? new MatchReview(List.copyOf(points.values()),deaths,events,List.copyOf(trend.values()),reconcile(trades)) : null;
     }
 }
