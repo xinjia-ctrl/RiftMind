@@ -21,3 +21,15 @@ test('未收到终止事件的复盘不视为成功',async()=>{
   await assert.rejects(collect('event: step\ndata: "查询"\n\n',4))
   assert.equal((await collect('event: error\ndata: "样本不足"\n\n',5))[0].data,'样本不足')
 })
+test('角色进度、引用场次和最终练习依次到达',async()=>{
+  const frames=[
+    ['agent',{role:'战绩分析',detail:'3 场'}],
+    ['agent',{role:'时间线核对',detail:'1 / 2 场可用'}],
+    ['agent',{role:'战术分析',detail:'匹配 2 条攻略'}],
+    ['citation',3],
+    ['agent',{role:'训练规划',detail:'引用第3场攻略'}],
+    ['done','第3场 · 赵信']
+  ]
+  const sse=frames.map(([type,data])=>'event: '+type+'\ndata: '+JSON.stringify(data)+'\n\n').join('')
+  assert.deepEqual(await collect(sse,3),frames.map(([type,data])=>({type,data})))
+})

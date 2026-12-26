@@ -1,39 +1,47 @@
-"""Small fixed retrieval regression set, not a benchmark of overall game knowledge."""
+"""Fixed regression set. Compare the two modes against the same local catalog."""
 import argparse
 import json
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-cases = [
-    ("纳尔打青钢影6级后", "Gnar/vs/Camille/2"),
-    ("青钢影打纳尔撤退", "Camille/vs/Gnar/3"),
-    ("剑魔打蒙多三级", "Aatrox/vs/DrMundo/1"),
-    ("蒙多建议ban谁", "DrMundo/ban/"),
-    ("谁克制蒙多", "DrMundo/pick/"),
-    ("盲僧怎么防抓", "LeeSin/防抓"),
-    ("怎么躲盲僧的天音波", "LeeSin/防抓"),
-    ("兰博团战", "Rumble/团战"),
-    ("纳尔怎么接技能", "Gnar/连招"),
-    ("小纳尔变大怎么开团", "Gnar/团战"),
-    ("阿狸出装", "Ahri/出装"),
-    ("青钢影符文", "Camille/符文"),
-]
+def load_cases(filename):
+    return [line.split("\t") for line in Path(__file__).with_name(filename).read_text(encoding="utf-8").splitlines()]
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--port", type=int, default=8098)
-parser.add_argument("--hybrid", action="store_true")
-args = parser.parse_args()
-first = top3 = 0
-for question, target in cases:
-    url = f"http://127.0.0.1:{args.port}/api/v1/knowledge?" + urlencode({"q": question})
-    with urlopen(url, timeout=10) as response:
-        result = json.load(response)
-    ids = [d["id"] for d in result["hits"][:3]]
-    if args.hybrid and result["mode"] != "hybrid":
-        raise SystemExit("向量检索未就绪：" + result["mode"])
-    first += bool(ids and ids[0].startswith(target))
-    top3 += any(i.startswith(target) for i in ids)
-    print(question, result["mode"], ids)
-print(f"首条命中 {first}/{len(cases)}，前三命中 {top3}/{len(cases)}")
-if top3 != len(cases):
-    raise SystemExit(1)
+
+def evaluate(port, mode, cases):
+    ranks = []
+    for question, target in cases:
+        params = {"q": question, "keywordOnly": str(mode == "keyword").lower()}
+        url = f"http://127.0.0.1:{port}/api/v1/knowledge?" + urlencode(params)
+        with urlopen(url, timeout=15) as response:
+            result = json.load(response)
+        if result["mode"] != mode:
+            raise SystemExit(f"需要 {mode}，实际为 {result['mode']}，停止统计。")
+        ids = [d["id"] for d in result["hits"][:6]]
+        rank = next((i for i, doc in enumerate(ids, 1)
+                     if (doc.startswith(target) if target.endswith("/") else doc == target)), 0)
+        ranks.append(rank)
+        if rank != 1:
+            print(question, "目标排名", rank or "未命中", ids[:3])
+    first = ranks.count(1)
+    top3 = sum(0 < r <= 3 for r in ranks)
+    mrr = sum(1 / r for r in ranks if r) / len(ranks)
+    print(f"{mode} 首条 {first}/{len(ranks)}，前三 {top3}/{len(ranks)}，MRR@6 {mrr:.4f}")
+    return top3 == len(ranks)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8098)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--hybrid", action="store_true")
+    group.add_argument("--compare", action="store_true")
+    args = parser.parse_args()
+    modes = ["keyword", "hybrid"] if args.compare else ["hybrid" if args.hybrid else "keyword"]
+    print("回归集")
+    passed = [evaluate(args.port, mode, load_cases("cases.tsv")) for mode in modes]
+    print("独立改写集（观察指标，不设通过门槛）")
+    for mode in modes:
+        evaluate(args.port, mode, load_cases("paraphrases.tsv"))
+    raise SystemExit(0 if all(passed) else 1)

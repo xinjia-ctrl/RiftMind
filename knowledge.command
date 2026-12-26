@@ -50,7 +50,11 @@ for n in {1..90}; do
   kill -0 "$encoder" || exit 1
   if curl -fsS --max-time 3 -H 'Content-Type: application/json' -d '["测试"]' http://127.0.0.1:18166/embed >/dev/null 2>&1; then
     kill -0 "$encoder" || exit 1
-    ./start.command "$@"
+    if [[ "${1:-}" == --deepseek ]]; then
+      ./deepseek.command
+    else
+      ./start.command "$@"
+    fi
     exit 0
   fi
   sleep 1

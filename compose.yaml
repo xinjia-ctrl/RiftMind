@@ -1,5 +1,19 @@
 name: riftmind
 services:
+  redis:
+    profiles: [jobs]
+    image: redis:7.4-alpine
+    command: ["redis-server", "/run/secrets/review_config", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
+    secrets: [review_config]
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - review_jobs:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cut -d' ' -f2 /run/secrets/review_config) redis-cli ping | grep -q PONG"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
   mysql:
     image: mysql:8.4
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
@@ -38,9 +52,12 @@ services:
       timeout: 5s
       retries: 30
 volumes:
+  review_jobs:
   vectors:
   db_data:
 secrets:
+  review_config:
+    file: .knowledge/review-secrets/redis.conf
   vector_password:
     file: .knowledge/password
   db_password:

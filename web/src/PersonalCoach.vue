@@ -28,7 +28,7 @@ const summary=computed(()=>group.value && personal(group.value,includeLocal.valu
       <select aria-label="个性化分析英雄与位置" :value="key(group)" @change="selected=($event.target as HTMLSelectElement).value">
         <option v-for="g in options" :key="key(g)" :value="key(g)">{{ hero(g.champion).name }} · {{ positions[g.role] }}</option>
       </select>
-      <p>画像中最近 {{ summary.games }} 场 · 跨模式汇总</p>
+      <p>画像中最近 {{ summary.games }} 场 · 当前模式范围</p>
       <div class="metrics">
         <div>10 分钟前有阵亡<b>{{ summary.early }} / {{ summary.games }} 场</b></div>
         <div>10 分钟平均对位经济差<b>{{ summary.gap==null?'缺少数据':(summary.gap>0?'+':'')+summary.gap+' 金 · '+summary.compared+' 场' }}</b></div>

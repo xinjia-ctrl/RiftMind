@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export RIFTMIND_REVIEW_DB="${RIFTMIND_REVIEW_DB-$PWD/review-history.sqlite}"
 mode=main
-if [[ "${1:-}" == --check ]]; then mode=tests; fi
+if [[ "${1:-}" == --check ]]; then unset RIFTMIND_REVIEW_DB RIFTMIND_REDIS_PORT; mode=tests; fi
 # 本机离线启动。依赖路径由 Maven 解析结果生成，不下载或修改本地仓库。
 cp=""
 while IFS= read -r path; do
@@ -11,7 +12,7 @@ while IFS= read -r path; do
     echo "缓存缺少 ${path##*/}，改用 Maven 构建。"
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-4.4.0.jar
+    exec java -jar target/riftmind-6.0.0.jar
   fi
   cp="${cp:+$cp:}$jar"
 done < "$mode.classpath"
@@ -26,7 +27,7 @@ if [[ -n "${RIFTMIND_DB_URL:-}" ]]; then
   if [[ ! -f "$jar" ]]; then
     if [[ "$mode" == tests ]]; then exec mvn test; fi
     mvn package
-    exec java -jar target/riftmind-4.4.0.jar
+    exec java -jar target/riftmind-6.0.0.jar
   fi
   cp="$cp:$jar"
 fi
@@ -34,7 +35,7 @@ if [[ -n "${RIFTMIND_PG_URL:-}" ]]; then
   driver="$HOME/.m2/repository/org/postgresql/postgresql/42.7.11/postgresql-42.7.11.jar"
   if [[ ! -f "$driver" ]]; then
     mvn package
-    exec java -jar target/riftmind-4.4.0.jar
+    exec java -jar target/riftmind-6.0.0.jar
   fi
   cp="$cp:$driver"
 fi
@@ -47,6 +48,10 @@ src=(src/main/java/riftmind/*.java)
 if [[ "$mode" == tests ]]; then src+=(src/test/java/riftmind/*.java); fi
 javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" "${src[@]}"
 if [[ "$mode" == tests ]]; then
+  if [[ -n "${RIFTMIND_TEST_REDIS_PORT:-}" ]]; then
+    java -cp "$out:$cp" riftmind.ReviewRedisTest "$RIFTMIND_TEST_REDIS_PORT"
+  fi
+  java -cp "$out:$cp" riftmind.RetrievalEvaluation
   java -cp "$out:$cp" riftmind.GuideApiTest
   java -cp "$out:$cp" riftmind.RiotHistoryTest
   java -cp "$out:$cp" riftmind.BackgroundReviewsTest

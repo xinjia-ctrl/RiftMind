@@ -112,7 +112,9 @@ public class GuideApiTest {
             DeepSeekTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             mvc.perform(post("/api/v1/coach/agent").contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
+            ReviewJobsTest.run();
             ReviewAgentTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
+            ReviewDialogueTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             CoachEvaluation.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             var seed = new Catalog(Catalog.bundled());
             var ctx = Coach.resolve(seed,Knowledge.normalize("纳尔打青钢影，打野盲僧"),null);

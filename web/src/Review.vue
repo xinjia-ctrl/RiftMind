@@ -5,8 +5,8 @@ import { hero } from './data'
 
 import Debrief from './Debrief.vue'
 import Timeline from './Timeline.vue'
-import {clock,enemyParticipants,type Report,type Roster,type Sample} from './timeline'
-const props = defineProps<{samples:Sample[];included?:boolean;game:{kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
+import {clock,enemyParticipants,participation,resources,type Report,type Roster,type Sample} from './timeline'
+const props = defineProps<{samples:Sample[];included?:boolean;game:{queue:number;kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
 const sample=computed<Sample|undefined>(()=>{
   const r=report.value
@@ -16,7 +16,8 @@ const sample=computed<Sample|undefined>(()=>{
     enemyParticipants(e,player,roster).length>=2).length
   const ten=r.points.find(p=>p.seconds>=600 && p.seconds<660)
   return {hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
-    gap:ten?.goldDiff ?? null}
+    gap:ten?.goldDiff ?? null,csDiff:ten?.csDiff??null,queue:props.game.queue,
+    kp:participation(props.game),...resources(r,player,roster)}
 })
 function saveProfile() {
   if (sample.value) emit('saveProfile',sample.value)
@@ -64,7 +65,12 @@ async function prepare(signal:AbortSignal) {
   await nextTick()
   if (!signal.aborted) await coach.value?.generate()
 }
-defineExpose({prepare,sample,gameId:computed(()=>props.game.id)})
+async function inspect(){
+  if(loading.value) return {status:409,retry:0}
+  await load()
+  if(!report.value) return {status:status.value,retry:retryAfter.value}
+}
+defineExpose({prepare,inspect,sample,gameId:computed(()=>props.game.id)})
 const focus=computed(()=>{
   const first=report.value?.deaths[0]
   const jungle=props.game.role==='JUNGLE'

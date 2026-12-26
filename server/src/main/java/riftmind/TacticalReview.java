@@ -53,11 +53,11 @@ final class TacticalReview {
         String loss=review==null?"":drop(review);
         String resource=review==null?"":objective(game,review);
         boolean useMemory=memory!=null && memory.champion().equals(id) && memory.role().equals(game.role())
-            && memory.games()>=3 && memory.early()*2>=memory.games();
+            && memory.frequentEarly();
         String cue=String.join("；",java.util.stream.Stream.of(loss,resource).filter(s->!s.isEmpty()).toList());
         boolean died=review!=null && !review.deaths().isEmpty() && review.deaths().size()==game.deaths();
         if (cue.isEmpty() && died) cue=clock(review.deaths().get(0))+" 首次阵亡";
-        if (useMemory) cue+=(cue.isEmpty()?"":"；")+"历史 "+memory.games()+" 场中 "+memory.early()+" 场前 10 分钟有阵亡";
+        if (useMemory) cue+=(cue.isEmpty()?"":"；")+"历史 "+(memory.windows()==null?memory.games()+" 场中 "+memory.early():"最近 3 场中 "+memory.windows().recentEarly())+" 场前 10 分钟有阵亡";
         if (cue.isEmpty()) cue="按问题和英雄查阅，未使用关键事件";
         boolean gearQuestion=GearReview.requested(q);
         String kind=gearQuestion?"出装":q.contains("连招")?"连招":

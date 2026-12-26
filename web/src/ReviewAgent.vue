@@ -1,16 +1,42 @@
 <script setup lang="ts">
-import {agentEvents} from './agentEvents'
-import {computed,onUnmounted,ref,watch} from 'vue'
-import {recall,samplesForReport,type Observation} from './memory'
-import {groups,positions} from './plan'
+import type {Conversation} from './conversations'
+import FollowUp from './FollowUp.vue'
+import {reviewEvents,receiptKey,restoreReceipt,cancelReview,JobError,type Receipt} from './reviewJobs'
+import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
+import {recall,samplesForReport,trainingSummary,rememberLesson,type Lesson,type Observation} from './memory'
+import {groups,positions,formatMetric,metricNames,type Plan} from './plan'
 import type {Sample} from './timeline'
 import {hero,version} from './data'
 import {equipment,type Items} from './equipment'
-type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number}
-const props=defineProps<{snapshot:string;scope:string;games:Game[];saved:Sample[]}>()
-const emit=defineEmits<{remember:[sample:Sample]}>()
-const memories=computed(()=>recall(groups(props.saved),props.games))
+type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;player:number;queue:number;roster:import('./timeline').Roster}
+const props=defineProps<{account:string;snapshot:string;scope:string;plan?:Plan;games:Game[];saved:Sample[]}>()
+const emit=defineEmits<{saved:[];remember:[sample:Sample]}>()
+const dialogue=ref<InstanceType<typeof FollowUp>>()
+defineExpose({resume:(row:Conversation)=>dialogue.value?.resume(row)})
 const selected=ref('')
+const lessons=ref<Lesson[]>([])
+const previous=ref<Lesson>()
+const attachPlan=ref(false)
+const relevant=computed(()=>props.games.filter((_,i)=>!previous.value || previous.value.number===i+1))
+const memories=computed(()=>recall(groups(props.saved),props.games).filter(m=>
+  relevant.value.some(g=>g.champion===m.champion && g.role===m.role)))
+const training=computed(()=>{
+  const plan=trainingSummary(props.plan,relevant.value)
+  return plan && (!selected.value || selected.value===plan.champion+'/'+plan.role)?plan:undefined
+})
+function forgetLessons(){
+  previous.value=undefined
+  lessons.value=[]
+}
+function continueLesson(lesson:Lesson){
+  previous.value=lesson
+  question.value='请结合这场的时间线和上次练习方向，给我下局能验证的练习。'
+  selected.value=''
+  attachPlan.value=false
+}
+function planValue(n:number){
+  return training.value?formatMetric(training.value.metric,n):''
+}
 const memory=computed(()=>memories.value.find(m=>m.champion+'/'+m.role===selected.value))
 const pendingSamples=computed(()=>samplesForReport(report.value?.rows??[],props.games,props.saved))
 function remember(){
@@ -18,6 +44,7 @@ function remember(){
 }
 const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
+const progress=ref<{role:string;detail:string}[]>([])
 const facts=ref<string[]>([])
 type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;purchases:string;task:string}
 type Card={gear?:Gear|null;number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
@@ -38,12 +65,53 @@ const report=ref<Report>()
 const answer=ref('')
 const error=ref('')
 const busy=ref(false)
-const usage=ref<number[][]>([])
+const react=ref(false)
+const usage=ref<{label:string;tokens:number[]}[]>([])
+const key=computed(()=>receiptKey(props.account,props.games))
+const receipt=ref<Receipt|undefined>(restoreReceipt(key.value))
+const jobStatus=ref('')
+const mode=ref<'local'|'redis'|'unknown'>('unknown')
+onMounted(async()=>{
+  try{
+    const result=await fetch('/api/v1/coach/agent/jobs/mode',{signal:AbortSignal.timeout(4000)})
+    const value=(await result.json()).mode
+    if(value==='local'||value==='redis') mode.value=value
+  }catch{ /* this badge is informational */ }
+})
+const cancelling=ref(false)
+function rememberJob(value?:Receipt){
+  receipt.value=value
+  try{
+    if(value) sessionStorage.setItem(key.value,JSON.stringify(value))
+    else sessionStorage.removeItem(key.value)
+  }catch{ /* the active page can still resume */ }
+}
+function forgetJob(){
+  if(confirm('移除恢复入口不会取消后台任务。重新发起可能重复计费，确认移除？')){rememberJob();reset()}
+}
+async function cancel(){
+  const id=receipt.value?.id
+  if(!id || cancelling.value) return
+  cancelling.value=true
+  try{
+    const page=await cancelReview(id)
+    if(receipt.value?.id!==id) return
+    if(page.state==='cancelled'){
+      reset()
+      rememberJob()
+      error.value='任务已取消，已发出的请求仍可能计费。'
+    }else if(!busy.value) void ask(true)
+  }catch{
+    if(receipt.value?.id===id) error.value='未确认取消，请读取原任务检查状态。'
+  }finally{cancelling.value=false}
+}
 let pending:AbortController|undefined
 function reset(){
   pending?.abort()
   pending=undefined
+  jobStatus.value=''
   steps.value=[]
+  progress.value=[]
   facts.value=[]
   cards.value=[]
   citation.value=undefined
@@ -52,72 +120,140 @@ function reset(){
   answer.value=error.value=''
   busy.value=false
 }
-watch(()=>props.scope,()=>{selected.value='';reset()})
+watch(key,()=>{selected.value='';attachPlan.value=false;forgetLessons();reset();receipt.value=restoreReceipt(key.value)},{flush:'sync'})
+watch(()=>[training.value?.champion,training.value?.role,training.value?.metric,props.plan?.start].join('/'),()=>{attachPlan.value=false})
 watch(()=>JSON.stringify(memory.value),reset)
-watch(question,reset)
+watch([question,react,previous,attachPlan],reset)
 onUnmounted(reset)
-async function ask(){
-  if(busy.value || !question.value.trim()) return
+async function ask(resume=false){
+  if(busy.value || (resume?!receipt.value:!!receipt.value || !question.value.trim())) return
   reset()
+  const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now()}
+  rememberJob(job)
   const controller=new AbortController()
   pending=controller
   busy.value=true
-  const timeout=setTimeout(()=>controller.abort('timeout'),110000)
+  jobStatus.value=resume?'恢复原任务':'提交中'
+  const timeout=setTimeout(()=>controller.abort('timeout'),200000)
   try {
-    const response=await fetch('/api/v1/coach/agent',{method:'POST',signal:controller.signal,
-      headers:{'Content-Type':'application/json','X-RiftMind-Cloud':'1'},
-      body:JSON.stringify({question:question.value.trim(),snapshot:props.snapshot,memory:memory.value})})
-    if(!response.ok || !response.body) throw Error()
-    for await(const {type,data} of agentEvents(response.body)){
+    const query=resume?undefined:{question:question.value.trim(),snapshot:props.snapshot,memory:memory.value,react:job.react,
+      training:attachPlan.value?training.value:undefined,
+      previous:previous.value?{number:previous.value.number,kind:previous.value.kind}:undefined}
+    for await(const {type,data} of reviewEvents(job.id,query,controller.signal,text=>{
+      if(pending===controller) jobStatus.value=text
+    })){
       if(pending!==controller) return
       switch(type){
+        case 'agent': progress.value.push(data); break
         case 'step': steps.value.push(data); break
         case 'card': cards.value.push(data); break
         case 'citation': citation.value=data; break
         case 'facts': facts.value.push(...data); break
         case 'report': report.value=data; break
-        case 'usage': usage.value.push(data); break
-        case 'error': error.value=data; return
-        case 'done': answer.value=data; return
+        case 'usage': {
+          const label=report.value?'选练习':job.react?'第 '+(usage.value.length+1)+' 轮决策':'规划'
+          usage.value.push({label,tokens:data})
+          break
+        }
+        case 'error': rememberJob();error.value=data; return
+        case 'done':
+          rememberJob()
+          answer.value=data
+          lessons.value=rememberLesson(lessons.value,data,cards.value.find(c=>c.number===citation.value))
+          return
       }
     }
-  } catch {
-    if(pending===controller) error.value=controller.signal.reason==='timeout'?'复盘超时，已停止等待。':
-      controller.signal.aborted?'已停止等待，已发送的请求仍可能计费。':'复盘未完成，请检查本地服务。'
+  } catch(e) {
+    if(pending===controller){
+      if(!resume && e instanceof JobError && [400,403,429].includes(e.status)) rememberJob()
+      error.value=controller.signal.aborted?'已停止等待，后台任务可能继续执行。':
+        e instanceof JobError?e.message:'连接中断，可恢复原任务。未自动重发模型请求。'
+    }
   } finally {
     clearTimeout(timeout)
-    if(pending===controller){busy.value=false;pending=undefined}
+    if(pending===controller){busy.value=false;pending=undefined;jobStatus.value=''}
   }
 }
 </script>
 <template>
   <section class="agent">
     <strong>智能复盘</strong>
+    <small v-if="mode==='redis'">Redis 共享队列 · 战绩快照、任务问题和复盘结果会在本机 Redis 临时保存，任务提交后保留 10 分钟。</small>
+    <small v-else-if="mode==='local'">本机内存队列 · 服务重启后任务失效。</small>
+    <small v-else>暂未确认任务存储模式。</small>
     <p>分析本次查询中的召唤师峡谷对局。可指定一位自己使用的英雄，例如「我最近玩赵信为什么输？」</p>
+    <small v-if="!lessons.length && !memories.length && !training">
+      完成带攻略的复盘后可接着练。保存到画像的较早对局和匹配的训练计划，可在下次复盘时选择附上。
+    </small>
+    <section v-if="lessons.length" class="lessons">
+      <b>本批练习</b> · 仅本页保留最近 3 条带攻略的练习
+      <button :disabled="busy" @click="forgetLessons">清空</button>
+      <div v-for="l in lessons" :key="l.number+l.kind">
+        <button :disabled="busy" @click="continueLesson(l)">接着练 · 第{{ l.number }}场 {{ l.hero }} · {{ l.kind }}</button>
+        <small>{{ l.exercise }}</small>
+      </div>
+    </section>
+    <p v-if="previous">本次只复盘第{{ previous.number }}场，附上「{{ previous.kind }}」方向，不发送原问答。
+      <button class="preset" :disabled="busy" @click="previous=undefined">取消关联</button>
+    </p>
     <div v-if="memories.length" class="memory">
       <label>复盘记忆
         <select v-model="selected" :disabled="busy" aria-label="附加历史摘要">
-          <option value="">只看本次战绩</option>
+          <option value="">不附加历史画像</option>
           <option v-for="m in memories" :key="m.champion+'/'+m.role" :value="m.champion+'/'+m.role">
             {{ hero(m.champion)?.name ?? m.champion }} · {{ positions[m.role] }} · 此前 {{ m.games }} 场
           </option>
         </select>
       </label>
       <small v-if="memory">本次会附上同英雄同位置的跨模式摘要。此前 {{ memory.games }} 场中有 {{ memory.early }} 场在 10 分钟前阵亡，{{ memory.gap==null?'缺少经济数据':memory.compared+' 场的 10 分钟平均对位经济差为 '+memory.gap+' 金' }}。不包含对局编号。</small>
+      <small v-if="memory?.windows">
+        再前三场 → 最近三场，前 10 分钟有阵亡 {{ memory.windows.priorEarly }} → {{ memory.windows.recentEarly }} 场。
+        <template v-if="memory.windows.priorGold!=null && memory.windows.recentGold!=null">
+          10 分钟平均对位经济差 {{ memory.windows.priorGold }} → {{ memory.windows.recentGold }} 金。
+        </template>
+        <template v-else>经济采样不全，跳过分组比较。</template>
+        此前 {{ memory.games }} 场中有 {{ memory.windows.multi }} 场出现多人参与击杀你。
+      </small>
     </div>
+    <label v-if="training" class="mode">
+      <input type="checkbox" v-model="attachPlan" :disabled="busy">
+      附上{{ hero(training.champion)?.name || training.champion }} · {{ positions[training.role] }}训练进度
+      <small>{{ metricNames[training.metric] }} · 训练前 {{ planValue(training.baseline) }}
+        · 已记录 {{ training.count }}/3 场{{ training.after==null?'，满三场后比较':'，训练后 '+planValue(training.after) }}。可能与战绩重叠，单独参考。</small>
+    </label>
     <button class="preset" :disabled="busy" @click="question='结合双方阵容、出装和首次阵亡，我下局该怎么选装备？'">填入阵容与出装问题 →</button>
-    <form @submit.prevent="ask">
+    <label class="mode">
+      <input type="checkbox" v-model="react" :disabled="busy">
+      逐步复盘（ReAct） · 根据每轮证据决定下一步，最多调用 4 次 DeepSeek
+    </label>
+    <form @submit.prevent="ask(false)">
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
+      <button v-else-if="receipt" type="button" class="btn primary" :disabled="cancelling" @click="ask(true)">恢复原任务</button>
       <button v-else class="btn primary" :disabled="!question.trim()">请 DeepSeek 复盘</button>
     </form>
-    <small>点击后最多调用两次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
-    <div v-if="steps.length" role="status">{{ steps.join(' → ') }}</div>
+    <div v-if="receipt" class="job" role="status">
+      {{jobStatus || '有可恢复的任务'}} · {{receipt.react?'ReAct':'规划'}} · {{new Date(receipt.started).toLocaleTimeString()}}
+      <button type="button" :disabled="cancelling" @click="cancel">取消任务</button>
+      <button v-if="!busy" type="button" :disabled="cancelling" @click="forgetJob">移除恢复入口</button>
+      <small>停止等待不会取消任务。提交后 10 分钟内可读取原结果，恢复不提交输入框里的新问题。{{mode==='redis'?'服务重启后可接续排队任务，失联的执行中任务不会自动重跑。':''}}</small>
+    </div>
+    <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
+    <section v-if="progress.length" class="team" aria-label="复盘分工" aria-live="polite">
+      <div v-for="item in progress" :key="item.role">
+        <b>{{ item.role }}</b><span>{{ item.detail }}</span>
+      </div>
+    </section>
+    <details v-if="steps.length">
+      <summary>{{ busy ? steps[steps.length-1] : '查看执行过程' }}</summary>
+      <ol><li v-for="(step,i) in steps" :key="i">{{ step }}</li></ol>
+    </details>
     <section v-if="report" class="report" aria-label="战绩核对">
       <b>{{ report.comparison }}</b>
       <div v-for="row in report.rows" :key="row.number" class="game">
         <strong>第{{ row.number }}场 · {{ row.hero }} · {{ row.win?'胜':'负' }} · 阵亡 {{ row.deaths }} 次</strong>
         <span>{{ row.timeline }}</span>
+        <button @click="dialogue?.focus(row.number)">追问这场</button>
       </div>
       <small>{{ report.caution }}</small>
       <button v-if="pendingSamples.length" type="button" class="btn" :disabled="busy" @click="remember">记住这 {{ pendingSamples.length }} 场 · 仅本机</button>
@@ -153,16 +289,25 @@ async function ask(){
     </details>
     <p v-if="error" role="alert">{{ error }}</p>
     <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
-    <small v-for="(u,i) in usage" :key="i">{{ i?'选练习':'规划' }} · {{ u.some(n=>n<0)?'用量未知':'输入 '+u[0]+' / 输出 '+u[1]+' tokens' }}</small>
+    <small v-for="{label,tokens:u} in usage" :key="label">{{ label }} · {{ u.some(n=>n<0)?'用量未知':'输入 '+u[0]+' / 输出 '+u[1]+' tokens' }}</small>
+    <FollowUp ref="dialogue" :account="account" @saved="emit('saved')" :key="scope" :snapshot="snapshot" :games="games" />
   </section>
 </template>
 <style scoped>
+.job{background:var(--paper);padding:10px;margin-top:8px;font-size:14px}.job button{color:var(--red);margin-left:10px}
 .agent{padding:16px;background:#fff9;border-left:3px solid var(--red);margin:16px 0;line-height:1.65}
+.lessons{background:var(--paper);padding:10px 14px;margin:10px 0;font-size:14px}
+.lessons button{color:var(--red);margin:4px 0}.lessons small{margin:0 0 6px}
 .preset{color:var(--red);font-size:14px;margin-bottom:8px}
 .gear{background:#fff9;padding:6px 12px;margin:10px 0;border-left:2px solid #225d56}
 form{display:flex;gap:8px;flex-wrap:wrap}
-input{flex:1 1 240px;min-width:0;background:white;border:1px solid var(--line);padding:10px}
-small,[role=status]{display:block;color:var(--quiet);font-size:13px;margin-top:8px}
+.mode{display:block;margin-bottom:10px;font-size:14px;cursor:pointer}
+form input{flex:1 1 240px;min-width:0;background:white;border:1px solid var(--line);padding:10px}
+.team{display:grid;gap:6px;margin-top:14px;font-size:14px}
+.team div{display:grid;grid-template-columns:6em 1fr;gap:8px;background:var(--paper);padding:8px 12px}
+.team b{color:#225d56}
+ol{font-size:13px;color:var(--quiet)}
+small{display:block;color:var(--quiet);font-size:13px;margin-top:8px}
 summary{cursor:pointer;color:var(--red);margin-top:10px}
 p{margin:8px 0;overflow-wrap:anywhere}
 .memory{margin-bottom:10px}.memory select{padding:6px;background:white;border:1px solid var(--line);max-width:100%}.report button{margin-top:10px}

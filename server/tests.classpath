@@ -76,3 +76,14 @@ com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.4/jackson-datatype-j
 com/networknt/json-schema-validator/2.0.0/json-schema-validator-2.0.0.jar
 com/ethlo/time/itu/1.14.0/itu-1.14.0.jar
 com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.21.4/jackson-dataformat-yaml-2.21.4.jar
+io/lettuce/lettuce-core/7.5.2.RELEASE/lettuce-core-7.5.2.RELEASE.jar
+redis/clients/authentication/redis-authx-core/0.1.1-beta2/redis-authx-core-0.1.1-beta2.jar
+io/netty/netty-common/4.2.15.Final/netty-common-4.2.15.Final.jar
+io/netty/netty-buffer/4.2.15.Final/netty-buffer-4.2.15.Final.jar
+io/netty/netty-transport/4.2.15.Final/netty-transport-4.2.15.Final.jar
+io/netty/netty-resolver/4.2.15.Final/netty-resolver-4.2.15.Final.jar
+io/netty/netty-codec-base/4.2.15.Final/netty-codec-base-4.2.15.Final.jar
+io/netty/netty-handler/4.2.15.Final/netty-handler-4.2.15.Final.jar
+io/netty/netty-transport-native-unix-common/4.2.15.Final/netty-transport-native-unix-common-4.2.15.Final.jar
+io/netty/netty-resolver-dns/4.2.15.Final/netty-resolver-dns-4.2.15.Final.jar
+io/netty/netty-codec-dns/4.2.15.Final/netty-codec-dns-4.2.15.Final.jar

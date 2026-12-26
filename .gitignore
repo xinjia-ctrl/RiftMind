@@ -10,3 +10,4 @@ dist/
 
 .knowledge/
 __pycache__/
+review-history.sqlite*

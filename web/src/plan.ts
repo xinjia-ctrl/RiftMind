@@ -3,8 +3,36 @@ import type { Sample } from './timeline'
 export const positions:Record<string,string> = {
   TOP:'上路',JUNGLE:'打野',MIDDLE:'中路',BOTTOM:'下路',UTILITY:'辅助'
 }
-export type Metric = 'safe' | 'gold'
+export const metricNames={safe:'前 10 分钟零阵亡',gold:'10 分钟对位经济差',cs:'10 分钟对位补刀差',
+  kp:'参团率',ready:'资源争夺前 60 秒零阵亡'}
+export type Metric=keyof typeof metricNames
+export const counted=(metric:Metric)=>metric==='safe'||metric==='ready'
+export function formatMetric(metric:Metric,n:number){
+  if(counted(metric)) return n+'/3 场'
+  if(metric==='kp') return n+'%'
+  return (n>0?'+':'')+n+(metric==='gold'?' 金':' 刀')
+}
+export function valueOfGame(g:Sample,m:Metric):number|null{
+  if(!g.hasTen && g.gap==null) return null
+  if(m==='safe') return Number(!g.early)
+  if(m==='ready') return (g.objectives??0)>0 && typeof g.exposed==='boolean'?Number(!g.exposed):null
+  const n=m==='kp'?g.kp:m==='cs'?g.csDiff:g.gap
+  return n!=null && Number.isInteger(n) && (m!=='kp'||(n>=0&&n<=100))?n:null
+}
+export function average(m:Metric,values:number[]){
+  const total=values.reduce((a,b)=>a+b,0)
+  return counted(m)?total:Math.round(total/values.length)
+}
+export function actionFor(m:Metric,role:string){
+  if(m==='kp') return '回城前先看下一处资源的时间，提前和队友确认集合位置，避免无意义地赶团。'
+  if(m==='ready') return '资源刷新前一分钟先补给，和队友一起进河道，避免独自探草。'
+  if(m==='cs') return role==='JUNGLE'?'支援前确认下一组野怪的刷新时间，抓不到人就及时回到刷野路线。':'回城前处理兵线，回看前十分钟漏掉最多小兵的那一波。'
+  if(m==='gold') return role==='JUNGLE'?'抓人前先选好下一组野怪，没找到机会就回到刷野路线。':'回城前先看下一波兵线的位置，减少回线时漏掉的兵。'
+  return role==='JUNGLE'?'进河道前先看邻近两路线权，队友不能先到就留好退路。':'过河道前确认敌方打野最后出现的位置，没视野时保留位移。'
+}
+
 export type Plan = {
+  queue?:number;
   champion:string; role:string; metric:Metric; baseline:number; start:number
   results:{id:string;started:number;value:number}[]
 }
@@ -25,31 +53,45 @@ export function groups(rows:Sample[], champion=''):Group[] {
   return [...byRole.values()].sort((a,b)=>b.games.length-a.games.length)
 }
 
-export function recommend(group:Group):Omit<Plan,'start'|'results'>|null {
+export function baselineFor(group:Group,metric:Metric) {
   const {champion,role}=group
-  const recent=group.games.slice(0,3)
-  if (recent.length<3) return null
-  const safe=recent.filter(g=>!g.early).length
-  if (safe>=2 && role!=='UTILITY' && recent.every(g=>g.gap!=null)) {
-    const average=Math.round(recent.reduce((sum,g)=>sum+g.gap!,0)/3)
-    if (average<0) return {champion,role,metric:'gold',baseline:average}
-  }
-  return {champion,role,metric:'safe',baseline:safe}
+  if(role==='UTILITY' && (metric==='cs'||metric==='gold')) return null
+  const recent=group.games.slice(0,3).map(g=>valueOfGame(g,metric))
+  if(recent.length<3 || recent.some(n=>n==null)) return null
+  return {champion,role,metric,baseline:average(metric,recent as number[])}
+}
+export function recommend(group:Group){
+  const safe=baselineFor(group,'safe')
+  if(!safe || safe.baseline<2) return safe
+  const ready=baselineFor(group,'ready')
+  if(ready && ready.baseline<2) return ready
+  const cs=baselineFor(group,'cs')
+  if(cs && cs.baseline<=-8) return cs
+  const gold=baselineFor(group,'gold')
+  if(gold && gold.baseline<0) return gold
+  const kp=baselineFor(group,'kp')
+  if(kp && kp.baseline<40) return kp
+  return safe
 }
 
 export function track(plan:Plan, game:Sample):Plan {
   if (plan.results.length>=3 || game.champion!==plan.champion || game.role!==plan.role ||
-      game.started<=plan.start || plan.results.some(r=>r.id===game.id) ||
-      (game.gap==null && (plan.metric==='gold' || !game.hasTen))) return plan
-  const value=plan.metric==='gold' ? game.gap! : Number(!game.early)
+      (plan.queue && game.queue!==plan.queue) || game.started<=plan.start ||
+      plan.results.some(r=>r.id===game.id)) return plan
+  const value=valueOfGame(game,plan.metric)
+  if(value==null) return plan
   return {...plan,results:[...plan.results,{id:game.id,started:game.started,value}].sort((a,b)=>a.started-b.started)}
 }
 
 export function validPlan(p:any):p is Plan {
-  return !!p && typeof p.champion==='string' && Object.hasOwn(positions,p.role) &&
-    ['safe','gold'].includes(p.metric) && Number.isFinite(p.baseline) && Number.isFinite(p.start) &&
-    Array.isArray(p.results) && p.results.length<=3 && p.results.every((r:any)=>
-      r && typeof r.id==='string' && Number.isFinite(r.value) && r.started>p.start && Number.isFinite(r.started))
+  if(!p || typeof p.champion!=='string' || !Object.hasOwn(positions,p.role) ||
+     !Object.hasOwn(metricNames,p.metric) || ![undefined,0,420,440].includes(p.queue) ||
+     !Number.isFinite(p.start) || !Array.isArray(p.results) || p.results.length>3) return false
+  const valid=(n:number,base=false)=>Number.isInteger(n) && (counted(p.metric)?n>=0 && n<=(base?3:1):
+    p.metric==='kp'?n>=0 && n<=100:Math.abs(n)<=(p.metric==='gold'?100000:2000))
+  return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
+    valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
+    new Set(p.results.map((r:any)=>r.id)).size===p.results.length
 }
 
 export function eligibleSample(row:Sample|undefined, saved:Sample[], now:number):row is Sample {
@@ -78,4 +120,21 @@ export function weekly(rows:Sample[],champion:string,now:number) {
       const focus=recommend({champion,role,games:recent.games})
       return [{champion,role,recent,prior,safeDelta,goldDelta,focus}]
     }).sort((a,b)=>b.recent.games.length-a.recent.games.length)
+}
+
+export function performance(games:Sample[]) {
+  const recent=games.slice(0,3)
+  const dimensions=(Object.keys(metricNames) as Metric[]).map(metric=>{
+    const values=recent.flatMap(g=>valueOfGame(g,metric)??[])
+    const prior=games.slice(3,6).flatMap(g=>valueOfGame(g,metric)??[])
+    const display=(xs:number[])=>!xs.length?'暂无数据':counted(metric)?
+      average(metric,xs)+'/'+xs.length+' 场':formatMetric(metric,average(metric,xs))
+    return {metric,count:values.length,value:display(values),
+      prior:prior.length===3 && values.length===3?display(prior):null}
+  })
+  const known=recent.filter(r=>r.objectives!=null && r.objectives>0 && r.secured!=null &&
+    r.secured>=0 && r.secured<=r.objectives)
+  const total=known.reduce((n,r)=>n+r.objectives!,0)
+  const won=known.reduce((n,r)=>n+r.secured!,0)
+  return {dimensions,total,won,known:known.length}
 }

@@ -1,0 +1,71 @@
+-- Standalone Redis. One atomic transition on the shared queue and its bounded receipts.
+redis.replicate_commands()
+local p = KEYS[1]
+local op, id, token, input, extra = unpack(ARGV)
+local queue, slots, lease = p..'queue', p..'receipts', p..'lease'
+local t = redis.call('TIME')
+local now = t[1]*1000 + math.floor(t[2]/1000)
+local function key(i) return p..'task:'..i end
+local function state(i) return redis.call('HGET',key(i),'state') end
+local function append(i, nextState, event)
+  local k = key(i)
+  local n = redis.call('HINCRBY',k,'n',1)
+  redis.call('HSET',k,'state',nextState,tostring(n),event)
+  if nextState ~= 'running' then
+    redis.call('LREM',queue,0,i)
+    if redis.call('GET',lease)==redis.call('HGET',k,'owner') then redis.call('DEL',lease) end
+  end
+end
+local function stop(i,s,message)
+  append(i,s,cjson.encode({type='error',data=message}))
+end
+-- The lease is never handed to a second worker for the same running job.
+for _,i in ipairs(redis.call('LRANGE',queue,0,-1)) do
+  local s = state(i)
+  if not s then redis.call('LREM',queue,0,i)
+  elseif tonumber(redis.call('HGET',key(i),'deadline')) <= now then
+    stop(i,'timeout','复盘超时，已停止后续步骤。已发出的请求仍可能计费。')
+  elseif s=='running' and redis.call('GET',lease)~=redis.call('HGET',key(i),'owner') then
+    stop(i,'failed','执行节点失联，保留已有结果，未重发模型请求。')
+  end
+end
+if op=='claim' then
+  local head=redis.call('LINDEX',queue,0)
+  if not head or state(head)~='queued' then return {} end
+  if not redis.call('SET',lease,token,'PX',input,'NX') then return {} end
+  redis.call('HSET',key(head),'owner',token,'state','running')
+  return {head,redis.call('HGET',key(head),'query')}
+end
+local k=key(id)
+local s=state(id)
+if op=='renew' or op=='emit' then
+  if s~='running' or redis.call('GET',lease)~=token or redis.call('HGET',k,'owner')~=token then return {} end
+  if op=='renew' then redis.call('PEXPIRE',lease,input)
+  else append(id,extra,input) end
+  return {'ok'}
+end
+if op=='submit' then
+  if s then
+    if redis.call('HGET',k,'query')~=input then return {'409'} end
+  else
+    redis.call('ZREMRANGEBYSCORE',slots,'-inf',now)
+    if redis.call('LLEN',queue)>=4 or redis.call('ZCARD',slots)>=100 then return {'429'} end
+    redis.call('HSET',k,'state','queued','query',input,'deadline',now+tonumber(extra),'n',0)
+    redis.call('PEXPIRE',k,600000)
+    redis.call('ZADD',slots,now+600000,id)
+    redis.call('PEXPIRE',slots,600000)
+    redis.call('RPUSH',queue,id)
+    redis.call('PEXPIRE',queue,600000)
+    redis.call('PEXPIRE',p..'snapshot:'..token,600000)
+  end
+elseif not s then return {'404'} end
+local after=0
+if op~='submit' then after=tonumber(input) end
+if after<0 or after>tonumber(redis.call('HGET',k,'n')) then return {'400'} end
+if op=='cancel' and (s=='queued' or s=='running') then
+  stop(id,'cancelled','任务已取消，已发出的请求仍可能计费。')
+end
+local n=redis.call('HGET',k,'n')
+local result={'200',state(id),n}
+for i=after+1,tonumber(n) do table.insert(result,redis.call('HGET',k,tostring(i))) end
+return result

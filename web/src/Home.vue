@@ -3,7 +3,7 @@ import {computed} from 'vue'
 import {hero,icon} from './data'
 import {pool} from './pool'
 import {goals} from './training'
-import {positions,groups,recommend,type Plan} from './plan'
+import {positions,groups,recommend,metricNames,actionFor,formatMetric,average,type Plan} from './plan'
 import type {Sample} from './timeline'
 import {totals,type Overview} from './home'
 
@@ -13,7 +13,7 @@ const props=defineProps<{summary?:Overview;busy:boolean;error:string;rows:Sample
 const emit=defineEmits<{navigate:[view:number];search:[];jump:[target:'training'|'review']}>()
 const stats=computed(()=>totals(props.summary?.games ?? []))
 const focus=computed(()=>{
-  const group=groups(props.rows)[0]
+  const group=groups(props.rows.filter(g=>!props.queue || g.queue===props.queue))[0]
   return props.plan ?? (group && recommend(group))
 })
 const pending=computed(()=>goals.value.filter(g=>!g.done))
@@ -59,14 +59,16 @@ const name=(id:string)=>hero(id)?.name ?? id
         </div>
       </section>
       <section>
-        <div class="title"><h2>三场训练</h2><button v-if="rows.length" @click="emit('jump','training')">查看周报 →</button></div>
+        <div class="title"><h2>三场训练</h2><button v-if="rows.length" @click="emit('jump','training')">画像与周报 →</button></div>
         <div v-if="focus" class="training">
           <b>{{ name(focus.champion) }} · {{ positions[focus.role] }}</b>
-          <p>{{ focus.metric==='gold'?'提高 10 分钟平均对位经济差':'争取前 10 分钟零阵亡' }}</p>
+          <p>{{ metricNames[focus.metric] }} · 训练前 {{formatMetric(focus.metric,focus.baseline)}}</p>
+          <p v-if="plan?.results.length===3">训练后 {{formatMetric(plan.metric,average(plan.metric,plan.results.map(r=>r.value)))}} · 本轮已完成</p>
+          <p v-else>{{ actionFor(focus.metric,focus.role) }}</p>
           <div class="progress"><i v-for="n in 3" :key="n" :class="{filled:n<=(plan?.results.length ?? 0)}"></i></div>
           <button @click="emit('jump','training')">{{ plan?'已记录 '+plan.results.length+'/3 场 · 查看进度':'查看建议并开始训练' }} →</button>
         </div>
-        <p v-else>把同英雄、同位置的 3 场有效对局加入复盘画像，即可生成训练建议。</p>
+        <p v-else>把同英雄、同位置的 3 场有效对局加入复盘画像，即可生成训练建议。<button v-if="canReview" @click="emit('jump','training')">去批量加入 →</button></p>
         <div class="title"><h2>待练目标 · {{ pending.length }}</h2><button @click="emit('navigate',6)">对线教练 →</button></div>
         <p v-for="g in pending.slice(0,2)" :key="g.id"><b>{{ name(g.ally) }} · {{ g.topic }}</b><br>{{ g.text }}</p>
         <p v-if="!pending.length">从对线教练或单局复盘中保存一条练习，下次开局前就能看到。</p>

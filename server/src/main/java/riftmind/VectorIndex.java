@@ -20,6 +20,19 @@ public class VectorIndex {
     private volatile List<Doc> ready = List.of();
     private volatile boolean building;
     private volatile long retryAfter;
+    private final Map<String,String> cache=new LinkedHashMap<>(128,0.75f,true) {
+        protected boolean removeEldestEntry(Map.Entry<String,String> eldest) { return size()>128; }
+    };
+
+    private String queryVector(String query) throws Exception {
+        synchronized (cache) {
+            var found=cache.get(query);
+            if (found!=null) return found;
+        }
+        String vector=embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0);
+        synchronized (cache) { cache.put(query,vector); }
+        return vector;
+    }
 
     public VectorIndex(Environment env) {
         url = env.getProperty("RIFTMIND_PG_URL","");
@@ -43,6 +56,9 @@ public class VectorIndex {
         List<String> result = new ArrayList<>();
         for (float[] row : rows) {
             if (row.length!=512) throw new IllegalArgumentException("向量维度不符");
+            double norm=0;
+            for (float value:row) norm+=(double)value*value;
+            if (!Double.isFinite(norm) || norm==0) throw new IllegalArgumentException("无效向量");
             result.add(Arrays.toString(row));
         }
         return result;
@@ -51,6 +67,7 @@ public class VectorIndex {
     synchronized void prepare(List<Doc> docs) {
         if (!enabled() || building || ready.equals(docs) || System.currentTimeMillis()<retryAfter) return;
         building = true;
+        ready = List.of();
         Thread worker = new Thread(() -> {
             try {
                 sync(docs);
@@ -84,6 +101,7 @@ public class VectorIndex {
             }
             List<Doc> changes = new ArrayList<>();
             for (Doc d : docs) if (!d.content().equals(existing.remove(d.id()))) changes.add(d);
+            db.setAutoCommit(false);
             try (var upsert = db.prepareStatement("""
                     INSERT INTO rm_knowledge VALUES (?,?,?,CAST(? AS vector))
                     ON CONFLICT(space,id) DO UPDATE SET body=excluded.body,embedding=excluded.embedding
@@ -110,17 +128,18 @@ public class VectorIndex {
                 }
                 delete.executeBatch();
             }
+            db.commit();
         }
     }
 
     List<String> search(List<Doc> docs,List<Doc> allowed,String query) {
-        if (!enabled()) return List.of();
+        if (!enabled() || allowed.isEmpty()) return List.of();
         if (!ready.equals(docs)) {
             prepare(docs);
             return List.of();
         }
         try {
-            String vector = embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0);
+            String vector = queryVector(query);
             // 先限定版本和候选英雄，避免全库 Top K 挤掉低频对局。
             boolean filtered = allowed.size()!=docs.size();
             String filter = filtered ? " AND id IN ("+String.join(",",Collections.nCopies(allowed.size(),"?"))+")" : "";
@@ -134,7 +153,7 @@ public class VectorIndex {
                 try (var rows=q.executeQuery()) {
                     while (rows.next()) ids.add(rows.getString(1));
                 }
-                return ids;
+                return ready.equals(docs)?ids:List.of();
             }
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();

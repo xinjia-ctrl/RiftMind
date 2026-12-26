@@ -16,7 +16,8 @@ public class Knowledge {
     public record Doc(String id, String kind, String hero, String other, String title, String text) {
         String content() { return title + " " + text; }
     }
-    public record Result(String patch, String mode, int total, List<Doc> hits) {}
+    public record Rank(Integer keyword,Integer vector,String reason) {}
+    public record Result(String patch,String mode,int total,List<Doc> hits,Map<String,Rank> ranks) {}
     private final CatalogStore store;
     private final BattleCards cards;
     private final VectorIndex vectors;
@@ -98,18 +99,9 @@ public class Knowledge {
         return List.copyOf(ids);
     }
 
-    private static List<String> keywords(List<Doc> corpus, String q) {
-        Set<String> terms = new HashSet<>();
-        if (q.length()==1) terms.add(q);
-        for (int i=0;i+1<q.length();i++) terms.add(q.substring(i,i+2));
-        var scores = new LinkedHashMap<String,Integer>();
-        for (Doc d : corpus) {
-            String title = normalize(d.title()), text = normalize(d.text());
-            int score = q.contains(d.kind()) ? 10 : 0;
-            for (String term : terms) score += title.contains(term) ? 4 : text.contains(term) ? 1 : 0;
-            if (score>0) scores.put(d.id(),score);
-        }
-        return scores.keySet().stream().sorted(Comparator.comparingInt(scores::get).reversed()).limit(40).toList();
+    private static Integer position(List<String> ids,String id) {
+        int index=ids.indexOf(id);
+        return index<0?null:index+1;
     }
 
     static void fuse(Map<String,Double> scores, List<String> ranking) {
@@ -119,44 +111,48 @@ public class Knowledge {
     @GetMapping
     public Result search(@RequestParam("q") String query,
                          @RequestParam(value="patch",defaultValue=PATCH) String patch,
-                         @RequestParam(value="kind",defaultValue="") String kind) {
+                         @RequestParam(value="kind",defaultValue="") String kind,
+                         @RequestParam(value="keywordOnly",defaultValue="false") boolean keywordOnly) {
         if (query.length()>120 || normalize(query).isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入 1 至 120 字的检索内容");
-        if (!PATCH.equals(patch)) return new Result(patch,"unavailable",0,List.of());
+        if (!PATCH.equals(patch)) return new Result(patch,"unavailable",0,List.of(),Map.of());
         Catalog c = store.current();
-        return retrieve(c,query,kind,mentioned(c,normalize(query)));
+        return retrieve(c,query,kind,mentioned(c,normalize(query)),keywordOnly);
     }
 
     Result retrieve(Catalog c,String query,String kind,List<String> names) {
+        return retrieve(c,query,kind,names,false);
+    }
+
+    private Result retrieve(Catalog c,String query,String kind,List<String> names,boolean keywordOnly) {
         var all = docs(c);
         String q = normalize(query);
-        boolean antiGank = q.contains("防抓") || q.contains("防打野") || q.contains("怎么躲")
-            || q.contains("怎么防") || q.contains("绕后") || q.contains("来抓");
         var corpus = all.stream().filter(d -> kind.isBlank() || d.kind().equals(kind))
             .filter(d -> names.isEmpty() || names.get(0).equals(d.hero()))
             .filter(d -> names.size()<2 || names.get(1).equals(d.other())).toList();
-        if (corpus.isEmpty()) return new Result(PATCH,"empty",all.size(),List.of());
-        var lexical = keywords(corpus,q);
-        List<String> semantic = vectors.search(all,corpus,query);
-        var scores = new HashMap<String,Double>();
+        if (corpus.isEmpty()) return new Result(PATCH,"empty",all.size(),List.of(),Map.of());
+        var lexical=GuideRanking.lexical(corpus,q);
+        List<String> semantic=keywordOnly?List.of():vectors.search(all,corpus,query);
+        var scores=new HashMap<String,Double>();
         fuse(scores,lexical);
         fuse(scores,semantic);
-        for (Doc d : corpus) {
-            if ((antiGank && d.kind().equals("防抓"))
-                    || (q.contains("开团") && d.kind().equals("团战"))
-                    || (q.contains("接技能") && d.kind().equals("连招"))
-                    || q.contains(d.kind()) || (d.kind().equals("反选") && (q.contains("克制") || q.contains("拿谁打") || q.contains("谁打")))
-                    || (d.kind().equals("禁用") && q.contains("怕谁")))
-                scores.merge(d.id(),0.05,Double::sum);
-            if (d.kind().equals("对线") && names.size()>=2) {
-                scores.merge(d.id(),0.04,Double::sum);
-                for (String stage : List.of("三级","六级","开局","撤退"))
-                    if (q.contains(stage) && d.title().contains(stage)) scores.merge(d.id(),0.06,Double::sum);
-            }
+        var reasons=new HashMap<String,String>();
+        for (Doc d:corpus) {
+            var boost=GuideRanking.boost(d,q,names.size()>=2);
+            if (boost.weight()==0) continue;
+            reasons.put(d.id(),boost.reason());
+            scores.merge(d.id(),boost.weight(),Double::sum);
         }
-        var hits = corpus.stream().filter(d -> scores.containsKey(d.id()) || !names.isEmpty())
-            .sorted(Comparator.comparingDouble((Doc d) -> scores.getOrDefault(d.id(),0.0)).reversed())
+        var hits=corpus.stream().filter(d->scores.containsKey(d.id()) || !names.isEmpty())
+            .sorted(Comparator.comparingDouble((Doc d)->scores.getOrDefault(d.id(),0.0)).reversed())
             .limit(6).toList();
-        return new Result(PATCH,semantic.isEmpty() ? vectors.mode() : "hybrid",all.size(),hits);
+        var ranks=new LinkedHashMap<String,Rank>();
+        for (var hit:hits) {
+            String id=hit.id();
+            ranks.put(id,new Rank(position(lexical,id),position(semantic,id),
+                reasons.getOrDefault(id,scores.containsKey(id)?"":"英雄筛选")));
+        }
+        String mode=keywordOnly?"keyword":semantic.isEmpty()?vectors.mode():"hybrid";
+        return new Result(PATCH,mode,all.size(),hits,ranks);
     }
 }

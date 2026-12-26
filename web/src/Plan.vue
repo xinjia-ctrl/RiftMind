@@ -1,31 +1,28 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {hero} from './data'
-import {groups,positions,recommend,track,validPlan,type Plan} from './plan'
+import {groups,positions,recommend,track,validPlan,actionFor,formatMetric,metricNames,
+  baselineFor,performance,counted,average,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 
-const props=defineProps<{rows:Sample[];filter:string;storageKey:string}>()
+const props=defineProps<{rows:Sample[];filter:string;storageKey:string;queue:number}>()
 const plan=ref<Plan>()
+const history=ref<Plan[]>([])
 const error=ref(false)
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
+const custom=ref<Metric>()
 const groupId=(g:{champion:string;role:string})=>g.champion+'/'+g.role
 const label=(g:{champion:string;role:string})=>(hero(g.champion)?.name || g.champion)+' · '+positions[g.role]
+const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式'
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
+const profile=computed(()=>performance(group.value?.games??[]))
 const suggestion=computed(()=>group.value && recommend(group.value))
-const current=computed(()=>plan.value ?? suggestion.value)
-const format=(n:number)=>current.value?.metric==='gold' ? (n>0?'+':'')+n+' 金' : n+'/3 场'
-const total=computed(()=>plan.value?.results.reduce((sum,r)=>sum+r.value,0) ?? 0)
-const final=computed(()=>plan.value?.metric==='gold'?Math.round(total.value/3):total.value)
-const action=computed(()=>{
-  const p=current.value
-  if (!p) return ''
-  if (p.metric==='gold') return p.role==='JUNGLE' ?
-    '抓人前先选好下一组野怪，没找到机会就回到刷野路线。' :
-    '回城前先看下一波兵线的位置，减少回线时漏掉的兵。'
-  return p.role==='JUNGLE' ? '进河道前先看邻近两路线权，队友不能先到就留好退路。' :
-    '过河道前确认敌方打野最后出现的位置，没视野时保留位移。'
-})
+watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
+const current=computed(()=>plan.value ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
+const after=(p:Plan)=>average(p.metric,p.results.map(r=>r.value))
+const compare=(p:Plan)=>after(p)>p.baseline?'提高':after(p)===p.baseline?'持平':'下降'
+const historyKey=props.storageKey+'.history'
 function persist(next?:Plan) {
   try {
     if (next) localStorage.setItem(props.storageKey,JSON.stringify(next))
@@ -35,10 +32,19 @@ function persist(next?:Plan) {
   } catch {error.value=true}
 }
 function start() {
-  if (suggestion.value) persist({...suggestion.value,start:Date.now(),results:[]})
+  if(current.value && !plan.value) persist({...current.value,queue:props.queue,start:Date.now(),results:[]})
 }
 function end() {
-  if (confirm('清除本轮计划和进度？已加入画像的对局会保留。')) persist()
+  const p=plan.value
+  if(p?.results.length===3){
+    try {
+      const next=[p,...history.value.filter(h=>h.start!==p.start)].slice(0,12)
+      localStorage.setItem(historyKey,JSON.stringify(next))
+      history.value=next
+    }catch{error.value=true;return}
+  }else if(!confirm('清除本轮计划和进度？已加入画像的对局会保留。')) return
+  custom.value=undefined
+  persist()
 }
 function record(row:Sample) {
   if (!plan.value) return
@@ -46,47 +52,90 @@ function record(row:Sample) {
   if (next!==plan.value) persist(next)
 }
 try {
+  const saved=JSON.parse(localStorage.getItem(historyKey) || '[]')
+  if(Array.isArray(saved)) history.value=saved.filter((p:unknown)=>validPlan(p) && p.results.length===3).slice(0,12)
   const raw=localStorage.getItem(props.storageKey)
-  if (raw) {
-    const saved=JSON.parse(raw)
-    if (validPlan(saved)) {
-      plan.value=saved
-      for (const row of [...props.rows].reverse()) record(row)
-    } else error.value=true
+  if(raw){
+    const active=JSON.parse(raw)
+    if(validPlan(active)){
+      plan.value=active
+      for(const row of [...props.rows].reverse()) record(row)
+    }else error.value=true
   }
-} catch {error.value=true}
+}catch{error.value=true}
 defineExpose({record,plan})
 </script>
 
 <template>
-  <section>
-    <strong>三场训练计划</strong>
-    <select v-if="!plan && choices.length" :value="groupId(group)" aria-label="训练英雄与位置"
-      @change="selected=($event.target as HTMLSelectElement).value">
-      <option v-for="g in choices" :key="groupId(g)" :value="groupId(g)">{{ label(g) }} · {{ g.games.length }} 场</option>
-    </select>
-    <p v-if="error" role="alert">无法读写本机计划，进度可能未保存。<button @click="end">清除计划</button></p>
-    <template v-else-if="current">
-      <p><b>{{ label(current) }}</b>　{{ current.metric==='gold'?'提高 10 分钟平均经济差':'争取前 10 分钟零阵亡' }}</p>
-      <p>训练前最近 3 场{{ current.metric==='gold'?'平均落后 '+(-current.baseline)+' 金':'中有 '+current.baseline+' 场前 10 分钟零阵亡' }}。{{ action }}</p>
-      <template v-if="plan">
-        <p>已记录 {{ plan.results.length }}/3 场
-          <span v-for="r in plan.results" :key="r.id">{{ plan.metric==='gold'?format(r.value):r.value?'零阵亡':'有阵亡' }}</span>
-        </p>
-        <p v-if="plan.results.length===3" role="status">训练前 {{ format(plan.baseline) }} → 训练后 {{ format(final) }}，{{ final>plan.baseline?'有所提高':final===plan.baseline?'保持不变':'有所下降' }}。样本只有三场，可结合具体对局复盘。</p>
-        <small v-else>把开始后新开的同英雄、同位置对局加入画像即可更新。经济训练需要有对位数据。</small>
-        <button @click="end">{{ plan.results.length===3?'结束本轮':'取消计划' }}</button>
-      </template>
-      <button v-else @click="start">开始三场训练</button>
+  <section class="coach">
+    <div class="heading">
+      <h3>排位教练</h3>
+      <select v-if="choices.length" :value="groupId(group)" aria-label="训练英雄与位置"
+        @change="selected=($event.target as HTMLSelectElement).value">
+        <option v-for="g in choices" :key="groupId(g)" :value="groupId(g)">{{ label(g) }} · {{ g.games.length }} 场</option>
+      </select>
+      <small>{{mode(queue)}} · 最近 {{Math.min(group?.games.length??0,3)}} 场</small>
+    </div>
+    <template v-if="group">
+      <div class="tiles">
+        <button v-for="d in profile.dimensions" :key="d.metric" type="button"
+          :disabled="!!plan || !baselineFor(group,d.metric)" :aria-pressed="current?.metric===d.metric && current.role===group.role && current.champion===group.champion"
+          @click="custom=d.metric">
+          {{metricNames[d.metric]}}<b>{{d.value}}</b>
+          <small v-if="d.prior">此前三场 {{d.prior}}</small>
+          <small v-else>{{d.count}} 场有效{{group.role==='UTILITY' && ['cs','gold'].includes(d.metric)?' · 仅参考':''}}</small>
+        </button>
+        <div>我方史诗野怪占比<b>{{profile.total?Math.round(100*profile.won/profile.total)+'%':'暂无数据'}}</b>
+          <small>{{profile.total?profile.won+' / '+profile.total+' 次 · '+profile.known+' 场':'暂无归属记录'}}</small>
+        </div>
+      </div>
+      <details><summary>指标怎么算？</summary>
+        <small>经济和补刀差取 10 分钟采样，按本人减同位置对手计算。参团率取每场（击杀＋助攻）除以全队击杀，再求平均。队伍零击杀或缺数据时跳过。</small>
+        <small>只计归属明确的史诗野怪击杀事件，巢虫逐只计数。资源前零阵亡指该局所有这些事件前 60 秒内你都没有阵亡。时间先后不能证明你是否参团或导致丢资源。</small>
+        <small>旧画像缺少新指标时可在下方单局复盘中重新加入。推荐优先看最近三场中至少两场早期阵亡、至少两场资源前阵亡、平均落后至少 8 刀、经济落后、参团率低于 40%。阈值是训练建议，辅助不推荐补刀或经济训练。</small>
+      </details>
     </template>
-    <p v-else>还需加入 {{ 3-(group?.games.length || 0) }} 场同英雄、同位置且有 10 分钟数据的对局，才能生成计划。</p>
+    <p v-if="error" role="alert">本机计划读写失败，请检查浏览器存储。<button @click="end">处理当前计划</button></p>
+    <div v-else-if="current" class="practice">
+      <small>{{plan?'训练进行中':custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
+      <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
+      <p>{{actionFor(current.metric,current.role)}}</p>
+      <template v-if="plan">
+        <div class="rounds">
+          <span v-for="(r,i) in plan.results" :key="r.id">第 {{i+1}} 场 · {{counted(plan.metric)?r.value?'零阵亡':'有阵亡':formatMetric(plan.metric,r.value)}}</span>
+          <span v-for="n in 3-plan.results.length" :key="n">待记录</span>
+        </div>
+        <p v-if="plan.results.length===3" role="status">训练后 {{formatMetric(plan.metric,after(plan))}} · {{compare(plan)}}。仅比较两组三场，不能据此判断长期水平。</p>
+        <small v-else>已记录 {{plan.results.length}}/3 场。将开始后新开的同英雄、同位置、符合计划模式且指标有效的对局加入画像。</small>
+        <button class="btn" @click="end">{{plan.results.length===3?'归档本轮并查看新建议':'取消计划'}}</button>
+      </template>
+      <template v-else>
+        <button class="btn primary" @click="start">开始三场训练</button>
+        <button v-if="custom" @click="custom=undefined">恢复推荐</button>
+        <small>可以点击上方有三场完整数据的个人指标更换目标。</small>
+      </template>
+    </div>
+    <p v-else>还需加入 {{3-(group?.games.length??0)}} 场同英雄、同位置且有 10 分钟数据的对局，才能生成计划。</p>
+    <details v-if="history.length">
+      <summary>已完成的训练 · {{history.length}} 轮</summary>
+      <p v-for="h in history" :key="h.start">{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+    </details>
   </section>
 </template>
 <style scoped>
-section{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
-select{max-width:100%;font-size:14px;margin:4px 8px}
-button{color:var(--red);margin-top:8px;font-weight:600}
+.coach{margin-top:16px;border-top:1px solid var(--line);padding-top:14px;font-size:14px;line-height:1.65}
+.heading,.rounds{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h3,p{margin:6px 0}
+select{max-width:100%;background:white;padding:5px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.tiles>*{text-align:left;background:white;padding:12px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--ink);opacity:1}
+.tiles button:disabled{cursor:default}
+.tiles button[aria-pressed=true],.tiles button:enabled:hover{border-color:#24665a;background:#eff7f3}
+.tiles b{display:block;font-size:21px;color:#225d56;font-variant-numeric:tabular-nums}
 small{display:block;color:var(--quiet)}
-p{margin-top:6px}
-span{display:inline-block;background:var(--paper);margin-left:8px;padding:2px 8px;font-size:13px}
+summary{cursor:pointer;color:var(--red)}
+.practice{padding:14px 16px;margin:12px 0;background:var(--paper);border-left:3px solid #225d56}
+.practice button{margin:8px 12px 6px 0}
+.rounds span{background:white;padding:5px 10px;border-radius:4px}
+@media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles>*{padding:8px}}
 </style>

@@ -33,7 +33,21 @@ export function biggestDrop(points:Point[]) {
   return d ? {interval:clock(d.a.seconds)+'–'+clock(d.b.seconds),drop:d.drop} : null
 }
 
-export type Sample={hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
+export type Sample={queue?:number;csDiff?:number|null;kp?:number|null;objectives?:number;secured?:number;exposed?:boolean;hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
+export function participation(game:{roster?:Roster;player?:number}) {
+  const roster=game.roster, me=roster?.[game.player??0]
+  if(!roster || !me?.team || me.score?.kills==null || me.score.assists==null) return null
+  const team=Object.values(roster).filter(p=>p.team===me.team)
+  if(team.length!==5 || team.some(p=>p.score?.kills==null)) return null
+  const kills=team.reduce((n,p)=>n+p.score!.kills!,0)
+  const joined=me.score.kills+me.score.assists
+  return kills>0 && joined<=kills ? Math.round(100*joined/kills) : null
+}
+export function resources(report:Report,player:number,roster:Roster){
+  const events=report.events.filter(e=>e.kind!=='DEATH' && side(e,player,roster)!=='归属未知')
+  return {objectives:events.length,secured:events.filter(e=>side(e,player,roster)==='我方').length,
+    exposed:events.some(e=>report.deaths.some(t=>t<e.seconds && e.seconds-t<=60))}
+}
 export function mergeSamples(rows:Sample[],sample:Sample) {
   return [sample,...rows.filter(r=>r.id!==sample.id)].sort((a,b)=>b.started-a.started).slice(0,50)
 }

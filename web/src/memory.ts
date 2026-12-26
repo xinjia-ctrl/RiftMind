@@ -1,8 +1,10 @@
-import type {Sample} from './timeline'
+import {participation,type Sample,type Roster} from './timeline.ts'
+import {average,validPlan,type Plan} from './plan.ts'
 
-type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number}
-export type Observation={early:boolean;gap:number|null;multi:number}
-export type Memory={champion:string;role:string;games:number;early:number;compared:number;gap:number|null}
+type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;queue?:number;player?:number;roster?:Roster}
+export type Observation={csDiff?:number|null;objectives?:number;secured?:number;exposed?:boolean;early:boolean;gap:number|null;multi:number}
+export type Memory={champion:string;role:string;games:number;early:number;compared:number;gap:number|null;
+  windows?:{recentEarly:number;priorEarly:number;recentGold:number|null;priorGold:number|null;multi:number}}
 
 function stats(games:Sample[]) {
   const gaps=games.flatMap(g=>g.gap==null?[]:[g.gap])
@@ -24,7 +26,15 @@ export function recall(groups:{champion:string;role:string;games:Sample[]}[],cur
     if(!matched.length) return []
     const start=Math.min(...matched.map(g=>g.started))
     const past=games.filter(g=>!ids.has(g.id) && g.started<start).slice(0,10)
-    return past.length?[{champion,role,...stats(past)}]:[]
+    if(!past.length) return []
+    const summary:Memory={champion,role,...stats(past)}
+    const {recent,prior}=trend(past)
+    if(prior) summary.windows={
+      recentEarly:recent.early,priorEarly:prior.early,
+      recentGold:recent.compared===3?recent.gap:null,priorGold:prior.compared===3?prior.gap:null,
+      multi:past.filter(g=>g.multi>0).length
+    }
+    return [summary]
   })
 }
 
@@ -35,6 +45,26 @@ export function samplesForReport(rows:{number:number;sample?:Observation|null}[]
     if(!sample || !game || game.mapId!==11 || seen.has(game.id)) return []
     seen.add(game.id)
     const {id,started,champion,role}=game
-    return [{id,started,champion,role,hasTen:true,early:sample.early,gap:sample.gap,multi:sample.multi}]
+    return [{id,started,champion,role,hasTen:true,early:sample.early,gap:sample.gap,multi:sample.multi,
+      queue:game.queue,kp:participation(game),csDiff:sample.csDiff,objectives:sample.objectives,secured:sample.secured,exposed:sample.exposed}]
   }).sort((a,b)=>a.started-b.started)
+}
+
+export function trainingSummary(plan:Plan|undefined,current:Game[]) {
+  if(!plan || !validPlan(plan) || !current.some(g=>g.mapId===11 && g.champion===plan.champion &&
+    g.role===plan.role && (!plan.queue || plan.queue===g.queue))) return
+  const {champion,role,metric,baseline,results}=plan
+  const count=results.length
+  return {champion,role,metric,baseline,count,after:count===3?average(metric,results.map(r=>r.value)):null}
+
+}
+
+export type Lesson={number:number;kind:string;hero:string;exercise:string}
+export function rememberLesson(previous:Lesson[],exercise:string,card?:{number:number;hero:string;source:string}) {
+  if(!card) return previous
+  const category=card.source.split('/')[1]
+  const kind=category==='vs'?'对线':category
+  if(!['打法','连招','团战','出装','对线'].includes(kind)) return previous
+  return [{number:card.number,hero:card.hero,kind,exercise},
+    ...previous.filter(l=>l.number!==card.number || l.kind!==kind)].slice(0,3)
 }

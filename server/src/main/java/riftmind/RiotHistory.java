@@ -58,7 +58,10 @@ public class RiotHistory {
     }
     private final Recent<PlayerMatch,Game> gamesByPlayer=new Recent<>();
     private final Recent<String,List<Game>> snapshots=new Recent<>();
-    synchronized List<Game> snapshot(String key) { return snapshots.get(key); }
+    @Autowired(required=false) private ReviewRedis shared;
+    synchronized List<Game> snapshot(String key) {
+        return shared==null?snapshots.get(key):shared.lookup(key);
+    }
     private final Recent<ReviewQuery,MatchReview> timelines=new Recent<>();
 
     @Autowired
@@ -137,7 +140,8 @@ public class RiotHistory {
                 }
             }
             String snapshot=UUID.randomUUID().toString();
-            snapshots.put(snapshot,List.copyOf(games));
+            if (shared!=null) shared.cache(snapshot,games);
+            else snapshots.put(snapshot,List.copyOf(games));
             return Map.of("games",games,"skipped",skipped,"snapshot",snapshot);
         });
     }

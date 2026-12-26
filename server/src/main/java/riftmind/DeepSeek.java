@@ -148,6 +148,7 @@ public class DeepSeek {
                 Map.of("role","system","content",system),Map.of("role","user","content",JSON.writeValueAsString(data)))));
         if (!slot.tryAcquire()) return error("已有云端分析正在进行，请稍后再试。");
         try {
+            if (Thread.currentThread().isInterrupted()) return error("请求已中断。");
             var reply=transport.post(body);
             if (reply.status()!=200) return error(switch (reply.status()) {
                 case 401,403 -> "请检查 DeepSeek 密钥和权限。";

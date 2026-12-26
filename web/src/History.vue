@@ -6,6 +6,10 @@ import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Roster} from './timeline'
 import Background from './Background.vue'
+import ConversationList from './ConversationList.vue'
+const conversations=ref<InstanceType<typeof ConversationList>>()
+const reviewAgent=ref<InstanceType<typeof ReviewAgent>>()
+import ReviewStats from './ReviewStats.vue'
 import ReviewAgent from './ReviewAgent.vue'
 import Profile from './Profile.vue'
 const profile=ref<InstanceType<typeof Profile>>()
@@ -46,6 +50,8 @@ const remember=ref(false)
 const added=ref(0)
 const last=ref('')
 const progress=ref('')
+const collecting=ref(false)
+const collection=ref('')
 const reviews=ref<InstanceType<typeof Review>[]>([])
 let timer:ReturnType<typeof setTimeout>|undefined
 let running:AbortController|undefined
@@ -58,6 +64,7 @@ function stop() {
 onUnmounted(stop)
 function clear() {
   stop()
+  collection.value=''
   remember.value=false
   added.value=0
   result.value=undefined
@@ -66,6 +73,42 @@ function clear() {
   error.value=last.value=''
 }
 watch([riotId,queue],clear,{flush:'sync'})
+async function collectGames(){
+  if(busy.value || auto.value || !result.value || !profile.value) return
+  const controller=new AbortController()
+  running=controller
+  busy.value=collecting.value=true
+  collection.value=''
+  let saved=0,skipped=0
+  const selected=result.value.games.filter(g=>g.mapId===11 && g.player>=1 && g.player<=10)
+    .sort((a,b)=>a.started-b.started)
+  const jobs=selected.map(game=>async(signal:AbortSignal)=>{
+    const review=reviews.value.find(r=>r.gameId===game.id)
+    if(!review || !profile.value || profile.value.rows.some(r=>r.id===game.id && r.queue!=null)){
+      skipped++
+      return
+    }
+    const failed=await review.inspect()
+    if(signal.aborted) return
+    const row=review.sample
+    if(!failed && row && eligibleSample(row,profile.value.rows.filter(g=>g.id!==row.id),Date.now())){
+      profile.value.add(row)
+      if(profile.value.rows.some(g=>g.id===row.id && g.queue!=null)) saved++
+      else skipped++
+    }else skipped++
+    return failed
+  })
+  try{
+    const failure=await runQueue(jobs,controller.signal,n=>{progress.value='读取时间线 '+n+'/'+jobs.length})
+    if(running===controller){
+      const reason=controller.signal.aborted?'已停止。':failure?.status===429?'Riot 已限流，请稍后重试。':failure?'时间线服务不可用。':''
+      collection.value=reason+'已新增或更新 '+saved+' 场，跳过 '+skipped+' 场（已有记录、读取失败或数据不完整）。'
+    }
+  }catch{collection.value='读取中断，已保存的对局仍保留。'}
+  finally{
+    if(running===controller){running=undefined;collecting.value=busy.value=false;progress.value=''}
+  }
+}
 function start() {
   if (busy.value || !riotId.value.trim()) return
   auto.value=true
@@ -78,6 +121,7 @@ async function search() {
   running=controller
   busy.value=true
   error.value=''
+  collection.value=''
   let wait=interval
   const timeout=setTimeout(()=>controller.abort('timeout'),55000)
   try {
@@ -155,16 +199,26 @@ async function search() {
     <small v-if="remember" role="status">每轮只收录有效且未保存的峡谷对局。本轮新增 {{ added }} 场。</small>
     <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'页面同步仅在本页面运行，默认不自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
     <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
+    <ReviewStats />
+    <ConversationList v-if="riotId.trim()" ref="conversations" :account="riotId" :games="result?.games ?? []"
+      @resume="reviewAgent?.resume($event)" />
     <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
     <p role="alert" v-if="error">{{ error }}</p>
+    <div v-if="summary" ref="trainingBox">
+      <div v-if="result?.games.some(g=>g.mapId===11)" class="collect">
+        <button v-if="collecting" class="btn" @click="stop">停止批量读取</button>
+        <button v-else class="btn" :disabled="busy || auto" @click="collectGames">批量加入画像</button>
+        <small>读取本页峡谷对局的时间线，补齐旧记录并更新训练进度。仅保存在本浏览器，不调用 DeepSeek。</small>
+        <small v-if="collection" role="status">{{collection}}</small>
+      </div>
+      <Profile ref="profile" :queue="queue" :account="riotId" />
+    </div>
     <div ref="reviewBox" v-if="result">
-      <ReviewAgent v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :snapshot="result.snapshot"
-        :scope="result.games.map(g=>g.id).join(',')" :games="result.games" :saved="profile?.rows ?? []"
+      <ReviewAgent ref="reviewAgent" :account="riotId" @saved="conversations?.refresh()" v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :key="JSON.stringify([riotId,queue])" :snapshot="result.snapshot"
+        :scope="result.games.map(g=>g.id).join(',')" :plan="profile?.active" :games="result.games" :saved="profile?.rows ?? []"
         @remember="profile?.add($event)" />
     </div>
-    <div v-if="summary" ref="trainingBox">
-      <Profile ref="profile" :account="riotId" />
-    </div>
+
     <template v-if="result">
       <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
       <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
@@ -184,13 +238,16 @@ async function search() {
             @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
         </div>
         <Scoreboard v-if="g.roster?.[g.player]?.score" :game="g" />
-        <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id)" @save-profile="profile?.add($event)" />
+        <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id && r.queue!=null)" @save-profile="profile?.add($event)" />
       </article>
     </template>
   </section>
 </template>
 
 <style scoped>
+.collect{margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.collect button{background:#225d56;color:white}
+.collect small{margin:0}
 .sync{border:1px solid var(--line);padding:8px 12px;color:var(--red)}
 form,.player{display:flex;gap:12px;align-items:center}
 form{flex-wrap:wrap;margin-bottom:12px}

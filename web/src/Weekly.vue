@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from 'vue'
-import {weekly,positions} from './plan'
+import {weekly,positions,metricNames} from './plan'
 import type {Sample} from './timeline'
 import {hero} from './data'
 const props=defineProps<{rows:Sample[];filter:string}>()
@@ -28,7 +28,7 @@ const signed=(n:number)=>(n>0?'+':'')+n
           <small>此前 {{ g.prior.gold==null?'无数据':signed(g.prior.gold)+' 金' }}（{{ g.prior.compared }} 场）· {{ g.goldDelta==null?'样本不足':signed(g.goldDelta)+' 金' }}</small>
         </div>
       </div>
-      <p v-if="g.focus">根据近 7 天最后三场，下一轮建议{{ g.focus.metric==='gold'?'缩小 10 分钟经济落后':g.focus.baseline===3?'保持前 10 分钟零阵亡':'优先减少前 10 分钟阵亡' }}。</p>
+      <p v-if="g.focus">根据近 7 天最后三场，下一轮建议关注「{{metricNames[g.focus.metric]}}」。</p>
       <p v-else>近 7 天再积累 {{ 3-g.recent.games.length }} 场同英雄同位置对局，就能给出训练方向。</p>
       <details>
         <summary>核对两期对局</summary>

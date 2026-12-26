@@ -5,14 +5,57 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import riftmind.RiotHistory.*;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 final class ReviewAgentTest {
+    private static void archive() throws Exception {
+        var path=java.nio.file.Files.createTempFile("review-test-", ".sqlite");
+        try {
+            var metrics=new ReviewMetrics(path.toString());
+            for(int i=0;i<105;i++) {
+                var run=new ReviewMetrics.Run();
+                if(i>=85) run.outcome="完成";
+                run.steps.add(new ReviewMetrics.Step("选择",12,true,true,10,2));
+                metrics.record(run,true);
+            }
+            for(int i=0;i<21;i++) metrics.evaluate();
+            var stored=metrics.snapshot();
+            assertEquals("sqlite",stored.storage());
+            assertEquals(100,stored.requests());
+            assertEquals(20,stored.latest().completed());
+            assertEquals(20,stored.prior().requests());
+            assertEquals(0,stored.prior().completed());
+            assertEquals(1000,stored.input());
+            assertEquals(20,stored.evaluations().size());
+            assertEquals(stored,new ReviewMetrics(path.toString()).snapshot());
+            try(var db=java.sql.DriverManager.getConnection("jdbc:sqlite:"+path); var s=db.createStatement();
+                var rows=s.executeQuery("SELECT COUNT(*) FROM review_log")) {
+                assertTrue(rows.next());
+                assertEquals(120,rows.getInt(1));
+            }
+            var fallback=new ReviewMetrics(path.resolve("missing.sqlite").toString());
+            fallback.record(new ReviewMetrics.Run(),false);
+            assertEquals("unavailable",fallback.snapshot().storage());
+            assertEquals(1,fallback.snapshot().requests());
+        } finally { java.nio.file.Files.deleteIfExists(path); }
+    }
+
     static Game game(String id,String champion,boolean win) {
         return new Game(id,100,1500,420,champion,"","JUNGLE",win,2,1,3,180,1,6,11,Map.of());
     }
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
         assertTrue(ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
         assertEquals(List.of("时间线"),ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
+        archive();
+        var suite=ReviewEvaluation.checks();
+        assertEquals(12,suite.size());
+        for (var check:suite) assertTrue(check.passed(),check.name());
+        var window=new ReviewMetrics();
+        for (int i=0;i<101;i++) window.record(new ReviewMetrics.Run(),false);
+        assertEquals(100,window.snapshot().requests());
+        assertEquals(10,window.snapshot().recent().size());
         regression(store,knowledge);
         retrieval(store,knowledge);
         var reads=new AtomicInteger();
@@ -51,10 +94,122 @@ final class ReviewAgentTest {
         assertEquals(2,reads.get());
         assertTrue(events.contains("event: done") && events.contains("第2场") && events.contains("[45,15]"));
         assertFalse(events.contains("JP1_") || events.contains("secret"));
+        var stats=agent.metrics().getBody();
+        assertEquals(3,stats.requests());
+        assertEquals(1,stats.completed());
+        assertEquals(1,stats.fallbacks());
+        assertEquals(3,stats.tools());
+        assertEquals(2,stats.models());
+        assertEquals(90,stats.input());
+        assertEquals(30,stats.output());
+        assertEquals(0,stats.missing());
+        var payload=MockMvcBuilders.standaloneSetup(agent).build()
+            .perform(get("/api/v1/coach/agent/metrics")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(payload.contains("训练规划") && payload.contains("checks"));
+        assertFalse(payload.contains("secret") || payload.contains("JP1_") || payload.contains("赵信"));
+        assertThrows(IOException.class,()->agent.run(new ReviewAgent.Query("expired","问题"),new OutputStream(){
+            public void write(int b) throws IOException { throw new IOException(); }
+        }));
+        assertEquals(1,agent.metrics().getBody().interrupted());
         out.reset();
         agent.run(new ReviewAgent.Query("secret","我最近为什么输？下一场优先练什么？"),out);
         assertTrue(out.toString().contains("回退"));
         assertEquals(2,reads.get());
+        progressive(store,knowledge,riot,reads);
+    }
+
+    private static void progressive(CatalogStore store,Knowledge knowledge,RiotHistory riot,AtomicInteger reads) throws Exception {
+        var json=tools.jackson.databind.json.JsonMapper.builder().build();
+        var allowed=List.of("时间线");
+        for (var raw:List.of("""
+            {"action":"时间线","id":"JP1_1"}""","""
+            {"action":"写入","action":"时间线"}""","""
+            {"action":"时间线"} {}""","""
+            {"action":"结束"}"""))
+            assertEquals("",ReviewTools.decision(raw,allowed));
+        var queue=new ArrayDeque<String>();
+        var requests=new ArrayList<String>();
+        var model=new DeepSeek(store,knowledge,body->{
+            assertFalse(body.contains("secret") || body.contains("JP1_"));
+            requests.add(body);
+            assertFalse(queue.isEmpty(),"超出调用预算");
+            String next=queue.remove();
+            String content=json.writeValueAsString(switch(next) {
+                case "练习" -> Map.of("choice",1);
+                case "第二项" -> Map.of("choice",2);
+                default -> Map.of("action",next);
+            });
+            return new DeepSeek.Reply(200,json.writeValueAsString(Map.of("choices",
+                List.of(Map.of("message",Map.of("content",content))))));
+        });
+        var agent=new ReviewAgent(riot,store,knowledge,model);
+        var out=new ByteArrayOutputStream();
+        var query=new ReviewAgent.Query("secret","赵信经济差怎么改善",null,true);
+        reads.set(0);
+        queue.addAll(List.of("胜负对比","时间线","英雄攻略","第二项"));
+        var mvc=MockMvcBuilders.standaloneSetup(agent).build();
+        var pending=mvc.perform(post("/api/v1/coach/agent").contentType("application/json")
+            .with(req->{req.setLocalPort(8098); return req;})
+            .header("Host","127.0.0.1:8098").header("Origin","http://127.0.0.1:8098")
+            .header("X-RiftMind-Cloud","1").content(json.writeValueAsString(query)))
+            .andExpect(request().asyncStarted()).andReturn();
+        var response=mvc.perform(asyncDispatch(pending)).andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/event-stream")).andReturn().getResponse();
+        String stream=response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(4,agent.metrics().getBody().missing());
+        assertEquals("ReAct",agent.metrics().getBody().recent().get(0).mode());
+        assertEquals(4,stream.lines().filter("event: usage"::equals).count(),stream);
+        assertFalse(stream.contains("secret") || stream.contains("JP1_"));
+        var progress=Arrays.stream(stream.split("\n\n")).filter(e->e.startsWith("event: agent\n"))
+            .map(e->json.readValue(e.split("data: ",2)[1],ReviewAgent.Progress.class)).toList();
+        assertEquals(List.of("战绩分析","时间线核对","战术分析","训练规划"),
+            progress.stream().map(ReviewAgent.Progress::role).toList());
+        assertTrue(progress.get(1).detail().contains("1 / 2"));
+        assertTrue(progress.get(3).detail().contains("第3场"));
+        assertTrue(stream.contains("event: citation\ndata: 3\n"));
+        assertTrue(stream.contains("event: done\ndata: \"第3场"));
+        assertEquals(4,requests.size(),stream);
+        assertTrue(requests.get(1).contains("胜局无样本"));
+        assertTrue(requests.get(2).contains("5:31") && requests.get(2).contains("时间线不可用"));
+        assertTrue(requests.get(3).contains("候选练习"));
+        assertTrue(stream.contains("event: citation") && stream.contains("event: done"));
+        assertEquals(2,reads.get());
+        out.reset();
+        queue.addAll(List.of("时间线","时间线","练习"));
+        agent.run(query,out);
+        assertEquals(4,reads.get());
+        assertTrue(queue.isEmpty() && out.toString().contains("保留已有证据"));
+        out.reset();
+        queue.addAll(List.of("英雄攻略","练习"));
+        agent.run(query,out);
+        assertTrue(queue.isEmpty() && out.toString().contains("回退") && !out.toString().contains("event: card"));
+        out.reset();
+        queue.addAll(List.of("胜负对比","结束","练习"));
+        agent.run(new ReviewAgent.Query("secret","赵信胜负对比",null,true),out);
+        assertTrue(queue.isEmpty() && out.toString().contains("结束取证") && out.toString().contains("event: done"));
+        assertTrue(out.toString().contains("本次未调度") && out.toString().contains("无攻略引用"));
+        assertFalse(out.toString().contains("event: citation") || out.toString().contains("event: card"));
+        assertEquals(4,reads.get());
+        out.reset();
+        var jobs=new ReviewJobs(agent);
+        try {
+            int before=requests.size();
+            queue.addAll(List.of("胜负对比","时间线","英雄攻略","第二项"));
+            var task=new ReviewJobs.Submit(UUID.randomUUID(),query);
+            jobs.enqueue(task);
+            var page=ReviewJobsTest.await(jobs,task,"done");
+            assertEquals(4,page.events().stream().filter(e->e.type().equals("usage")).count());
+            assertEquals(page,jobs.enqueue(task));
+            var last=jobs.read(new ReviewJobs.Cursor(task.id(),page.next()-1),false);
+            assertEquals("done",last.events().get(0).type());
+            assertEquals(before+4,requests.size());
+            assertTrue(queue.isEmpty());
+        } finally { jobs.destroy(); }
+        var failed=new DeepSeek(store,knowledge,body->new DeepSeek.Reply(429,""));
+        var selection=new ReviewTeam.Training(failed).ask(new ReviewTeam.TrainingTask(
+            "怎么练",List.of(),new ReviewAgent.Report("",List.of(),""),List.of(),null,""));
+        assertFalse(selection.error().isEmpty());
     }
 
     private static Game sample(String id,boolean win,int deaths) {
@@ -62,6 +217,17 @@ final class ReviewAgentTest {
     }
 
     static void regression(CatalogStore store,Knowledge knowledge) throws Exception {
+        var g=new Game("JP1_8",100,1500,420,"Gnar","","TOP",true,2,1,3,180,1,6,11,
+            Map.of(1,new Pick("Gnar",100),6,new Pick("Camille",200)));
+        var evidence=new MatchReview(List.of(new MatchReview.Point(600,3000,60,0,100,-8)),List.of(600),List.of(
+            new MatchReview.Event(660,"DRAGON",1,0,List.of(),null,null),
+            new MatchReview.Event(915,"RIFTHERALD",6,200,List.of(),null,null),
+            new MatchReview.Event(990,"HORDE",0,0,List.of(),null,null)));
+        assertEquals(new ReviewAgent.Observation(false,100,0,-8,2,1,true),ReviewAgent.observe(g,evidence));
+        assertTrue(new ReviewMemory.Training("Gnar","TOP","cs",-8,3,0).valid());
+        assertTrue(new ReviewMemory.Training("Gnar","TOP","ready",1,3,3).valid());
+        assertFalse(new ReviewMemory.Training("Gnar","TOP","kp",101,3,100).valid());
+        assertFalse(new ReviewMemory.Training("Gnar","UTILITY","cs",-8,3,0).valid());
         var win=sample("JP1_2",true,0);
         var loss=sample("JP1_3",false,6);
         var other=sample("JP1_4",true,3);
@@ -101,8 +267,8 @@ final class ReviewAgentTest {
         assertTrue(events.contains("回看此前 30 秒"));
         assertTrue(events.contains("event: citation\ndata: 3") && events.contains("XinZhao/打法"));
         assertTrue(events.indexOf("读取第3场时间线")<events.indexOf("event: card"));
-        assertEquals(new ReviewAgent.Observation(false,411,0),report.rows().get(0).sample());
-        assertEquals(new ReviewAgent.Observation(true,-390,0),report.rows().get(1).sample());
+        assertEquals(new ReviewAgent.Observation(false,411,0,null,0,0,false),report.rows().get(0).sample());
+        assertEquals(new ReviewAgent.Observation(true,-390,0,null,0,0,false),report.rows().get(1).sample());
         assertNull(report.rows().get(2).sample());
         assertNull(ReviewAgent.observe(loss,new MatchReview(
             List.of(new MatchReview.Point(600,3000,60,50,-390,null)),List.of(),List.of())));
@@ -129,6 +295,40 @@ final class ReviewAgentTest {
             new ReviewAgent.Memory("XinZhao","JUNGLE",3,2,3,-100)),out);
         assertTrue(out.toString().contains("已召回") && out.toString().contains("每次过河前"));
         assertTrue(out.toString().contains("胜局 2 场，场均阵亡 1.5 次"));
+        var windows=new ReviewMemory.Windows(2,0,-180,20,2);
+        var past=new ReviewAgent.Memory("XinZhao","JUNGLE",6,2,6,-80,windows);
+        assertTrue(past.valid() && past.frequentEarly());
+        assertFalse(new ReviewAgent.Memory("XinZhao","JUNGLE",6,1,6,-80,windows).valid());
+        assertFalse(new ReviewAgent.Memory("XinZhao","JUNGLE",6,2,4,-80,windows).valid());
+        var training=new ReviewMemory.Training("XinZhao","JUNGLE","gold",-200,3,80);
+        var previous=new ReviewMemory.Previous(3,"团战");
+        var requests=new AtomicInteger();
+        var linked=new ReviewAgent(riot,store,knowledge,new DeepSeek(store,knowledge,body->{
+            assertTrue(body.contains("再前三场") && body.contains("训练后 80 金") && body.contains("第3场 · 团战"));
+            assertFalse(body.contains("JP1_") || body.contains("secret") || body.contains("第2场"));
+            String reply=requests.incrementAndGet()==1?"{\"tools\":[\"时间线\"]}":"{\"choice\":1}";
+            return new DeepSeek.Reply(200,tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(
+                Map.of("choices",List.of(Map.of("message",Map.of("content",reply))))));
+        }));
+        for (var bad:List.of(
+                new ReviewAgent.Query("secret","赵信",past,false,training,new ReviewMemory.Previous(1,"团战")),
+                new ReviewAgent.Query("secret","赵信",past,false,training,new ReviewMemory.Previous(3,"任意指令")),
+                new ReviewAgent.Query("secret","赵信",past,false,training,new ReviewMemory.Previous(99,"团战")),
+                new ReviewAgent.Query("secret","赵信",past,false,new ReviewMemory.Training("XinZhao","TOP","safe",1,3,2),previous),
+                new ReviewAgent.Query("secret","赵信",past,false,new ReviewMemory.Training("XinZhao","JUNGLE","safe",1,2,2),previous))) {
+            out.reset();
+            linked.run(bad,out);
+            assertTrue(out.toString().contains("未调用云端"));
+        }
+        assertEquals(0,requests.get());
+        out.reset();
+        var mapper=tools.jackson.databind.json.JsonMapper.builder().build();
+        var query=new ReviewAgent.Query("secret","请结合这场的时间线和上次练习方向，给我下局能验证的练习。",past,false,training,previous);
+        linked.run(mapper.readValue(mapper.writeValueAsString(query),ReviewAgent.Query.class),out);
+        assertEquals(2,requests.get(),out.toString());
+        assertTrue(out.toString().contains("XinZhao/团战") && out.toString().contains("对照训练前均值 -200 金"));
+        assertTrue(out.toString().contains("对比两次进场"));
+        assertFalse(out.toString().contains("第2场"));
     }
 
     static void retrieval(CatalogStore store,Knowledge knowledge) {

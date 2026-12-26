@@ -1,0 +1,59 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {reviewEvents,receiptKey,restoreReceipt,cancelReview} from './src/reviewJobs.ts'
+
+const signal=new AbortController().signal
+function mock(t,results){
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    calls.push([path.split('/jobs')[1],JSON.parse(options.body)])
+    const result=results.shift()
+    if(result instanceof Error) throw result
+    if(typeof result==='number') return new Response('',{status:result})
+    return Response.json(result)
+  })
+  return calls
+}
+const partial={state:'running',next:1,events:[{type:'step',data:'规划'}]}
+const done={state:'done',next:2,events:[{type:'done',data:'练习'}]}
+async function collect(query,delays=[]){
+  const rows=[]
+  for await(const event of reviewEvents('id',query,signal,()=>{},async ms=>{delays.push(ms)})) rows.push(event)
+  return rows
+}
+test('丢失提交回执及读取失败只重读，游标不回退，事件不重复',async t=>{
+  const calls=mock(t,[Error('断线'),partial,503,done])
+  const query={question:'复盘'}
+  assert.deepEqual(await collect(query),[...partial.events,...done.events])
+  assert.deepEqual(calls,[['',{id:'id',query}],['/read',{id:'id',after:0}],['/read',{id:'id',after:1}],['/read',{id:'id',after:1}]])
+})
+test('恢复从头读取原任务，不创建新任务；停止任务走单独接口',async t=>{
+  const calls=mock(t,[{...done,events:[...partial.events,...done.events]},done])
+  assert.equal((await collect(undefined)).length,2)
+  await cancelReview('id')
+  assert.deepEqual(calls.map(c=>c[0]),['/read','/cancel'])
+})
+test('退避重试有上限，4xx 与非法游标不重试',async t=>{
+  const calls=mock(t,[500,502,503,500,429,{...partial,next:2}])
+  const delays=[]
+  await assert.rejects(collect({},delays))
+  assert.deepEqual(delays,[500,1000,2000])
+  await assert.rejects(collect({}),e=>e.status===429)
+  await assert.rejects(collect(undefined),/游标/)
+  assert.equal(calls.length,6)
+})
+test('任务入口隔离账号、参与者和场次顺序，10 分钟后失效',t=>{
+  const g={id:'JP1_1',player:3},other={id:'JP1_2',player:4}
+  const key=receiptKey(' a#jp ',[g,other])
+  assert.notEqual(key,receiptKey('b#jp',[g,other]))
+  assert.notEqual(key,receiptKey('a#jp',[other,g]))
+  assert.notEqual(key,receiptKey('a#jp',[{...g,player:4},other]))
+  const job={id:'id',react:true,started:Date.now()}
+  const store=new Map([[key,JSON.stringify(job)]])
+  globalThis.sessionStorage={getItem:k=>store.get(k),removeItem:k=>store.delete(k)}
+  t.after(()=>{delete globalThis.sessionStorage})
+  assert.deepEqual(restoreReceipt(key),job)
+  store.set(key,JSON.stringify({...job,started:Date.now()-600001}))
+  assert.equal(restoreReceipt(key),undefined)
+  assert.equal(store.size,0)
+})
