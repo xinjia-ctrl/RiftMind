@@ -15,6 +15,7 @@ public class RetrievalEvaluation {
         checkFusion(store,env);
         checkQueryVectors();
         checkChannels();
+        checkPipeline();
         int n=0,first=0,top3=0;
         double rr=0;
         for (String line:Files.readAllLines(Path.of("../knowledge/cases.tsv"))) {
@@ -74,6 +75,24 @@ public class RetrievalEvaluation {
         assertThrows(java.io.IOException.class,()->retry.get("青钢影"));
         assertEquals("ok",retry.get("青钢影").orElseThrow());
         assertEquals(2,attempts.get());
+    }
+
+    private static void checkPipeline() {
+        var docs=java.util.stream.IntStream.range(0,8)
+            .mapToObj(i->new Knowledge.Doc("d"+i,i==7?"团战":"打法","Gnar",null,"","")).toList();
+        var ranks=new RetrievalChannels.Rankings(List.of("d5","d3"),List.of("outside","d3"));
+        var general=RetrievalPipeline.process(docs,ranks,"开团",0);
+        // A boost alone may qualify a guide. A channel cannot inject a document outside the scope.
+        assertEquals(List.of(docs.get(7),docs.get(3),docs.get(5)),general.hits());
+        assertEquals(new Knowledge.Rank(null,null,"问题类型 · 团战"),general.ranks().get("d7"));
+        assertEquals(new Knowledge.Rank(2,2,""),general.ranks().get("d3"));
+
+        var empty=new RetrievalChannels.Rankings(List.of(),List.of());
+        var named=RetrievalPipeline.process(docs,empty,"纳尔",1);
+        assertEquals(docs.subList(0,6),named.hits());
+        assertEquals(named.hits().stream().map(Knowledge.Doc::id).toList(),List.copyOf(named.ranks().keySet()));
+        assertEquals(new Knowledge.Rank(null,null,"英雄筛选"),named.ranks().get("d3"));
+        assertTrue(RetrievalPipeline.process(docs,empty,"未知",0).hits().isEmpty());
     }
 
     private static void checkChannels() throws Exception {

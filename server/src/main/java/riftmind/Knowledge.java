@@ -108,15 +108,6 @@ public class Knowledge implements AutoCloseable {
         return List.copyOf(ids);
     }
 
-    private static Integer position(List<String> ids,String id) {
-        int index=ids.indexOf(id);
-        return index<0?null:index+1;
-    }
-
-    static void fuse(Map<String,Double> scores, List<String> ranking) {
-        for (int i=0;i<ranking.size();i++) scores.merge(ranking.get(i),1.0/(60+i+1),Double::sum);
-    }
-
     public Result search(String query,String patch,String kind,boolean keywordOnly) {
         if (query.length()>120 || normalize(query).isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入 1 至 120 字的检索内容");
@@ -138,28 +129,8 @@ public class Knowledge implements AutoCloseable {
         if (corpus.isEmpty()) return new Result(PATCH,"empty",all.size(),List.of(),Map.of());
         var request=new RetrievalChannels.Request(all,corpus,query,q);
         var rankings=channels.rank(request,keywordOnly || !vectors.enabled());
-        var lexical=rankings.keyword();
-        var semantic=rankings.vector();
-        var scores=new HashMap<String,Double>();
-        fuse(scores,lexical);
-        fuse(scores,semantic);
-        var reasons=new HashMap<String,String>();
-        for (Doc d:corpus) {
-            var boost=GuideRanking.boost(d,q,names.size()>=2);
-            if (boost.weight()==0) continue;
-            reasons.put(d.id(),boost.reason());
-            scores.merge(d.id(),boost.weight(),Double::sum);
-        }
-        var hits=corpus.stream().filter(d->scores.containsKey(d.id()) || !names.isEmpty())
-            .sorted(Comparator.comparingDouble((Doc d)->scores.getOrDefault(d.id(),0.0)).reversed())
-            .limit(6).toList();
-        var ranks=new LinkedHashMap<String,Rank>();
-        for (var hit:hits) {
-            String id=hit.id();
-            ranks.put(id,new Rank(position(lexical,id),position(semantic,id),
-                reasons.getOrDefault(id,scores.containsKey(id)?"":"英雄筛选")));
-        }
-        String mode=keywordOnly?"keyword":semantic.isEmpty()?vectors.mode():"hybrid";
-        return new Result(PATCH,mode,all.size(),hits,ranks);
+        var result=RetrievalPipeline.process(corpus,rankings,q,names.size());
+        String mode=keywordOnly?"keyword":rankings.vector().isEmpty()?vectors.mode():"hybrid";
+        return new Result(PATCH,mode,all.size(),result.hits(),result.ranks());
     }
 }

@@ -98,8 +98,8 @@ public class GuideApiTest {
                .andExpect(jsonPath("$.hits").isEmpty()).andExpect(jsonPath("$.mode").value("unavailable"));
             mvc.perform(get("/api/v1/knowledge").param("q","   ")).andExpect(status().isBadRequest());
             var scores = new java.util.HashMap<String,Double>();
-            Knowledge.fuse(scores,java.util.List.of("a","b"));
-            Knowledge.fuse(scores,java.util.List.of("c","b"));
+            RetrievalPipeline.fuse(scores,java.util.List.of("a","b"));
+            RetrievalPipeline.fuse(scores,java.util.List.of("c","b"));
             org.junit.jupiter.api.Assertions.assertTrue(scores.get("b")>scores.get("a"));
             String summary="""
                 {"champion":"XinZhao","opponent":"Amumu","role":"JUNGLE","kills":3,"deaths":6,"assists":2,
