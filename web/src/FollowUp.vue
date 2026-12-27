@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref,computed,watch,onUnmounted,nextTick} from 'vue'
-import {hero} from './data'
+import {hero,capabilities} from './data'
 import {matchNumber,saveConversation,type Conversation,type Turn} from './conversations'
 const emit=defineEmits<{saved:[]}>()
 const notice=ref('')
@@ -28,6 +28,8 @@ function clear(){
 watch(number,clear,{flush:'sync'})
 onUnmounted(clear)
 async function focus(n:number){
+  if(n!==number.value && (busy.value || saving.value)) return
+  if(n!==number.value && (turns.value.length || question.value) && !confirm('切换场次将清除当前未保存的对话，继续吗？')) return
   number.value=n
   await nextTick()
   box.value?.focus()
@@ -109,9 +111,9 @@ async function ask(cloud=false){
   <form @submit.prevent="ask()">
     <input ref="box" v-model="question" maxlength="120" aria-label="单局追问内容" placeholder="例如：第二条小龙是谁拿的？" :disabled="busy">
     <button class="btn primary" :disabled="busy || !question.trim()">{{busy?'查询中…':'查时间线'}}</button>
-    <button type="button" class="btn" :disabled="busy || !question.trim()" @click="ask(true)">DeepSeek 解读</button>
+    <button v-if="capabilities?.deepseek!==false" type="button" class="btn" :disabled="busy || !question.trim()" @click="ask(true)">DeepSeek 解读</button>
   </form>
-  <small>解读最多调用 1 次 DeepSeek，发送本次问题、当前事件摘要和最多 3 条此前成功解读的问题。请勿填写账号或密钥。</small>
+  <small v-if="capabilities?.deepseek!==false">解读最多调用 1 次 DeepSeek，发送本次问题、当前事件摘要和最多 3 条此前成功解读的问题。请勿填写账号或密钥。</small>
   <p role="alert" v-if="error">{{error}}</p>
 </section>
 </template>

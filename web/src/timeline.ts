@@ -33,7 +33,7 @@ export function biggestDrop(points:Point[]) {
   return d ? {interval:clock(d.a.seconds)+'–'+clock(d.b.seconds),drop:d.drop} : null
 }
 
-export type Sample={queue?:number;csDiff?:number|null;kp?:number|null;objectives?:number;secured?:number;exposed?:boolean;hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
+export type Sample={reminder?:string;reminderMetric?:import('./plan').Metric;queue?:number;csDiff?:number|null;kp?:number|null;objectives?:number;secured?:number;exposed?:boolean;hasTen?:boolean;id:string;started:number;role:string;champion:string;early:boolean;gap:number|null;multi:number}
 export function participation(game:{roster?:Roster;player?:number}) {
   const roster=game.roster, me=roster?.[game.player??0]
   if(!roster || !me?.team || me.score?.kills==null || me.score.assists==null) return null
@@ -49,7 +49,9 @@ export function resources(report:Report,player:number,roster:Roster){
     exposed:events.some(e=>report.deaths.some(t=>t<e.seconds && e.seconds-t<=60))}
 }
 export function mergeSamples(rows:Sample[],sample:Sample) {
-  return [sample,...rows.filter(r=>r.id!==sample.id)].sort((a,b)=>b.started-a.started).slice(0,50)
+  const old=rows.find(r=>r.id===sample.id)
+  const next=old?.reminder && !sample.reminder ? {...sample,reminder:old.reminder,reminderMetric:old.reminderMetric} : sample
+  return [next,...rows.filter(r=>r.id!==sample.id)].sort((a,b)=>b.started-a.started).slice(0,50)
 }
 export function summarize(rows:Sample[]) {
   const gaps=rows.flatMap(r=>r.gap==null?[]:[r.gap])
@@ -115,8 +117,9 @@ export function enemyParticipants(event:Moment,player:number,roster:Roster) {
 
 export function deathReview(report:Report,game:Pick<ReviewGame,'player'|'roster'|'deaths'|'role'>) {
   const {events}=report
-  const count=events.filter(e=>e.kind==='DEATH').length
-  const complete=count===game.deaths && count===report.deaths.length
+  const recorded=events.filter(e=>e.kind==='DEATH')
+  const complete=recorded.length===game.deaths && recorded.length===report.deaths.length &&
+    recorded.every((e,i)=>e.seconds===report.deaths[i])
   const links=complete?afterDeath(events,game.player,game.roster):[]
   const points=report.trend?.length?report.trend:report.points
   const deaths=events.flatMap((event,index)=>{

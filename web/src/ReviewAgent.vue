@@ -6,13 +6,13 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {recall,samplesForReport,trainingSummary,rememberLesson,type Lesson,type Observation} from './memory'
 import {groups,positions,formatMetric,metricNames,type Plan} from './plan'
 import type {Sample} from './timeline'
-import {hero,version} from './data'
+import {capabilities,hero,version} from './data'
 import {equipment,type Items} from './equipment'
 type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;player:number;queue:number;roster:import('./timeline').Roster}
 const props=defineProps<{account:string;snapshot:string;scope:string;plan?:Plan;games:Game[];saved:Sample[]}>()
 const emit=defineEmits<{saved:[];remember:[sample:Sample]}>()
 const dialogue=ref<InstanceType<typeof FollowUp>>()
-defineExpose({resume:(row:Conversation)=>dialogue.value?.resume(row)})
+defineExpose({focus:(n:number)=>dialogue.value?.focus(n),resume:(row:Conversation)=>dialogue.value?.resume(row)})
 const selected=ref('')
 const lessons=ref<Lesson[]>([])
 const previous=ref<Lesson>()
@@ -126,6 +126,7 @@ watch(()=>JSON.stringify(memory.value),reset)
 watch([question,react,previous,attachPlan],reset)
 onUnmounted(reset)
 async function ask(resume=false){
+  if(!resume && capabilities.value?.deepseek===false) return
   if(busy.value || (resume?!receipt.value:!!receipt.value || !question.value.trim())) return
   reset()
   const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now()}
@@ -178,6 +179,8 @@ async function ask(resume=false){
 <template>
   <section class="agent">
     <strong>智能复盘</strong>
+    <small v-if="capabilities?.deepseek===false">本地模式可以直接在下方查时间线。如需云端复盘，请用 deepseek.command 启动。</small>
+    <template v-if="capabilities?.deepseek!==false || receipt || busy || cards.length">
     <small v-if="mode==='redis'">Redis 共享队列 · 战绩快照、任务问题和复盘结果会在本机 Redis 临时保存，任务提交后保留 10 分钟。</small>
     <small v-else-if="mode==='local'">本机内存队列 · 服务重启后任务失效。</small>
     <small v-else>暂未确认任务存储模式。</small>
@@ -230,7 +233,7 @@ async function ask(resume=false){
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
       <button v-else-if="receipt" type="button" class="btn primary" :disabled="cancelling" @click="ask(true)">恢复原任务</button>
-      <button v-else class="btn primary" :disabled="!question.trim()">请 DeepSeek 复盘</button>
+      <button v-else class="btn primary" :disabled="!question.trim() || capabilities?.deepseek===false">请 DeepSeek 复盘</button>
     </form>
     <div v-if="receipt" class="job" role="status">
       {{jobStatus || '有可恢复的任务'}} · {{receipt.react?'ReAct':'规划'}} · {{new Date(receipt.started).toLocaleTimeString()}}
@@ -290,6 +293,7 @@ async function ask(resume=false){
     <p v-if="error" role="alert">{{ error }}</p>
     <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
     <small v-for="{label,tokens:u} in usage" :key="label">{{ label }} · {{ u.some(n=>n<0)?'用量未知':'输入 '+u[0]+' / 输出 '+u[1]+' tokens' }}</small>
+    </template>
     <FollowUp ref="dialogue" :account="account" @saved="emit('saved')" :key="scope" :snapshot="snapshot" :games="games" />
   </section>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import {hero,icon} from './data'
+import {hero,icon,standalone,capabilities} from './data'
+import {examples} from './demo'
 import {pool} from './pool'
 import {goals} from './training'
 import {positions,groups,recommend,metricNames,actionFor,formatMetric,average,type Plan} from './plan'
@@ -8,12 +9,16 @@ import type {Sample} from './timeline'
 import {totals,type Overview} from './home'
 
 const account=defineModel<string>({required:true})
+const queue=defineModel<number>('queue',{required:true})
+const offline=computed(()=>standalone || capabilities.value?.riot===false)
 const props=defineProps<{summary?:Overview;busy:boolean;error:string;rows:Sample[];plan?:Plan;
-  queue:number;modes:Record<number,string>;canReview:boolean}>()
-const emit=defineEmits<{navigate:[view:number];search:[];jump:[target:'training'|'review']}>()
+  modes:Record<number,string>;canReview:boolean}>()
+const emit=defineEmits<{navigate:[view:number];demo:[index:number];search:[];jump:[target:'training'|'review']}>()
 const stats=computed(()=>totals(props.summary?.games ?? []))
+const scoped=computed(()=>props.rows.filter(g=>!queue.value || g.queue===queue.value))
+const reminder=computed(()=>scoped.value.find(g=>g.reminder))
 const focus=computed(()=>{
-  const group=groups(props.rows.filter(g=>!props.queue || g.queue===props.queue))[0]
+  const group=groups(scoped.value)[0]
   return props.plan ?? (group && recommend(group))
 })
 const pending=computed(()=>goals.value.filter(g=>!g.done))
@@ -22,20 +27,44 @@ const name=(id:string)=>hero(id)?.name ?? id
 <template>
   <div class="home">
     <section class="banner">
-      <div class="eyebrow">RIFTMIND　 /　 JP1</div>
-      <h1>{{ summary?.account || '我的峡谷主页' }}</h1>
+      <div class="eyebrow">峡谷智库　 /　 日服 JP1</div>
+      <h1>{{ summary?.account || '下一局，练什么？' }}</h1>
       <p v-if="summary">{{ modes[queue] || '所有模式' }} · {{ new Date(summary.updated).toLocaleString('zh-CN') }} 更新</p>
-      <p v-else>查询日服战绩，查看最近表现和下一场训练目标。</p>
-      <form @submit.prevent="emit('search')">
-        <input v-if="!summary" v-model="account" maxlength="129" placeholder="游戏名#标签" aria-label="首页 Riot ID" required :disabled="busy">
-        <button class="btn" :disabled="busy || !account.trim()">{{ busy?'查询中…':summary?'更新战绩':'查询战绩' }}</button>
-        <button type="button" @click="emit('navigate',7)">{{ summary?'切换账号或模式':'选择模式' }} →</button>
+      <p v-else>从上一场的时间线里，找出一个值得回看的时刻。<br>带着一条提醒开下一局，三场后看变化。</p>
+      <form @submit.prevent="emit('search')" v-if="!offline">
+        <input v-model="account" maxlength="129" placeholder="游戏名#标签" aria-label="首页 Riot ID" required :disabled="busy">
+        <select v-model="queue" aria-label="首页对局类型" :disabled="busy">
+          <option :value="0">所有模式</option><option :value="420">单双排</option><option :value="440">灵活排位</option>
+        </select>
+        <button class="btn" :disabled="busy || !account.trim()">{{ busy?'查询中…':'复盘最近一局' }}</button>
+        <button type="button" @click="emit('demo',0)">免密钥体验 →</button>
       </form>
+      <div v-else class="offline">
+        <button class="btn" @click="emit('demo',0)">体验一场复盘 →</button>
+        <details><summary>如何复盘自己的排位？</summary>
+          <p>在项目中运行 riot.command，在终端输入 Riot 密钥。打开启动时显示的本机地址，输入日服游戏名和标签。</p>
+        </details>
+      </div>
       <p v-if="error" role="alert">{{ error }}</p>
     </section>
-    <div class="columns">
+    <section v-if="!summary" class="cases">
+      <div class="title"><h2>用模拟战绩试一试</h2><small>无需登录 · 不写入个人记录</small></div>
+      <div class="examples">
+        <button v-for="(item,i) in examples" :key="item.champion" @click="emit('demo',i)">
+          <span>0{{i+1}}　/　{{['单局提醒','三场对比','缺失数据'][i]}}</span>
+          <b>{{item.name}} <i aria-hidden="true">↗</i></b>
+          <small>{{['06:42 阵亡前，河道安全吗？','场均落后 12 刀，下一轮有改善吗？','只拿到结算数据，还能复盘什么？'][i]}}</small>
+        </button>
+      </div>
+      <div class="shortcuts">
+        <button @click="emit('navigate',9)">我的待练目标 · {{pending.length}} →</button>
+        <button @click="emit('navigate',3)">英雄池 · {{pool.members.length}} →</button>
+        <button @click="emit('navigate',6)">问对线教练 →</button>
+      </div>
+    </section>
+    <div v-else class="columns">
       <section>
-        <div class="title"><h2>近期战绩</h2><button @click="emit('navigate',7)">日服战绩 →</button></div>
+        <div class="title"><h2>近期战绩</h2><button @click="emit('navigate',7)">查看复盘 →</button></div>
         <template v-if="summary?.games.length">
           <div class="metrics">
             <div>最近 {{ summary.games.length }} 场<b>{{ stats.wins }} 胜 {{ stats.losses }} 负</b></div>
@@ -50,7 +79,7 @@ const name=(id:string)=>hero(id)?.name ?? id
             <small>{{ new Date(g.started).toLocaleDateString('zh-CN') }}</small>
           </div>
         </template>
-        <p v-else>{{ summary?'当前模式没有可展示的日服对局。':'查询后在这里查看最近至多 5 场日服对局。' }}</p>
+        <p v-else>当前模式没有可展示的日服对局。</p>
         <div class="coach">
           <h3>智能复盘</h3>
           <p>{{ canReview?'结合时间线和攻略，找出值得回看的关键时刻。':'查询包含召唤师峡谷对局的战绩后，可向教练提问。' }}</p>
@@ -60,6 +89,10 @@ const name=(id:string)=>hero(id)?.name ?? id
       </section>
       <section>
         <div class="title"><h2>三场训练</h2><button v-if="rows.length" @click="emit('jump','training')">画像与周报 →</button></div>
+        <div v-if="reminder" class="hint">
+          <b>下局提醒 · {{name(reminder.champion)}} {{positions[reminder.role]}}</b>
+          <p>{{reminder.reminder}}</p>
+        </div>
         <div v-if="focus" class="training">
           <b>{{ name(focus.champion) }} · {{ positions[focus.role] }}</b>
           <p>{{ metricNames[focus.metric] }} · 训练前 {{formatMetric(focus.metric,focus.baseline)}}</p>
@@ -71,7 +104,7 @@ const name=(id:string)=>hero(id)?.name ?? id
         <p v-else>把同英雄、同位置的 3 场有效对局加入复盘画像，即可生成训练建议。<button v-if="canReview" @click="emit('jump','training')">去批量加入 →</button></p>
         <div class="title"><h2>待练目标 · {{ pending.length }}</h2><button @click="emit('navigate',6)">对线教练 →</button></div>
         <p v-for="g in pending.slice(0,2)" :key="g.id"><b>{{ name(g.ally) }} · {{ g.topic }}</b><br>{{ g.text }}</p>
-        <p v-if="!pending.length">从对线教练或单局复盘中保存一条练习，下次开局前就能看到。</p>
+        <p v-if="!pending.length">在训练中心添加通用目标，下次开局前就能看到。</p>
         <div class="title"><h2>我的英雄池</h2><button @click="emit('navigate',3)">管理 →</button></div>
         <div class="pool">
           <img v-for="m in pool.members.slice(0,5)" :key="m.id" :src="icon(m.id)" :alt="name(m.id)" :title="name(m.id)">
@@ -84,12 +117,29 @@ const name=(id:string)=>hero(id)?.name ?? id
 </template>
 <style scoped>
 .home{margin-top:28px}
-.banner{padding:clamp(24px,4vw,60px);background:linear-gradient(90deg,#101d2df5,#101d2d99 38%,transparent 80%),url(./landscape.svg) center/cover;color:white;border-radius:8px}
-.eyebrow{color:#ffdda5;font-size:12px}
+.banner{padding:clamp(24px,4vw,60px);background:linear-gradient(90deg,#101d2df5,#101d2d99 38%,transparent 90%),url(./landscape.svg) center/cover;color:white;border-radius:14px}
+.eyebrow{color:#ffdda5;font-size:13px;font-weight:650}
 h1{margin:12px 0 4px;font-size:clamp(29px,4vw,48px);overflow-wrap:anywhere}
 form,.title,.pool,.metrics,.match,.progress{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 form{margin-top:22px}
-form input{border-radius:4px;background:white;padding:11px 14px;max-width:100%}
+form input,form select{border-radius:6px;background:white;color:var(--ink);padding:0 12px;max-width:100%;height:44px;border:0}
+form input{min-width:140px}form select{font-size:14px}
+.offline{margin-top:22px}.offline details{margin-top:12px;max-width:460px;color:#f3f2e9;font-size:14px}
+summary{cursor:pointer;width:fit-content}.offline p{margin-top:8px}
+.cases,.home{max-width:1120px;margin-inline:auto}
+.examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.examples button{text-align:left;background:white;border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+.examples button:hover{color:var(--teal);border-color:var(--teal)}
+.examples b{display:block;font-size:19px;margin:10px 0 6px}
+.examples span,.shortcuts button,.hint b{color:var(--teal)}.examples span{font-size:13px}
+.examples i{float:right;font:400 20px/1.45 var(--display);color:var(--teal);background:none}
+.examples small{font-size:14px}
+.shortcuts{display:flex;justify-content:center;gap:10px 28px;margin:22px 0;flex-wrap:wrap}
+.hint{padding:14px 18px;background:#e7f0ec;border-radius:8px;margin:12px 0}
+.hint p{margin-bottom:0!important}
+@media(max-width:760px){.examples{grid-template-columns:1fr;gap:10px}.examples button{padding:15px 18px}.examples b{margin:4px 0}.banner form{gap:8px}.shortcuts{justify-content:start}}
+@media(max-width:480px){form input{flex-basis:100%}.banner form .btn{flex:1}}
+
 form input:focus{outline:3px solid #ffdaa4}
 button{font-size:14px;font-weight:600}
 .banner button:hover{color:#ffd090}
@@ -109,7 +159,7 @@ img{height:42px;width:42px;border-radius:6px}
 small{display:block;color:var(--quiet);font-weight:400}
 .pool{margin-bottom:12px;gap:8px}
 .progress{gap:6px;margin:16px 0 10px}
-i{height:6px;flex:1;border-radius:4px;background:#eeeae3}
+.progress i{height:6px;flex:1;border-radius:4px;background:#eeeae3}
 .filled{background:#147263}
 .coach{margin-top:18px}
 .columns p{color:#51565e;margin:5px 0 10px}

@@ -32,18 +32,20 @@ export function actionFor(m:Metric,role:string){
 }
 
 export type Plan = {
-  queue?:number;
+  queue?:number; before?:number[];
   champion:string; role:string; metric:Metric; baseline:number; start:number
   results:{id:string;started:number;value:number}[]
 }
 type Group = {champion:string;role:string;games:Sample[]}
 
-export function groups(rows:Sample[], champion=''):Group[] {
+export const validStart=(started:number,now:number)=>Number.isFinite(started) && started>0 && started<=now
+
+export function groups(rows:Sample[], champion='',now=Date.now()):Group[] {
   const byRole = new Map<string,Group>()
   const seen = new Set<string>()
   for (const row of [...rows].sort((a,b)=>b.started-a.started)) {
     if ((champion && row.champion!==champion) || !Object.hasOwn(positions,row.role) ||
-        row.started<=0 || seen.has(row.id) || (row.gap==null && !row.hasTen)) continue
+        !validStart(row.started,now) || seen.has(row.id) || (row.gap==null && !row.hasTen)) continue
     seen.add(row.id)
     const key=row.champion+'/'+row.role
     const group=byRole.get(key) ?? {champion:row.champion,role:row.role,games:[]}
@@ -74,10 +76,28 @@ export function recommend(group:Group){
   return safe
 }
 
+export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
+  if (plan.results.some(r=>r.id===game.id)) return '已计入本轮'
+  if (plan.results.length>=3) return '本轮已满'
+  if (!validStart(game.started,now)) return '开局时间无效'
+  if (game.started<=plan.start) return '计划开始前的对局'
+  if (game.champion!==plan.champion) return '英雄不同'
+  if (game.role!==plan.role) return '位置不同'
+  if (plan.queue && game.queue!==plan.queue) return '队列不同'
+  if (valueOfGame(game,plan.metric)==null) return '缺少目标指标'
+  return ''
+}
+
+export function startPlan(group:Group, metric:Metric,queue:number,now:number):Plan|null{
+  const baseline=baselineFor(group,metric)
+  if(!baseline) return null
+  const samples=group.games.slice(0,3)
+  if(samples.some(g=>!validStart(g.started,now) || (queue && queue!==g.queue))) return null
+  return {...baseline,queue,start:now,results:[],before:samples.map(g=>valueOfGame(g,metric)!).reverse()}
+}
+
 export function track(plan:Plan, game:Sample):Plan {
-  if (plan.results.length>=3 || game.champion!==plan.champion || game.role!==plan.role ||
-      (plan.queue && game.queue!==plan.queue) || game.started<=plan.start ||
-      plan.results.some(r=>r.id===game.id)) return plan
+  if(exclusion(plan,game)) return plan
   const value=valueOfGame(game,plan.metric)
   if(value==null) return plan
   return {...plan,results:[...plan.results,{id:game.id,started:game.started,value}].sort((a,b)=>a.started-b.started)}
@@ -89,14 +109,16 @@ export function validPlan(p:any):p is Plan {
      !Number.isFinite(p.start) || !Array.isArray(p.results) || p.results.length>3) return false
   const valid=(n:number,base=false)=>Number.isInteger(n) && (counted(p.metric)?n>=0 && n<=(base?3:1):
     p.metric==='kp'?n>=0 && n<=100:Math.abs(n)<=(p.metric==='gold'?100000:2000))
+  if(p.before!==undefined && (!Array.isArray(p.before) || p.before.length!==3 ||
+    !p.before.every((n:number)=>valid(n)) || average(p.metric,p.before)!==p.baseline)) return false
   return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
     valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
     new Set(p.results.map((r:any)=>r.id)).size===p.results.length
 }
 
 export function eligibleSample(row:Sample|undefined, saved:Sample[], now:number):row is Sample {
-  return !!row && !!row.hasTen && Object.hasOwn(positions,row.role) && row.started>0 &&
-    row.started<=now && !saved.some(g=>g.id===row.id) &&
+  return !!row && !!row.hasTen && Object.hasOwn(positions,row.role) && validStart(row.started,now) &&
+    !saved.some(g=>g.id===row.id) &&
     (saved.length<50 || row.started>Math.min(...saved.map(g=>g.started)))
 }
 

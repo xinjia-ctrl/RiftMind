@@ -46,7 +46,7 @@ function train() {
         {{ link.delay }} 秒后敌方拿下{{ labels[report.events[link.objective].kind] }} · 定位事件 →
       </button>
       <p v-if="review.complete">{{ active.advice }}</p>
-      <button class="objective" v-if="review.complete && hero(game.champion)" :disabled="saved" @click="train">{{ saved?'已在待练列表':'加入英雄训练目标 ＋' }}</button>
+      <button class="objective" v-if="review.complete && hero(game.champion)" :disabled="saved" @click="train">{{ saved?'已在待练列表':'加入通用待练目标 ＋' }}</button>
       <small v-if="unsaved">本机训练记录未能保存。</small>
     </template>
     <p v-else>选择上方阵亡时间，查看当时的对位经济与参与英雄。</p>

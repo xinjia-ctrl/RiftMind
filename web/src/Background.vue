@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import {onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {hero} from './data'
-import {clock,type ReviewGame,type Report} from './timeline'
+import {clock,type Report} from './timeline'
+import {matchingReports,type Game} from './focus'
 import Timeline from './Timeline.vue'
 
 type Query={riotId:string;queue:number}
 type Saved={
-  game:ReviewGame & {mapId:number;win:boolean}
+  game:Game
   timeline:Report
   stats:{drop:number;csChange:number|null;windowDeaths:number;enemyObjectives:number}
   coaching:{mode:string;patch:string;advice:{title:string;action:string;source:{title:string;text:string}}}
@@ -68,6 +69,8 @@ async function refresh(action:''|'start'|'pause'|'clear'='') {
 watch(()=>props.visible,v=>{if(v) void refresh(); else clearTimeout(timer)})
 onMounted(()=>{if(props.visible) void refresh()})
 onUnmounted(()=>{clearTimeout(timer);controller?.abort();controller=undefined})
+const matching=computed(()=>matchingReports(data.value?.state,props.account,props.queue))
+defineExpose({matching,canPause:computed(()=>data.value?.state.enabled && !busy.value),pause:()=>refresh('pause')})
 </script>
 
 <template>

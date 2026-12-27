@@ -5,20 +5,20 @@ import { hero } from './data'
 
 import Debrief from './Debrief.vue'
 import Timeline from './Timeline.vue'
-import {clock,enemyParticipants,participation,resources,type Report,type Roster,type Sample} from './timeline'
-const props = defineProps<{samples:Sample[];included?:boolean;game:{queue:number;kills:number;assists:number;seconds:number;started:number;mapId:number; roster:Roster; id:string; player:number; rival:number; champion:string; opponent:string; role:string; deaths:number}}>()
+import {clock,type Report,type Sample} from './timeline'
+import {focusFor,sampleFor,type Game} from './focus'
+const props=defineProps<{samples:Sample[];included?:boolean;game:Game}>()
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
-const sample=computed<Sample|undefined>(()=>{
-  const r=report.value
-  if (!r || props.game.mapId!==11 || r.deaths.length!==props.game.deaths) return
-  const {id,started,champion,role,roster,player}=props.game
-  const multi=r.events.filter(e=>e.kind==='DEATH' &&
-    enemyParticipants(e,player,roster).length>=2).length
-  const ten=r.points.find(p=>p.seconds>=600 && p.seconds<660)
-  return {hasTen:!!ten,id,started,champion,role,multi,early:r.deaths.some(t=>t<600),
-    gap:ten?.goldDiff ?? null,csDiff:ten?.csDiff??null,queue:props.game.queue,
-    kp:participation(props.game),...resources(r,player,roster)}
-})
+const sample=computed(()=>report.value && sampleFor(props.game,report.value))
+const timeline=ref<InstanceType<typeof Timeline>>()
+const body=ref<HTMLElement>()
+async function openAt(index?:number){
+  expanded.value=true
+  await load()
+  await nextTick()
+  if(index!=null && timeline.value) timeline.value.locate(index)
+  else body.value?.scrollIntoView({block:'start'})
+}
 function saveProfile() {
   if (sample.value) emit('saveProfile',sample.value)
 }
@@ -70,27 +70,13 @@ async function inspect(){
   await load()
   if(!report.value) return {status:status.value,retry:retryAfter.value}
 }
-defineExpose({prepare,inspect,sample,gameId:computed(()=>props.game.id)})
-const focus=computed(()=>{
-  const first=report.value?.deaths[0]
-  const jungle=props.game.role==='JUNGLE'
-  if (first!=null && first<600) return {
-    reason:'首次阵亡在 '+clock(first)+'，回看此前 30 秒的视野和队友位置。',
-    text:jungle ? '进敌方野区或争河道资源前，先确认相邻两路谁能先支援。' : '压线过河前先看小地图，确认敌方打野位置和撤退路线。'
-  }
-  const ten=report.value?.points.find(p=>p.seconds>=600 && p.seconds<660)
-  if (ten?.csDiff!=null && ten.csDiff<0 && props.game.role!=='UTILITY') return {
-    reason:clock(ten.seconds)+' 时比对位少 '+(-ten.csDiff)+' 刀，结合支援收益回看这段时间。',
-    text:jungle ? '每次抓人前先规划下一组野怪，抓人结束后检查有没有空跑。' : '游走或回城前先看兵线，记录回线时漏掉的兵数。'
-  }
-  if (first!=null) return {reason:'首次阵亡在 '+clock(first)+'，回看进场前双方站位。',text:'开团前确认队友能跟上，并给自己留一条撤退路线。'}
-  return undefined
-})
-const added=computed(()=>goals.value.some(g=>!g.done && g.ally===props.game.champion && g.text===focus.value?.text))
+defineExpose({prepare,inspect,sample,gameId:computed(()=>props.game.id),report,loading,error,openAt})
+const focus=computed(()=>sample.value && report.value && focusFor(props.game,report.value))
+const added=computed(()=>goals.value.some(g=>!g.done && g.ally===props.game.champion && g.text===focus.value?.action))
 function save() {
-  if (!focus.value || added.value) return
+  if (!focus.value?.action || added.value) return
   goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',
-    text:focus.value.text,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
+    text:focus.value.action,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
 }
 </script>
 
@@ -100,7 +86,7 @@ function save() {
     <small v-if="!expanded" role="status">{{ loading ? '正在读取时间线…' : error || (coach?.busy ? '正在生成报告…' : coach?.result ? '深度复盘已就绪 · '+coach.result.advice.title : coach?.error ? '报告生成失败，可展开重试' : report ? '时间线已就绪' : '') }}</small>
     <p v-if="expanded && loading" role="status">正在读取对局时间线…</p>
     <p v-else-if="expanded && error" role="alert">{{ error }} <button @click="expanded=false; toggle()">重试</button></p>
-    <section v-if="report" v-show="expanded">
+    <section ref="body" v-if="report" v-show="expanded">
       <h3>前 15 分钟</h3>
       <div v-if="report.points.length" class="scroll">
         <table>
@@ -115,16 +101,16 @@ function save() {
       <p v-else>没有可用的 5、10 或 15 分钟采样点。</p>
       <h3>全场阵亡</h3>
       <p>{{ report.deaths.map(clock).join('　') || (game.deaths ? '未找到对应事件' : '本局零阵亡') }}</p>
-      <small v-if="game.deaths!==report.deaths.length">时间线与结算阵亡数不一致，部分事件可能缺失。</small>
-      <Timeline :game="game" :report="report" />
-      <button v-if="game.mapId===11 && game.deaths===report.deaths.length" :disabled="included"
+      <small v-if="game.mapId===11 && !sample">时间线与结算阵亡数不一致，部分事件可能缺失。</small>
+      <Timeline ref="timeline" :game="game" :report="report" />
+      <button v-if="sample" :disabled="included"
         @click="saveProfile">{{ included?'已加入复盘画像':'加入复盘画像（仅本机）' }}</button>
-      <Debrief ref="coach" v-if="game.mapId===11 && game.deaths===report.deaths.length && hero(game.champion)"
+      <Debrief ref="coach" v-if="sample && hero(game.champion)"
         :report="report" :game="game" :samples="samples" />
-      <div class="personal" v-if="focus && game.deaths===report.deaths.length">
-        <p>{{ focus.reason }}</p>
-        <p>下局建议 · {{ focus.text }}</p>
-        <button v-if="hero(game.champion)" :disabled="added" @click="save">{{ added ? '已在待练列表' : '加入英雄训练目标 ＋' }}</button>
+      <div class="personal" v-if="focus?.action">
+        <p>{{ focus.title }}</p>
+        <p>下局建议 · {{ focus.action }}</p>
+        <button v-if="hero(game.champion)" :disabled="added" @click="save">{{ added ? '已在待练列表' : '加入通用待练目标 ＋' }}</button>
         <small v-if="unsaved">浏览器保存失败，刷新后可能丢失。</small>
       </div>
     </section>

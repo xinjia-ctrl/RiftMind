@@ -3,6 +3,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   hero,
   catalog,
+  capabilities,
+  standalone,
   source,
   connect,
   patch,
@@ -17,13 +19,16 @@ import {
 import Advice from './Advice.vue'
 import BattleCard from './BattleCard.vue'
 import History from './History.vue'
+import Demo from './Demo.vue'
 import Coach from './Coach.vue'
 import Knowledge from './Knowledge.vue'
 import Draft from './Draft.vue'
 import Pool from './Pool.vue'
 import { pool, member, poolError, focuses } from './pool'
 import Details from './Details.vue'
-const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库', '对线教练', '日服战绩', '个人首页']
+const pages = ['英雄图鉴', '对线攻略', '我的收藏', '英雄池', '排位选人', '知识库', '对线教练', '赛后复盘', '个人首页', '训练中心']
+const mainPages = [{id:8,name:'个人首页'},{id:7,name:'赛后复盘'},{id:9,name:'训练中心'},{id:6,name:'赛前准备'}]
+const currentPage = computed(()=>view.value<=6?6:view.value===10?8:view.value)
 const view = ref(8),
   lane = ref(0),
   query = ref(''),
@@ -88,8 +93,14 @@ const results = computed(() => {
           : words.length === 2 && matches(hero(m.ally), words[0]) && matches(hero(m.enemy), words[1]))),
   )
 })
+const demoIndex=ref(0)
+function openDemo(index:number) {
+  demoIndex.value=index
+  reset(10)
+}
 function reset(i: number) {
   panel.value?.close()
+  if(location.hash==='#demo' && i!==10 && location.protocol!=='file:') history.replaceState(null,'',location.pathname+location.search)
   view.value = i
   lane.value = 0
   query.value = ally.value = enemy.value = ''
@@ -128,16 +139,17 @@ function briefing(ally: string, enemy: string) {
   show()
 }
 function shortcut(e: KeyboardEvent) {
-  if (e.key === '/' && !panel.value?.open && e.target !== search.value && !(e.target instanceof HTMLTextAreaElement)) {
+  if (search.value && e.key === '/' && !panel.value?.open && e.target !== search.value && !(e.target instanceof HTMLTextAreaElement)) {
     e.preventDefault()
     search.value?.focus()
   }
 }
 onMounted(() => {
   const initial = new URLSearchParams(location.search).get('hero')
+  if (location.hash === '#demo') view.value=10
   if (initial) { view.value = 0; query.value = initial }
   connect()
-  patch()
+  if (location.protocol !== 'file:' && view.value!==10) patch()
   document.addEventListener('keydown', shortcut)
 })
 onUnmounted(() => document.removeEventListener('keydown', shortcut))
@@ -151,25 +163,33 @@ function clearSelection() {
   <header>
     <div class="wrap bar">
       <button class="logo" @click="reset(8)">RiftMind</button>
-      <nav>
-        <button
-          v-for="i in [8,7,6,4,3,0,1,5,2]"
-          :aria-current="view === i ? 'page' : undefined"
-          :key="i"
-          :class="{ active: view === i }"
-          @click="reset(i)"
-        >
-          {{ pages[i] }}
-        </button>
-        <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
+      <nav aria-label="主导航">
+        <button v-for="page in mainPages" :key="page.id" :class="{ active:currentPage===page.id }"
+          :aria-current="currentPage===page.id?'page':undefined" @click="reset(page.id)">{{page.name}}</button>
       </nav>
-      <span id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }"
-        >{{ poolError ? '英雄池未保存' : saveError ? '收藏仅本次有效' : source }} · v6.0</span
-      >
+      <details id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }">
+        <summary>{{poolError?'英雄池未保存':saveError?'收藏仅本次有效':view===10?'演示模式':standalone?'离线版':source}} · v6.1</summary>
+        <div class="service-info">
+          <b>当前配置</b>
+          <p>攻略数据　{{source}}</p>
+          <template v-if="capabilities">
+            <p>Riot 战绩　{{capabilities.riot?'已配置':'未配置'}}</p>
+            <p>DeepSeek　{{capabilities.deepseek?'已配置':'未配置'}}</p>
+            <p>知识检索　{{capabilities.vector?'已配置向量检索':'关键词检索'}}</p>
+            <small>这里只检查配置。查询成功后才能确认连接或密钥有效。</small>
+          </template>
+          <small v-else>{{standalone?'可体验三场模拟对局。复盘真实比赛请运行 riot.command。':'暂未读取到服务配置。'}}</small>
+        </div>
+      </details>
     </div>
   </header>
   <main class="wrap">
-    <section v-if="view !== 8" class="heading">
+    <div class="preparation" v-if="view<=6" role="group" aria-label="赛前工具">
+      <button v-for="i in [6,4,3,0,1,5,2]" :key="i" :aria-pressed="view===i" @click="reset(i)">{{pages[i]}}</button>
+      <a v-if="source === 'MySQL'" class="editor-link" :href="editorUrl" target="_blank" rel="noopener">攻略编辑 ↗</a>
+    </div>
+    <Demo v-if="view===10" :initial="demoIndex" @exit="reset(8)" />
+    <section v-if="view !== 8 && view!==10" class="heading">
       <h1>{{ pages[directDuel ? 1 : view] }}</h1>
       <span id="count" v-if="view < 4">{{ view === 1 || directDuel ? results.length + ' 篇' : (view === 3 ? pool.members.length : heroes.length) + ' 位英雄' }}</span>
       <label v-if="view < 6" class="search"
@@ -187,7 +207,7 @@ function clearSelection() {
         /><kbd>/</kbd></label
       >
     </section>
-    <History :home="view === 8" @navigate="reset" :visible="view === 7" @brief="briefing" />
+    <History @demo="openDemo" :home="view === 8" @navigate="reset" :visible="view === 7" :training="view===9" @brief="briefing" />
     <Coach v-show="view === 6" @detail="detail" @battle="battle" />
     <Knowledge v-if="view === 5" :query="query" @ask="query = $event" @detail="detail" @battle="battle" />
     <Draft v-else-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />

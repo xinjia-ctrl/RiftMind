@@ -5,6 +5,16 @@ export type Match = (typeof seed.matches)[number]
 export const catalog = shallowRef(seed)
 export const lanes = ['全部', '上路', '打野', '中路', '下路', '辅助']
 export const source = ref('本地数据')
+export type Capabilities={riot:boolean;deepseek:boolean;vector:boolean}
+export const capabilities=ref<Capabilities>()
+export const standalone=location.protocol==='file:'
+export async function checkCapabilities(){
+  if(standalone)return
+  try{
+    const flags=await request<Capabilities>('/api/v1/capabilities')
+    if([flags.riot,flags.deepseek,flags.vector].every(v=>typeof v==='boolean')) capabilities.value=flags
+  } catch { /* Old servers still support the original history and review routes. */ }
+}
 export const version = ref('16.24.1')
 export const cdn = 'https://ddragon.leagueoflegends.com/cdn/'
 const byId = computed(() => new Map(catalog.value.heroes.map((h) => [h.id, h])))
@@ -53,6 +63,7 @@ export async function request<T>(url: string, onResponse?: (r: Response) => void
 }
 export async function connect() {
   if (location.protocol === 'file:') return
+  void checkCapabilities()
   source.value = '正在连接'
   try {
     let backend = '本地服务'

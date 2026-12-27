@@ -23,6 +23,7 @@ function locate(i:number) {
   selected.value=i
   list.value?.children[i]?.scrollIntoView({block:'nearest'})
 }
+defineExpose({locate})
 </script>
 <template>
   <GoldTrend v-if="game.mapId===11" :report="report" :game="game" :titles="rows.map(r=>r.title)" @locate="locate" />

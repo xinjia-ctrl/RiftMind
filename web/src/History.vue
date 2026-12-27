@@ -1,44 +1,71 @@
 <script setup lang="ts">
 import Home from './Home.vue'
 import {overview,restore,type Overview} from './home'
-import {eligibleSample} from './plan'
+import {eligibleSample,exclusion,positions as roles} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
-import type {Roster} from './timeline'
+import type {Conversation} from './conversations'
+import type {Sample} from './timeline'
+import {sampleFor,importIssue,isRift,latestRift,type Game} from './focus'
+import Training from './Training.vue'
+import MatchFocus from './MatchFocus.vue'
 import Background from './Background.vue'
 import ConversationList from './ConversationList.vue'
-const conversations=ref<InstanceType<typeof ConversationList>>()
-const reviewAgent=ref<InstanceType<typeof ReviewAgent>>()
 import ReviewStats from './ReviewStats.vue'
 import ReviewAgent from './ReviewAgent.vue'
 import Profile from './Profile.vue'
-const profile=ref<InstanceType<typeof Profile>>()
 import Scoreboard from './Scoreboard.vue'
 import Review from './Review.vue'
-import { hero, icon } from './data'
-defineProps<{visible:boolean;home:boolean}>()
+import { hero,icon,standalone,capabilities } from './data'
+const conversations=ref<InstanceType<typeof ConversationList>>()
+const reviewAgent=ref<InstanceType<typeof ReviewAgent>>()
+const profile=ref<InstanceType<typeof Profile>>()
+const props=defineProps<{visible:boolean;home:boolean;training:boolean}>()
+const offline=computed(()=>standalone || capabilities.value?.riot===false)
 const background=ref(false)
+const worker=ref<InstanceType<typeof Background>>()
+const available=computed(()=>worker.value?.matching??[])
 watch(background,active=>{if(active && auto.value) stop()})
-const emit=defineEmits<{navigate:[view:number];brief:[ally:string,enemy:string]}>()
-type Game = {
-  mapId:number; roster:Roster; id:string; player:number; rival:number; started:number; seconds:number; queue:number; champion:string; opponent:string
-  role:string; win:boolean; kills:number; deaths:number; assists:number; cs:number
-}
-const roles:Record<string,string> = {TOP:'上路',JUNGLE:'打野',MIDDLE:'中路',BOTTOM:'下路',UTILITY:'辅助'}
+const emit=defineEmits<{navigate:[view:number];demo:[index:number];brief:[ally:string,enemy:string]}>()
 const modes:Record<number,string> = {420:'单双排',440:'灵活排位',450:'极地大乱斗',400:'匹配征召',430:'匹配'}
 const key='rm.home.v1'
 const summary=ref<Overview>()
 try { summary.value=restore(sessionStorage.getItem(key)) } catch {}
 const riotId=ref(summary.value?.account ?? '')
 const queue=ref(summary.value?.queue ?? 0)
-const reviewBox=ref<HTMLElement>()
-const trainingBox=ref<HTMLElement>()
-async function jump(target:'review'|'training') {
-  emit('navigate',7)
+const reviewBox=ref<HTMLDetailsElement>()
+const localOnly=ref(false)
+const selectedId=ref('')
+const games=computed(()=>result.value?.games.filter(isRift)??[])
+const selectedGame=computed(()=>games.value.find(g=>g.id===selectedId.value))
+const activeReview=computed(()=>reviews.value.find(r=>r.gameId===selectedId.value))
+const canAsk=computed(()=>!!result.value?.snapshot && games.value.length>0)
+const logs=ref<string[]>([])
+const name=(id:string)=>hero(id)?.name||id
+const date=(g:Game)=>new Date(g.started).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+async function selectMatch(id:string){
+  selectedId.value=id
   await nextTick()
-  const box=target==='review'?reviewBox.value:trainingBox.value
-  box?.scrollIntoView({block:'start'})
-  box?.querySelector('input')?.focus({preventScroll:true})
+  if(id===selectedId.value && !activeReview.value?.loading) void activeReview.value?.inspect()
+}
+async function ask(row?:Conversation){
+  if(!reviewBox.value || !result.value)return
+  reviewBox.value.open=true
+  if(row) reviewAgent.value?.resume(row)
+  else {
+    const index=result.value.games.findIndex(g=>g.id===selectedId.value)
+    if(index>=0) await reviewAgent.value?.focus(index+1)
+  }
+}
+function showTraining(){
+  const game=selectedGame.value
+  if(game)profile.value?.showMatch(game.champion,game.role)
+  emit('navigate',9)
+}
+async function jump(target:'review'|'training') {
+  emit('navigate',target==='training'?9:7)
+  await nextTick()
+  if(target==='review') await ask()
 }
 const busy = ref(false)
 const error = ref('')
@@ -53,6 +80,12 @@ const progress=ref('')
 const collecting=ref(false)
 const collection=ref('')
 const reviews=ref<InstanceType<typeof Review>[]>([])
+watch(()=>props.visible,async visible=>{
+  if(!visible || !selectedId.value || auto.value || collecting.value) return
+  await nextTick()
+  const review=activeReview.value
+  if(review && !review.report && !review.loading && !review.error) void review.inspect()
+})
 let timer:ReturnType<typeof setTimeout>|undefined
 let running:AbortController|undefined
 function stop() {
@@ -65,6 +98,9 @@ onUnmounted(stop)
 function clear() {
   stop()
   collection.value=''
+  localOnly.value=false
+  selectedId.value=''
+  logs.value=[]
   remember.value=false
   added.value=0
   result.value=undefined
@@ -73,36 +109,53 @@ function clear() {
   error.value=last.value=''
 }
 watch([riotId,queue],clear,{flush:'sync'})
+function importRow(row:Sample|undefined,log:(text:string)=>void){
+  if(!profile.value) return false
+  const issue=importIssue(row,profile.value.rows,Date.now())
+  if(!row || issue){log(issue);return false}
+  const plan=profile.value.active
+  const why=plan && exclusion(plan,row)
+  if(!profile.value.add(row)){log('本机保存失败');return false}
+  const counted=profile.value.active?.results.some(r=>r.id===row.id)
+  log('已加入画像'+(plan?' · '+(why || (counted?'计入本轮':'训练进度未保存')):''))
+  return true
+}
+function importReports(){
+  if(!profile.value || busy.value || auto.value) return
+  logs.value=[]
+  let saved=0
+  for(const {game,timeline} of available.value){
+    const row=sampleFor({...game,champion:championId(game.champion)},timeline)
+    if(importRow(row,message=>logs.value.push(date(game)+' · '+name(game.champion)+'　'+message))) saved++
+  }
+  collection.value='后台记录已导入 '+saved+' 场，跳过 '+(logs.value.length-saved)+' 场。'
+}
 async function collectGames(){
   if(busy.value || auto.value || !result.value || !profile.value) return
   const controller=new AbortController()
   running=controller
   busy.value=collecting.value=true
   collection.value=''
-  let saved=0,skipped=0
-  const selected=result.value.games.filter(g=>g.mapId===11 && g.player>=1 && g.player<=10)
-    .sort((a,b)=>a.started-b.started)
+  logs.value=[]
+  let saved=0
+  const selected=[...games.value].sort((a,b)=>a.started-b.started)
   const jobs=selected.map(game=>async(signal:AbortSignal)=>{
+    const log=(message:string)=>logs.value.push(date(game)+' · '+name(game.champion)+'　'+message)
     const review=reviews.value.find(r=>r.gameId===game.id)
-    if(!review || !profile.value || profile.value.rows.some(r=>r.id===game.id && r.queue!=null)){
-      skipped++
-      return
-    }
+    if(!review || !profile.value){log('未读到对局');return}
+    if(profile.value.rows.some(r=>r.id===game.id && r.queue!=null)){log('已在画像中');return}
     const failed=await review.inspect()
     if(signal.aborted) return
     const row=review.sample
-    if(!failed && row && eligibleSample(row,profile.value.rows.filter(g=>g.id!==row.id),Date.now())){
-      profile.value.add(row)
-      if(profile.value.rows.some(g=>g.id===row.id && g.queue!=null)) saved++
-      else skipped++
-    }else skipped++
-    return failed
+    if(failed){log(review.error || '时间线正在读取');return failed}
+    if(importRow(row,log)) saved++
   })
   try{
     const failure=await runQueue(jobs,controller.signal,n=>{progress.value='读取时间线 '+n+'/'+jobs.length})
     if(running===controller){
       const reason=controller.signal.aborted?'已停止。':failure?.status===429?'Riot 已限流，请稍后重试。':failure?'时间线服务不可用。':''
-      collection.value=reason+'已新增或更新 '+saved+' 场，跳过 '+skipped+' 场（已有记录、读取失败或数据不完整）。'
+      const pending=jobs.length-logs.value.length
+      collection.value=reason+'已新增或更新 '+saved+' 场，跳过 '+(logs.value.length-saved)+' 场。'+(pending?'还有 '+pending+' 场未读取。':'')
     }
   }catch{collection.value='读取中断，已保存的对局仍保留。'}
   finally{
@@ -115,13 +168,16 @@ function start() {
   void search()
 }
 async function search() {
-  if (busy.value) return
+  if (busy.value || !riotId.value.trim() || offline.value) return
+  const fromHome=props.home && !auto.value
+  const fromTraining=props.training && !auto.value
   clearTimeout(timer)
   const controller=new AbortController()
   running=controller
   busy.value=true
   error.value=''
   collection.value=''
+  logs.value=[]
   let wait=interval
   const timeout=setTimeout(()=>controller.abort('timeout'),55000)
   try {
@@ -144,10 +200,16 @@ async function search() {
     summary.value=overview(riotId.value,queue.value,games,Date.now())
     try { sessionStorage.setItem(key,JSON.stringify(summary.value)) } catch {}
     last.value=new Date().toLocaleTimeString('zh-CN')
-    if (!auto.value) return
+    const latest=latestRift(games)
+    if(!auto.value || !games.some(g=>g.id===selectedId.value)) selectedId.value=latest?.id??''
+    if(!auto.value){
+      if(fromHome && props.home) emit('navigate',7)
+      if(latest && (!fromTraining || props.visible)) await selectMatch(latest.id)
+      return
+    }
     await nextTick()
     added.value=0
-    const jobs=games.filter(g=>g.mapId===11).sort((a,b)=>a.started-b.started).map(g=>reviews.value.find(r=>r.gameId===g.id))
+    const jobs=games.filter(isRift).sort((a,b)=>a.started-b.started).map(g=>reviews.value.find(r=>r.gameId===g.id))
       .filter((r):r is InstanceType<typeof Review>=>!!r).map(r=>async (signal:AbortSignal)=>{
         const failure=await r.prepare(signal)
         const row=r.sample
@@ -179,72 +241,135 @@ async function search() {
 </script>
 
 <template>
-  <Home v-if="home" v-model="riotId" :summary="summary" :busy="busy" :error="error"
-    :rows="profile?.rows ?? []" :plan="profile?.active" :queue="queue" :modes="modes"
-    :can-review="!!result?.snapshot && result.games.some(g=>g.mapId===11)"
+  <Home v-if="home" @demo="emit('demo',$event)" v-model="riotId" :summary="summary" :busy="busy" :error="error"
+    :rows="profile?.rows ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
+    :can-review="canAsk"
     @search="search" @navigate="emit('navigate',$event)" @jump="jump" />
-  <section v-show="visible">
-    <form @submit.prevent="search">
+  <div class="running" v-if="auto || background">
+    <span>{{auto?'页面正在自动同步与复盘':'服务端后台任务已开启或正在收尾'}}</span>
+    <button v-if="auto" @click="stop">停止自动同步</button>
+    <button v-else-if="worker?.canPause" @click="worker?.pause()">暂停后台任务</button>
+  </div>
+  <section v-show="visible || training" class="history">
+    <div v-if="offline" class="tip">
+      <p>真实战绩需要本机服务。运行 riot.command 并在终端输入 Riot 密钥，再打开启动时给出的地址。</p>
+      <button @click="emit('demo',0)">先用模拟战绩体验 →</button>
+    </div>
+    <form v-if="!offline || training" @submit.prevent="offline?localOnly=true:search()">
       <input v-model="riotId" aria-label="Riot ID" placeholder="游戏名#标签" required maxlength="129" :disabled="busy" />
       <select v-model="queue" aria-label="对局类型" :disabled="busy">
-        <option :value="420">单双排</option><option :value="440">灵活排位</option><option :value="0">所有模式</option>
+        <option :value="0">所有模式</option><option :value="420">单双排</option><option :value="440">灵活排位</option>
       </select>
-      <button class="btn primary" :disabled="busy || !riotId.trim()">{{ busy ? '正在查询…' : '查询战绩' }}</button>
-      <button v-if="auto" type="button" class="sync" @click="stop">停止自动同步</button>
-      <button v-else type="button" class="sync" :disabled="busy || background || !riotId.trim()" @click="start">开启页面同步与复盘</button>
+      <button v-if="!offline" class="btn primary" :disabled="busy || !riotId.trim()">{{ busy ? '正在读取…' : training?'更新战绩':'复盘最近一局' }}</button>
+      <button v-if="training && !summary" type="button" class="sync" :disabled="busy || !riotId.trim()" @click="localOnly=true">读取本机画像</button>
+      <button v-if="collecting" type="button" class="sync" @click="stop">停止批量读取</button>
     </form>
-    <label class="remember"><input type="checkbox" v-model="remember" :disabled="auto || busy || !riotId.trim()" />
-      页面同步时自动加入本机画像并更新三场训练计划（含首次同步的已有对局）
-    </label>
-    <small v-if="remember" role="status">每轮只收录有效且未保存的峡谷对局。本轮新增 {{ added }} 场。</small>
-    <small role="status">{{ auto?'同步中 · 每轮结束 3 分钟后再查，关闭或刷新页面即停止。':'页面同步仅在本页面运行，默认不自动加入画像。' }} {{ last ? '最近更新 '+last : '' }}　{{ progress }}</small>
-    <small>从所选模式最近 5 场亚洲赛区对局中筛选日服（JP1）。首次使用请运行 riot.command，密钥只在终端输入。</small>
-    <ReviewStats />
-    <ConversationList v-if="riotId.trim()" ref="conversations" :account="riotId" :games="result?.games ?? []"
-      @resume="reviewAgent?.resume($event)" />
-    <Background :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible" @active="background=$event" />
-    <p role="alert" v-if="error">{{ error }}</p>
-    <div v-if="summary" ref="trainingBox">
-      <div v-if="result?.games.some(g=>g.mapId===11)" class="collect">
-        <button v-if="collecting" class="btn" @click="stop">停止批量读取</button>
-        <button v-else class="btn" :disabled="busy || auto" @click="collectGames">批量加入画像</button>
-        <small>读取本页峡谷对局的时间线，补齐旧记录并更新训练进度。仅保存在本浏览器，不调用 DeepSeek。</small>
-        <small v-if="collection" role="status">{{collection}}</small>
+    <small v-if="!offline">从最近 5 场亚洲赛区对局中筛选日服（JP1）。{{training?'画像保存在当前浏览器，换账号后需重新读取。':'默认只读取最近一场峡谷时间线，不调用付费模型。'}}</small>
+    <small v-if="last || progress || auto" role="status">{{ auto?'正在自动同步 · ':'' }}{{last?'最近更新 '+last+'　':''}}{{progress}}</small>
+    <p role="alert" v-if="error">{{error}}{{result?' 当前仍显示上次查询的结果。':''}}</p>
+    <div v-show="training">
+      <div class="tip" v-if="!summary && !localOnly">
+        <h3>先留一句提醒，再练三场</h3>
+        <p>复盘后保存提醒，积累三场同英雄、同位置的有效对局。开始计划后，记录新开的三场，比较同一项指标。</p>
+        <button @click="emit('navigate',7)">去赛后复盘 →</button>
       </div>
-      <Profile ref="profile" :queue="queue" :account="riotId" />
+      <div v-if="games.length" class="collect">
+        <button class="btn" :disabled="busy || auto || reviews.some(r=>r.loading)" @click="collectGames">批量加入画像</button>
+        <small>检查当前 {{games.length}} 场峡谷对局，按开局时间依次更新训练进度，不调用 DeepSeek。</small>
+      </div>
+      <p v-else-if="result">本次没有可加入画像的日服峡谷对局。</p>
+      <div v-if="available.length && profile" class="collect">
+        <button class="btn" :disabled="busy || auto" @click="importReports">导入后台记录</button>
+        <small>{{riotId.trim()}} · {{modes[queue]||'所有模式'}} · 共 {{available.length}} 场。仅读取已保存的报告，按开局顺序处理。</small>
+      </div>
+      <small v-if="collection" role="status">{{collection}}</small>
+      <ul v-if="logs.length" class="logs"><li v-for="(line,i) in logs" :key="i">{{line}}</li></ul>
+      <Profile v-if="summary || localOnly" :key="riotId.trim().toLowerCase()" ref="profile" :queue="queue" :account="riotId" />
+      <details class="drawer">
+        <summary>通用待练目标与手动打卡 · 本浏览器各账号共用</summary>
+        <Training v-if="training" />
+      </details>
     </div>
-    <div ref="reviewBox" v-if="result">
-      <ReviewAgent ref="reviewAgent" :account="riotId" @saved="conversations?.refresh()" v-if="result.snapshot && result.games.some(g=>g.mapId===11)" :key="JSON.stringify([riotId,queue])" :snapshot="result.snapshot"
-        :scope="result.games.map(g=>g.id).join(',')" :plan="profile?.active" :games="result.games" :saved="profile?.rows ?? []"
-        @remember="profile?.add($event)" />
+    <div v-show="visible">
+      <div v-if="selectedGame" class="switcher">
+        <label for="selected-match">当前对局</label>
+        <select id="selected-match" :value="selectedId" @change="selectMatch(($event.target as HTMLSelectElement).value)">
+          <option v-for="g in games" :key="g.id" :value="g.id">{{date(g)}} · {{name(g.champion)}} · {{g.win?'胜':'负'}} · {{modes[g.queue]||'其他模式'}}</option>
+        </select>
+      </div>
+      <MatchFocus v-if="selectedGame" :key="selectedGame.id" :game="selectedGame" :report="activeReview?.report"
+        :loading="!activeReview || activeReview.loading" :error="activeReview?.error" :sample="activeReview?.sample"
+        :rows="profile?.rows??[]" :save-error="profile?.error" :plan="profile?.active" :queue="queue" :busy="busy" :can-ask="canAsk"
+        @save="profile?.add($event)" @training="showTraining" @ask="ask()" @retry="activeReview?.inspect()" @locate="activeReview?.openAt($event)" />
+      <div v-else-if="!offline && !result" class="tip">
+        <h3>输入日服 Riot ID，先看最近一局</h3>
+        <p>时间线会标出值得回看的片段。你可以核对数据，再决定是否保存下局提醒。</p>
+        <button @click="emit('demo',0)">体验示例 →</button>
+      </div>
+      <p v-else-if="result?.games.length">本页没有可分析的峡谷时间线。下方仍可查看结算，试试切换到单双排。</p>
+      <details v-if="result && canAsk" class="drawer" ref="reviewBox">
+        <summary>智能复盘与追问{{capabilities?.deepseek===false?' · 本地模式':''}}</summary>
+        <ReviewAgent ref="reviewAgent" :account="riotId" @saved="conversations?.refresh()" :key="JSON.stringify([riotId,queue])" :snapshot="result.snapshot"
+          :scope="result.games.map(g=>g.id).join(',')" :plan="profile?.active" :games="result.games" :saved="profile?.rows ?? []"
+          @remember="profile?.add($event)" />
+      </details>
+      <ConversationList v-if="riotId.trim() && !offline" ref="conversations" :account="riotId" :games="result?.games ?? []" @resume="ask($event)" />
+      <details v-if="!standalone" class="drawer">
+        <summary>自动同步与后台复盘{{auto?' · 页面同步中':background?' · 后台运行中':''}}</summary>
+        <label class="remember"><input type="checkbox" v-model="remember" :disabled="auto || busy || !riotId.trim()" />
+          页面同步时自动加入本机画像并更新三场训练计划（含首次同步的已有对局）
+        </label>
+        <button v-if="!auto" type="button" class="sync" :disabled="offline || busy || background || !riotId.trim()" @click="start">开启页面同步与复盘</button>
+        <small v-if="remember" role="status">每轮只收录有效且未保存的峡谷对局。本轮新增 {{added}} 场。</small>
+        <small>页面同步每轮结束 3 分钟后再查，关闭或刷新页面即停止。启用云端教练时可能产生调用费用。</small>
+        <Background ref="worker" :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible || training" @active="background=$event" />
+        <ReviewStats />
+      </details>
+      <template v-if="result">
+        <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
+        <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
+        <h2 v-else>{{ wins }} 胜 · {{ result.games.length-wins }} 负</h2>
+        <article v-for="(g,index) in result.games" :key="g.id+'/'+g.player" >
+          <div>
+            第{{ index+1 }}场 · <b :class="{win:g.win}">{{ g.win ? '胜利' : '失败' }}</b>　{{ modes[g.queue] || '队列 '+g.queue }}
+            <small>{{ new Date(g.started).toLocaleDateString() }} · {{ Math.floor(g.seconds/60) }}分{{ g.seconds%60 }}秒</small>
+          </div>
+          <div class="player">
+            <img v-if="hero(g.champion)" :src="icon(g.champion)" alt="" />
+            <div>{{ hero(g.champion)?.name || g.champion }}<small>{{ roles[g.role] || '位置未知' }}</small></div>
+          </div>
+          <div>{{ g.kills }} / {{ g.deaths }} / {{ g.assists }}<small>补刀 {{ g.cs }} · {{ g.seconds ? (g.cs*60/g.seconds).toFixed(1) : '—' }} / 分</small></div>
+          <div v-if="g.opponent">对位 · {{ hero(g.opponent)?.name || g.opponent }}
+            <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
+              @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
+          </div>
+          <Scoreboard v-if="g.roster?.[g.player]?.score" :game="g" />
+          <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id && r.queue!=null)" @save-profile="profile?.add($event)" />
+        </article>
+      </template>
     </div>
-
-    <template v-if="result">
-      <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>
-      <p role="status" v-if="!result.games.length">没有可展示的日服对局，试试其他模式。</p>
-      <h2 v-else>{{ wins }} 胜 · {{ result.games.length-wins }} 负</h2>
-      <article v-for="(g,index) in result.games" :key="g.id">
-        <div>
-          第{{ index+1 }}场 · <b :class="{win:g.win}">{{ g.win ? '胜利' : '失败' }}</b>　{{ modes[g.queue] || '队列 '+g.queue }}
-          <small>{{ new Date(g.started).toLocaleDateString() }} · {{ Math.floor(g.seconds/60) }}分{{ g.seconds%60 }}秒</small>
-        </div>
-        <div class="player">
-          <img v-if="hero(g.champion)" :src="icon(g.champion)" alt="" />
-          <div>{{ hero(g.champion)?.name || g.champion }}<small>{{ roles[g.role] || '位置未知' }}</small></div>
-        </div>
-        <div>{{ g.kills }} / {{ g.deaths }} / {{ g.assists }}<small>补刀 {{ g.cs }} · {{ g.seconds ? (g.cs*60/g.seconds).toFixed(1) : '—' }} / 分</small></div>
-        <div v-if="g.opponent">对位 · {{ hero(g.opponent)?.name || g.opponent }}
-          <button v-if="hero(g.champion) && hero(g.opponent) && g.champion!==g.opponent"
-            @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
-        </div>
-        <Scoreboard v-if="g.roster?.[g.player]?.score" :game="g" />
-        <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id && r.queue!=null)" @save-profile="profile?.add($event)" />
-      </article>
-    </template>
   </section>
 </template>
 
 <style scoped>
+.running{border-radius:8px;padding:8px 14px;margin:12px auto;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f8e9ca;max-width:1120px;font-size:14px}
+.running button{font-weight:600}
+
+.history{max-width:1120px;margin-inline:auto}
+.switcher,.tip{margin:20px 0}
+.switcher{display:flex;gap:12px;align-items:center;font-size:14px;flex-wrap:wrap}
+select,.sync,form input{border:1px solid var(--line);background:white;border-radius:6px;padding:9px 12px;max-width:100%}
+select{font-size:14px}
+.tip{padding:22px 24px;background:#e6efeb;border-radius:10px}
+.tip p{margin:6px 0 10px}.tip button{color:var(--teal);font-weight:600}
+.drawer{margin:15px 0;background:#fffc;border-radius:10px;border:1px solid var(--line);padding:14px 18px}
+.drawer>summary{cursor:pointer;font-weight:600}
+.drawer[open]>summary{margin-bottom:16px}
+.logs{font-size:14px;color:#535f66;line-height:1.8}
+.btn.primary{background:var(--teal);border-radius:7px;border-color:var(--teal)}
+button:disabled{cursor:not-allowed;opacity:.6}
+@media(max-width:640px){form input{width:100%;flex-basis:100%}.drawer{padding:12px}.switcher{gap:5px}.switcher select{width:100%}}
+
 .collect{margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .collect button{background:#225d56;color:white}
 .collect small{margin:0}

@@ -1,5 +1,5 @@
 /* RiftMind — portrait catalogue */
-:root{--paper:#f7f6f2;--ink:#212328;--quiet:#696a6e;--line:#dcdcd6;--red:#bf392a;--display:"Avenir Next",Helvetica,Arial,sans-serif}
+:root{--teal:#16645b;--paper:#f7f6f2;--ink:#212328;--quiet:#696a6e;--line:#dcdcd6;--red:#bf392a;--display:"Avenir Next",Helvetica,Arial,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit;color:inherit}button{padding:0;background:none;border:none;cursor:pointer}
@@ -152,12 +152,33 @@ main{position:relative}.filters button:last-child{position:absolute;right:0;top:
 .pool-action{color:var(--red);font-weight:600;margin:0 0 12px}
 .personal{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--red);padding:6px 12px;margin:10px 0}
 .step.highlight{background:#bf392a0a;box-shadow:inset 3px 0 var(--red);padding-left:12px}
-nav{white-space:nowrap}
-@media(max-width:1310px){.bar{gap:2vw}nav{gap:14px}#status{font-size:11px}}
-@media(min-width:651px) and (max-width:1020px){.bar{height:auto;padding-top:14px;gap:0;flex-wrap:wrap}nav{order:3;width:100%;height:50px;justify-content:space-between}}
-@media(max-width:650px){.bar{gap:0}nav{gap:6px;overflow-x:auto}nav>*{flex-shrink:0}}
-/* 首页与九项导航 */
-.bar{gap:2vw}
-nav{gap:clamp(14px,1.7vw,30px);overflow-x:auto}
+/* Primary navigation and secondary pre-match tools */
+.bar{gap:clamp(22px,5vw,74px)}
+nav{gap:clamp(16px,3vw,42px);white-space:nowrap}
 nav>*{flex-shrink:0}
-@media(max-width:1200px){.bar{height:auto;padding-top:14px;gap:0;flex-wrap:wrap}nav{order:3;width:100%;height:50px;justify-content:space-between}}
+nav .active:after{background:var(--teal)}
+#status{white-space:nowrap}
+#status>summary:before{content:"";width:7px;height:7px;border-radius:50%;background:#b8a988}
+#status.live>summary:before{background:var(--teal)}
+.preparation{display:flex;align-items:center;gap:5px;overflow:auto;white-space:nowrap;margin:18px 0;border-bottom:1px solid var(--line);padding-bottom:14px}
+.preparation button,.preparation a{font-size:14px;padding:7px 13px;border-radius:6px;color:#56636a}
+.preparation [aria-pressed=true]{background:#e0ede9;color:var(--teal);font-weight:650}
+.preparation button:hover{color:var(--red)}
+.heading{margin:28px 0 20px}
+.next-action{border-radius:7px;display:flex;align-items:center;justify-content:space-between;margin-top:15px;gap:10px;background:var(--teal);color:white;font-size:15px;padding:12px 16px;width:100%;font-weight:600}
+.next-action:hover{background:#114c46;color:white}
+.next-action:disabled{opacity:.65;cursor:wait}
+.next-action span{font-size:20px;line-height:1}
+@media(max-width:880px){
+ .bar{height:auto;flex-wrap:wrap;gap:0;padding-top:14px}
+ nav{order:3;width:100%;height:48px;justify-content:space-between;margin-top:6px}
+ #status{font-size:11px}
+}
+@media(max-width:480px){nav{gap:6px}nav button{font-size:14px}.heading h1{font-size:28px}.preparation button{font-size:13px;padding:6px 10px}}
+
+#status{position:relative}
+#status summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;padding:6px 0}
+#status summary::-webkit-details-marker{display:none}
+#status summary:after{content:"⌄";margin-left:6px}
+.service-info{position:absolute;right:0;top:100%;z-index:5;background:white;padding:16px 18px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:14px/1.9 system-ui;width:min(285px,86vw);box-shadow:0 12px 24px #19384412;white-space:normal}
+.service-info small{display:block;color:var(--quiet);line-height:1.6;margin-top:6px}

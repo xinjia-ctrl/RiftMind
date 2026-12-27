@@ -1,0 +1,237 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { createRenderer, nextTick } from 'vue'
+import vue from '@vitejs/plugin-vue'
+import { build } from 'vite'
+import { fixture } from './src/demo.ts'
+
+// Exercise the real SFCs in memory. No browser, network or player storage is used.
+const bundle = await build({
+  root:fileURLToPath(new URL('.',import.meta.url)), configFile:false, logLevel:'silent', plugins:[vue()],
+  build:{write:false,lib:{entry:'src/App.vue',formats:['cjs'],fileName:'check'},
+    rollupOptions:{external:['vue'],output:{exports:'named'}}}
+})
+const code=bundle[0].output.find(c=>c.isEntry).code
+const storage=()=>{
+  const map=new Map()
+  return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),map}
+}
+const element=(tag='',text='')=>({
+  tag,text,tagName:tag.toUpperCase(),children:[],style:{},listeners:{},props:{},value:'',
+  getRootNode(){return {}},scrollIntoView(){},focus(){},close(){},addEventListener(k,fn){this.listeners[k]=fn},
+  get options(){return this.children.filter(n=>n.tag==='option')}
+})
+function remove(node){
+  if(!node.parent) return
+  node.parent.children.splice(node.parent.children.indexOf(node),1)
+  node.parent=null
+}
+const renderer=createRenderer({
+  createElement:tag=>element(tag),createText:t=>element('',t),createComment:()=>element(),
+  insert(n,parent,before){
+    remove(n)
+    n.parent=parent
+    parent.children.splice(before?parent.children.indexOf(before):parent.children.length,0,n)
+  },remove,parentNode:n=>n.parent,nextSibling:n=>n.parent?.children[n.parent.children.indexOf(n)+1],
+  setScopeId(){},setText(n,t){n.text=t},setElementText(n,t){n.text=t;n.children=[]},
+  patchProp(n,k,old,v){n.props[k]=v;if(k==='value') n.value=v},
+  insertStaticContent(t,parent,before){
+    const n=element('static',t)
+    n.parent=parent
+    parent.children.splice(before?parent.children.indexOf(before):parent.children.length,0,n)
+    return [n,n]
+  }
+})
+function all(n){
+  if(n.style.display==='none')return []
+  return [n,...n.children.flatMap(all)]
+}
+const text=n=>all(n).map(c=>c.text).join('').trim()
+async function settle(){
+  await nextTick()
+  await new Promise(resolve=>setImmediate(resolve))
+  await nextTick()
+}
+async function mount(t,protocol,fetch){
+  globalThis.Document=class {}
+  globalThis.ShadowRoot=class {}
+  t.after(()=>{delete globalThis.Document;delete globalThis.ShadowRoot})
+  const page=element('root')
+  const localStorage=storage()
+  const env={location:{protocol,origin:'http://localhost',search:'',hash:''},window:{scrollTo(){}},
+    document:{addEventListener(){},removeEventListener(){}},localStorage,sessionStorage:storage(),fetch}
+  const mod={exports:{}}
+  // Vite emitted only project code. Inject isolated fakes in place of the browser globals.
+  new Function('require','module','exports',...Object.keys(env),code)(
+    createRequire(import.meta.url),mod,mod.exports,...Object.values(env))
+  const app=renderer.createApp(mod.exports.default)
+  t.after(()=>app.unmount())
+  app.mount(page)
+  await settle()
+  const find=(tag,f=()=>true)=>{
+    const el=all(page).find(n=>n.tag===tag && f(n))
+    assert.ok(el,'Missing '+tag+' in '+text(page).slice(0,300))
+    return el
+  }
+  return {
+    localStorage,find,view:()=>text(page),
+    async click(label){
+      const b=find('button',n=>text(n).startsWith(label))
+      assert.ok(!b.props.disabled,'Disabled '+label)
+      b.props.onClick({})
+      await settle()
+    },
+    async enter(id){
+      const field=find('input',n=>n.props.placeholder==='游戏名#标签')
+      field.value=id
+      field.listeners.input({target:field})
+      await settle()
+    },
+    async submit(){
+      find('form').props.onSubmit({preventDefault(){}})
+      await settle()
+    }
+  }
+}
+test('standalone home → three demos → home makes no fetch or storage writes',async t=>{
+  const requests=[]
+  const ui=await mount(t,'file:',url=>requests.push(url))
+  assert.match(ui.view(),/下一局，练什么/)
+  await ui.click('体验一场复盘')
+  assert.match(ui.view(),/6:42 阵亡/)
+  await ui.click('保存为下局提醒')
+  await ui.click('模拟下一场')
+  await ui.click('模拟下一场')
+  await ui.click('开始三场训练')
+  for(let n=1;n<=3;n++) await ui.click('模拟第 '+n)
+  assert.match(ui.view(),/1\/3 场 → 2\/3 场/)
+  await ui.click('兰博')
+  assert.match(ui.view(),/-12 刀/)
+  await ui.click('青钢影')
+  assert.match(ui.view(),/暂时只有结算数据/)
+  await ui.click('模拟重新读取')
+  assert.match(ui.view(),/开始三场训练/)
+  await ui.click('退出演示')
+  assert.match(ui.view(),/下一局，练什么/)
+  assert.deepEqual(requests,[])
+  assert.equal(ui.localStorage.map.size,0)
+})
+
+test('real workflow with mocked Riot responses reads one timeline, saves, bulk imports, and separates users',async t=>{
+  const {game,report}=fixture(0)
+  const games=[2,1,3].map(started=>({...game,started,id:'JP1_'+started}))
+  const calls=[]
+  const safeReport={...report,events:report.events.slice(1),deaths:report.deaths.slice(1)}
+  const ui=await mount(t,'http:',async (url,init)=>{
+    const body=init?.body && JSON.parse(init.body)
+    calls.push([url,body])
+    const data={
+      '/api/v1/capabilities':{riot:true,deepseek:false,vector:false},
+      '/api/v1/riot/history':{games,skipped:0,snapshot:'demo'},
+      '/api/v1/riot/review':['JP1_4','JP1_5'].includes(body?.id)?safeReport:report,
+      '/api/v1/background':{running:false,state:{message:'',reports:[],enabled:false}},
+      '/api/v1/coach/agent/jobs/mode':{mode:'local'}
+    }[url]
+    return Response.json(data??{},{status:data?200:404})
+  })
+  const reads=()=>calls.filter(([url])=>url.endsWith('/riot/review')).map(([,b])=>b.id)
+  await ui.enter('Player#JP1')
+  await ui.submit()
+  assert.deepEqual(reads(),['JP1_3'])
+  assert.match(ui.view(),/6:42 阵亡/)
+  await ui.click('查看完整时间线')
+  assert.match(ui.view(),/回看 6:12 – 6:42/)
+  await ui.click('保存为下局提醒')
+  const rows=()=>JSON.parse(ui.localStorage.getItem('rm.profile.v1.player#jp1'))
+  assert.ok(rows()[0].reminder)
+  await ui.click('查看训练进度')
+  await ui.click('批量加入画像')
+  assert.deepEqual(reads(),['JP1_3','JP1_1','JP1_2'])
+  assert.equal(rows().length,3)
+  assert.match(ui.view(),/已在画像中/)
+  await ui.click('开始三场训练')
+  const plan=JSON.parse(ui.localStorage.getItem('rm.plan.v1.player#jp1'))
+  assert.deepEqual(plan.before,[0,0,0])
+  const clock=t.mock.method(Date,'now',()=>plan.start+100000)
+  games.splice(0,games.length,...[6,5,4].map(n=>({...game,started:plan.start+n*1000,id:'JP1_'+n,
+    deaths:n===6?game.deaths:game.deaths-1})))
+  await ui.submit()
+  assert.equal(reads().length,3,'training history refresh should wait for explicit import')
+  await ui.click('批量加入画像')
+  assert.deepEqual(reads().slice(-3),['JP1_4','JP1_5','JP1_6'])
+  assert.match(ui.view(),/0\/3 场 → 2\/3 场/)
+  await ui.click('归档本轮')
+  const archived=JSON.parse(ui.localStorage.getItem('rm.plan.v1.player#jp1.history'))
+  assert.deepEqual(archived[0].before,[0,0,0])
+  assert.deepEqual(archived[0].results.map(r=>r.value),[1,1,0])
+  assert.equal(ui.localStorage.getItem('rm.plan.v1.player#jp1'),null)
+  await ui.click('个人首页')
+  assert.match(ui.view(),/下局提醒/)
+  await ui.enter('Other#JP1')
+  assert.doesNotMatch(ui.view(),/下局提醒/)
+  await ui.submit()
+  assert.match(ui.view(),/已有 0 \/ 3 场/)
+  clock.mock.restore()
+  assert.equal(rows().length,6)
+  assert.ok(!calls.some(([url,b])=>b && url.includes('/coach/')))
+})
+test('missing timeline lets the player retry or switch games without a paid request',async t=>{
+  const {game,report}=fixture(0)
+  const reads=[]
+  const ui=await mount(t,'http:',async (url,init)=>{
+    if(url.endsWith('/capabilities'))return Response.json({riot:true,deepseek:false,vector:false})
+    if(url.endsWith('/riot/history'))return Response.json({snapshot:'test',skipped:0,games:[
+      {...game,id:'JP1_2'},{...game,id:'JP1_1',started:1}
+    ]})
+    if(url.endsWith('/riot/review')){
+      reads.push(JSON.parse(init.body).id)
+      if(reads.length===1)return Response.json({error:'时间线读取失败'},{status:502})
+      return Response.json(report)
+    }
+    return Response.json({}, {status:404})
+  })
+  await ui.enter('Test#JP1')
+  await ui.submit()
+  assert.match(ui.view(),/时间线读取失败/)
+  assert.doesNotMatch(ui.view(),/保存为下局提醒/)
+  await ui.click('重新读取时间线')
+  assert.match(ui.view(),/保存为下局提醒/)
+  assert.equal(ui.find('select',n=>n.props['aria-label']==='追问场次').selectedIndex,0)
+  const pick=ui.find('select',n=>n.props.id==='selected-match')
+  pick.props.onChange({target:{value:'JP1_1'}})
+  await settle()
+  await ui.click('追问本局')
+  assert.equal(ui.find('select',n=>n.props['aria-label']==='追问场次').selectedIndex,1)
+  assert.doesNotMatch(ui.view(),/请 DeepSeek 复盘/)
+  assert.deepEqual(reads,['JP1_2','JP1_2','JP1_1'])
+  assert.equal(ui.localStorage.map.size,0)
+})
+
+test('background import is explicit, account-scoped, ordered and idempotent',async t=>{
+  const {game,report}=fixture(1)
+  const reports=[3,1,2].map(started=>({
+    game:{...game,id:'JP1_'+started,started},timeline:report,coaching:{advice:{title:'test'}}
+  }))
+  const ui=await mount(t,'http:',async url=>{
+    if(url.endsWith('/capabilities'))return Response.json({riot:false,deepseek:false,vector:false})
+    if(url.endsWith('/background'))return Response.json({running:false,
+      state:{enabled:false,query:{riotId:'test#jp1',queue:420},message:'',reports}})
+    return Response.json({}, {status:404})
+  })
+  await ui.click('训练中心')
+  await ui.enter('Other#JP1')
+  await ui.click('读取本机画像')
+  assert.doesNotMatch(ui.view(),/导入后台记录/)
+  await ui.enter('Test#JP1')
+  await ui.click('读取本机画像')
+  assert.equal(ui.localStorage.map.size,0)
+  await ui.click('导入后台记录')
+  assert.match(ui.view(),/已导入 3 场/)
+  await ui.click('导入后台记录')
+  assert.match(ui.view(),/已导入 0 场，跳过 3 场/)
+  assert.equal(ui.localStorage.map.size,1)
+  const rows=JSON.parse(ui.localStorage.getItem('rm.profile.v1.test#jp1'))
+  assert.deepEqual(rows.map(r=>r.started),[3,2,1])
+})
