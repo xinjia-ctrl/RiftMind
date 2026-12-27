@@ -210,7 +210,7 @@ function clearSelection() {
     <History @demo="openDemo" :home="view === 8" @navigate="reset" :visible="view === 7" :training="view===9" @brief="briefing" />
     <Coach v-show="view === 6" @detail="detail" @battle="battle" />
     <Knowledge v-if="view === 5" :query="query" @ask="query = $event" @detail="detail" @battle="battle" />
-    <Draft v-else-if="view === 4" @brief="briefing" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
+    <Draft v-else-if="view === 4" :query="query" @clear="query = ''" @edit="reset(3)" @detail="detail" @battle="battle" />
     <Pool v-else-if="view === 3" :query="query" :favorites="saved" @clear="query = ''" @detail="detail" @battle="battle" />
     <template v-else-if="view === 1 || directDuel">
       <div v-if="directDuel" class="filters">

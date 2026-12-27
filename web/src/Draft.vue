@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import DraftPlan from './DraftPlan.vue'
 import { reminders } from './training'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { catalog, hero, icon, lanes, matches, type Hero } from './data'
 import { pool, member, ranks, focuses } from './pool'
 
@@ -13,9 +14,16 @@ type Candidate = {
 }
 type Result = { bans: { id: string; reasons: Reason[] }[]; picks: Candidate[] }
 const props = defineProps<{ query: string }>()
-const emit = defineEmits<{ clear: []; edit: []; brief: [a: string,b: string]; detail: [id: string]; battle: [a: string,b: string] }>()
+const emit = defineEmits<{ clear: []; edit: []; detail: [id: string]; battle: [a: string,b: string] }>()
 const lane = ref(pool.lane)
 const intended = ref('')
+const locked = ref('')
+async function confirmPick(id:string) {
+  locked.value=id
+  emit('clear')
+  await nextTick()
+  document.querySelector('.strategy')?.scrollIntoView({block:'start'})
+}
 const enemy = ref('')
 const unavailable = ref<string[]>([])
 const allies = ref<string[]>([])
@@ -26,7 +34,7 @@ const failed = ref(false)
 const retry = ref(0)
 const roster = computed(() => pool.members.filter(m => hero(m.id) && !taken.value.has(m.id) && (!lane.value || hero(m.id).roles.includes(String(lane.value)))))
 const options = computed(() => props.query.trim() ? catalog.value.heroes.filter(h =>
-  !taken.value.has(h.id) && matches(h, props.query)) : [])
+  h.id!==locked.value && !taken.value.has(h.id) && matches(h, props.query)) : [])
 const body = computed(() => JSON.stringify({
   lane: lane.value, members: pool.members.map(({ id,rank }) => ({ id,rank })),
   enemy: enemy.value || null, intended: enemy.value ? null : intended.value || null,
@@ -37,6 +45,7 @@ function choose(id: string) {
     opponents.value = opponents.value.filter(x => x !== id)
     if (enemy.value) opponents.value.push(enemy.value)
   }
+  if (!id) locked.value=''
   enemy.value = id
   emit('clear')
 }
@@ -46,6 +55,7 @@ function block(id: string) {
   emit('clear')
 }
 function reset() {
+  locked.value=''
   choose('')
   intended.value = ''
   lane.value = pool.lane
@@ -56,13 +66,17 @@ function reset() {
 function matchup(id: string) {
   return catalog.value.matches.find(m => m.ally === id && m.enemy === enemy.value)
 }
+watch(taken, ids => {
+  if (ids.has(locked.value)) locked.value=''
+})
+watch(lane,()=>{locked.value=''})
 watch(roster, list => {
   if (!list.some(m => m.id === intended.value)) intended.value = ''
 })
-watch([body, retry], async ([payload], _, cleanup) => {
+watch([body, retry, locked], async ([payload], _, cleanup) => {
   result.value = undefined
   failed.value = false
-  if (!roster.value.length) return
+  if (locked.value || !roster.value.length) return
   const controller = new AbortController()
   let current = true
   const timer = setTimeout(() => controller.abort(), 6500)
@@ -104,6 +118,7 @@ watch([body, retry], async ([payload], _, cleanup) => {
       <p v-if="!options.length">未找到可选英雄，请检查名字或已选禁列表。</p>
       <div class="option" v-for="h in options" :key="h.id">
         <b>{{ h.name }} <small>{{ h.title }}</small></b>
+        <button v-if="enemy" class="btn primary" @click="confirmPick(h.id)">我已选这位</button>
         <button class="accent" @click="choose(h.id)">设为对手</button>
         <button :disabled="allies.length >= 4" @click="allies.push(h.id); emit('clear')">加入我方</button>
         <button :disabled="opponents.length >= 4" @click="opponents.push(h.id); emit('clear')">敌方其他</button>
@@ -122,8 +137,12 @@ watch([body, retry], async ([payload], _, cleanup) => {
     <div v-if="unavailable.length" class="excluded">已选禁
       <button v-for="id in unavailable" :key="id" @click="unavailable = unavailable.filter(x => x !== id)">{{ hero(id).name }} ×</button>
     </div>
-    <p class="hint">用顶部搜索添加双方英雄。对线人选未知时先加到「敌方其他」，确定后可转为对手。</p>
-    <div v-if="!pool.members.length" class="empty">先把排位常玩的英雄加入英雄池。 <button class="accent" @click="emit('edit')">去添加 →</button></div>
+    <p class="hint" v-if="locked && enemy">用顶部搜索补齐阵容，作战卡会自动更新。确认选人仅在本页生效。</p>
+    <p class="hint" v-else-if="enemy">点击「确认选用」生成作战卡。已经选好其他英雄？在顶部搜索后点「我已选这位」。</p>
+    <p class="hint" v-else>用顶部搜索添加双方英雄。先「设为对手」，再确认自己使用的英雄。</p>
+    <DraftPlan v-if="locked && enemy" :key="JSON.stringify([locked,enemy])"
+      :ally="locked" :enemy="enemy" :lane="lane" :allies="allies" :opponents="opponents" @unlock="locked=''" />
+    <div v-else-if="!pool.members.length" class="empty">先把排位常玩的英雄加入英雄池。 <button class="accent" @click="emit('edit')">去添加 →</button></div>
     <p v-else-if="!roster.length" class="empty">这个位置没有可用的池内英雄，请调整位置或已选禁名单。</p>
     <p v-else-if="failed" role="alert">推荐服务暂不可用，请通过本地 Spring Boot 服务打开。 <button class="accent" @click="retry++">重试</button></p>
     <p v-else-if="!result" role="status">正在整理对局建议…</p>
@@ -140,13 +159,13 @@ watch([body, retry], async ([payload], _, cleanup) => {
             <p v-if="c.fit?.bonus" class="accent">阵容 +{{ c.fit.bonus }} · {{ c.fit.reasons.join('；') }}</p>
             <template v-if="c.counter"><b>反选依据</b>　{{ c.counter.plan }}<p>注意 · {{ c.counter.risk }}</p></template>
             <template v-if="c.threat"><b class="accent">对线风险</b>　{{ c.threat.why }}<p>应对 · {{ c.threat.reply }}</p></template>
-            <p v-if="enemy && !c.counter && !c.threat">暂无明确克制依据。</p>
+            <p v-if="enemy && !c.counter && !c.threat">暂无克制记录，确认选用后可查看阵容和打法建议。</p>
             <p v-if="enemy && matchup(c.id)"><b>{{ focuses[pool.focus] }}</b>　{{ matchup(c.id)?.steps[pool.focus] }}</p>
             <p class="personal" v-for="g in (enemy ? reminders(c.id,enemy) : [])" :key="g.id">训练 · {{ g.topic }}　{{ g.text }}</p>
             <p class="personal" v-if="member(c.id)?.note">{{ member(c.id)?.note }}</p>
           </div>
           <div class="actions">
-            <button v-if="enemy" class="btn primary" @click="emit('brief', c.id, enemy)">本局作战卡</button>
+            <button v-if="enemy" class="btn primary" @click="confirmPick(c.id)">确认选用</button>
             <button class="btn" v-if="c.matchup && matchup(c.id)" @click="emit('battle',c.id,enemy)">对线攻略</button>
             <button @click="block(c.id)">已选禁</button>
           </div>
