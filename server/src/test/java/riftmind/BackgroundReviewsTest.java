@@ -35,7 +35,7 @@ public class BackgroundReviewsTest {
                 new MatchReview.Event(820,"DRAGON",6,0,List.of(),null,null)));
         }
     }
-    private static final ReviewCoach COACH=new ReviewCoach(null,null,null) {
+    private static final ReviewCoach COACH=new ReviewCoach(null,null) {
         @Override public ResponseEntity<Result> review(Summary s) {
             var doc=new Knowledge.Doc("a","打法","XinZhao",null,"示例","提示");
             return ResponseEntity.ok(new Result("规则","test",List.of("打法"),new Advice("练习","动作",doc,"keyword")));

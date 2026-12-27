@@ -42,10 +42,10 @@ onUnmounted(()=>pending?.abort())
         <div>对话请求<b>{{ stats.requests }}</b>已回答 {{ stats.answered }} 次</div>
         <div>总耗时 P95<b>{{ stats.requests>stats.failures+stats.interrupted ? stats.p95Ms+' ms' : '—' }}</b>不含失败或中断</div>
         <div>检索有结果<b>{{ ratio(stats.hits,stats.lookups) }}</b>{{ stats.hits }} / {{ stats.lookups }} 次检索</div>
-        <div>选答回退率<b>{{ ratio(stats.fallbacks,stats.modelAnswers+stats.fallbacks) }}</b>模型选答 {{ stats.modelAnswers }} · 回退 {{ stats.fallbacks }}</div>
+        <div>规划回退率<b>{{ ratio(stats.fallbacks,stats.modelAnswers+stats.fallbacks) }}</b>云端规划 {{ stats.modelAnswers }} · 回退 {{ stats.fallbacks }}</div>
       </div>
       <p>失败 {{ stats.failures }} 次 · 中断 {{ stats.interrupted }} 次 · 仅提示 {{ stats.requests-stats.failures-stats.interrupted-stats.answered }} 次</p>
-      <small>有结果只说明找到候选攻略。未开启模型时，规则选答不计入回退率。下方展示最近 10 次调用记录。</small>
+      <small>有结果只说明找到候选攻略。未开启模型时，规则规划不计入回退率。下方展示最近 10 次调用记录。</small>
       <Trace v-for="t in stats.recent" :key="t.id" :trace="t" />
     </template>
   </details>

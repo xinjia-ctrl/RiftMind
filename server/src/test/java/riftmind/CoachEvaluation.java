@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import tools.jackson.databind.json.JsonMapper;
-import org.springframework.mock.env.MockEnvironment;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 固定样本只检验规划、证据与输出契约，不评判游戏策略。 */
@@ -15,7 +14,7 @@ final class CoachEvaluation {
         return new Case(q,null,List.of(tool),List.of(id));
     }
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
-        var offline=new CoachModel(new MockEnvironment());
+        var offline=new CoachModel(null);
         var coach=new Coach(store,knowledge,offline);
         var context=new Coach.Context("Gnar","Camille","LeeSin");
         var cases=List.of(
@@ -41,7 +40,7 @@ final class CoachEvaluation {
         int routes=0,hits=0,total=0,grounded=0;
         for (var item:cases) {
             var out=new ByteArrayOutputStream();
-            coach.ask(new Coach.Question(item.question(),item.context())).getBody().writeTo(out);
+            coach.ask(new Coach.Question(item.question(),item.context()),true).getBody().writeTo(out);
             var tools=new ArrayList<String>();
             List<Knowledge.Doc> sources=List.of();
             int answers=0;
@@ -54,7 +53,9 @@ final class CoachEvaluation {
                     case "event: sources" -> sources=List.of(JSON.readValue(parts[1],Knowledge.Doc[].class));
                     case "event: extract" -> {
                         var text=JSON.readValue(parts[1],String.class);
-                        if (sources.stream().anyMatch(d->text.equals(d.title()+"\n"+d.text()))) grounded++;
+                        var originals=sources.stream().map(d->d.title()+"\n"+d.text()).toList();
+                        boolean list=Set.of("禁用","反选").contains(tools.get(tools.size()-1));
+                        if (list ? text.equals(String.join("\n\n",originals)) : originals.contains(text)) grounded++;
                         var target=item.ids().get(answers++);
                         if (!sources.isEmpty() && (target.endsWith("/") ? sources.get(0).id().startsWith(target)
                             : sources.get(0).id().equals(target))) hits++;
@@ -77,34 +78,99 @@ final class CoachEvaluation {
         assertEquals(0,stats.fallbacks());
         assertEquals(10,stats.recent().size());
         assertFalse(JSON.writeValueAsString(stats).contains("纳尔"));
-        var stub=new CoachModel(new MockEnvironment()) {
+        var stub=new CoachModel(null) {
             @Override boolean enabled() { return true; }
         };
         var fallback=new Coach(store,knowledge,stub);
-        fallback.ask(new Coach.Question("纳尔出装",null)).getBody().writeTo(OutputStream.nullOutputStream());
+        fallback.ask(new Coach.Question("纳尔出装",null),true).getBody().writeTo(OutputStream.nullOutputStream());
         assertEquals(1,fallback.metrics().getBody().fallbacks());
-        assertThrows(IOException.class,()->coach.ask(new Coach.Question("纳尔出装",null)).getBody()
+        assertThrows(IOException.class,()->coach.ask(new Coach.Question("纳尔出装",null),true).getBody()
             .writeTo(new OutputStream(){ public void write(int b) throws IOException {throw new IOException();} }));
         assertEquals(1,coach.metrics().getBody().interrupted());
-        var simulated=new CoachModel(new MockEnvironment()) {
-            @Override boolean enabled() { return true; }
-            @Override boolean answer(String q,List<String> items,Sink sink) throws IOException {
-                sink.send(items.get(0));
-                return true;
-            }
-        };
+        var calls=new int[1];
+        var simulated=new CoachModel(new DeepSeek(store,knowledge,body->{
+            calls[0]++;
+            String result=body.contains("问题=蒙多有哪些天敌") ? "[\"禁用·列举\"]" :
+                body.contains("出装") && body.contains("问题=纳尔出装") ? "[\"出装\"]" : "[]";
+            return new DeepSeek.Reply(200,JSON.writeValueAsString(Map.of("choices",
+                List.of(Map.of("message",Map.of("content",result))))));
+        }));
         var mixed=new Coach(store,knowledge,simulated);
         for (String question:List.of("纳尔出装","纳尔打阿木木三级","实时胜率"))
-            mixed.ask(new Coach.Question(question,null)).getBody().writeTo(OutputStream.nullOutputStream());
+            mixed.ask(new Coach.Question(question,null),true).getBody().writeTo(OutputStream.nullOutputStream());
         var snapshot=mixed.metrics().getBody();
         assertEquals(2,snapshot.lookups());
         assertEquals(1,snapshot.hits());
         assertEquals(1,snapshot.answered());
         assertEquals(1,snapshot.modelAnswers());
-        assertEquals(0,snapshot.fallbacks());
+        assertEquals(1,snapshot.fallbacks());
+        assertEquals(2,calls[0]);
+        mixed.ask(new Coach.Question("蒙多有哪些天敌",null),false).getBody().writeTo(OutputStream.nullOutputStream());
+        assertEquals(2,calls[0]);
+        String enemies=answerText(mixed,"蒙多有哪些天敌");
+        assertTrue(enemies.contains("格温") && enemies.contains("剑魔"),enemies);
+        assertEquals(3,calls[0]);
+        for (var service:List.of(coach,mixed)) {
+            var answer=answerText(service,"蒙多怕谁？");
+            assertTrue(answer.contains("格温") && answer.contains("剑魔"),answer);
+            assertTrue(answer.contains("\n\n"),answer);
+            assertFalse(answerText(service,"蒙多最怕谁？").contains("\n\n"));
+        }
+        var mundo=new Coach.Context("DrMundo",null,null);
+        var c=store.current();
+        var follow=Coach.resolve(c,"我为什么怕格温",mundo);
+        assertEquals(new Coach.Context("DrMundo","Gwen",null),follow);
+        assertNull(Coach.resolve(c,"我为什么怕格温",null).ally());
+        var why=answerText(coach,"我为什么怕格温",mundo);
+        assertTrue(why.contains("格温") && why.contains("最大生命值") && !why.contains("剑魔"),why);
+        assertFalse(answerText(coach,"那只能禁一个呢",mundo).contains("\n\n"));
+        var compare=answerText(coach,"蒙多打格温和剑魔谁更难打",null);
+        assertTrue(compare.contains("格温") && compare.contains("剑魔"),compare);
+        var semantic=new CoachModel(null) {
+            @Override List<String> plan(String prompt,List<String> options) {
+                assertTrue(prompt.contains("我方=蒙多") && options.contains("禁用·单选"));
+                return List.of("禁用·单选");
+            }
+        };
+        var parsed=CoachQuery.understand(c,mundo,"这个位置我该把谁送上去",false,semantic);
+        assertEquals(List.of("禁用"),parsed.plan().steps());
+        var rewritten=CoachQuery.rewrite(c,mundo,parsed,"这个位置我该把谁送上去","禁用","");
+        assertEquals(CoachQuery.Format.SINGLE,rewritten.format());
+        assertEquals("蒙多优先禁用谁",rewritten.rewritten());
+        for (var malformed:List.of(List.of("删除"),List.of("禁用·列举","禁用·单选"),List.of("禁用·解释"))) {
+            var invalid=new CoachModel(null) {
+                @Override List<String> plan(String prompt,List<String> options) { return malformed; }
+            };
+            var fallbackPlan=CoachQuery.understand(c,mundo,"蒙多怕谁",false,invalid);
+            assertEquals("规则规划",fallbackPlan.plan().mode());
+            assertEquals(List.of("禁用"),fallbackPlan.plan().steps());
+        }
+        var unavailable=new CoachModel(null) {
+            @Override List<String> plan(String prompt,List<String> options) throws IOException { throw new IOException(); }
+        };
+        assertTrue(answerText(new Coach(store,knowledge,unavailable),"蒙多怕谁").contains("剑魔"));
         var window=new CoachMetrics();
         for (int i=0;i<=100;i++) window.record(new CoachMetrics.Trace("t"+i,"仅提示",i,0,"规则",List.of()));
         assertEquals(100,window.snapshot().requests());
         assertEquals(95,window.snapshot().p95Ms());
+    }
+
+    // Check only the displayed answer. The sources event already contained both names.
+    private static String answerText(Coach coach,String question) throws IOException {
+        return answerText(coach,question,null);
+    }
+
+    private static String answerText(Coach coach,String question,Coach.Context context) throws IOException {
+        var out=new ByteArrayOutputStream();
+        coach.ask(new Coach.Question(question,context),true).getBody().writeTo(out);
+        StringBuilder answer=new StringBuilder();
+        for (String event:out.toString(StandardCharsets.UTF_8).split("\n\n")) {
+            var parts=event.split("\ndata: ",2);
+            if (parts[0].equals("event: extract")) answer.setLength(0);
+            if (parts[0].equals("event: extract") || parts[0].equals("event: delta"))
+                answer.append(JSON.readValue(parts[1],String.class));
+        }
+        assertFalse(answer.isEmpty(),question);
+        return answer.toString();
     }
 }

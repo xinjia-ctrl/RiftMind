@@ -4,10 +4,11 @@ import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import CoachStats from './CoachStats.vue'
 import Trace,{type TraceData} from './Trace.vue'
 import Training from './Training.vue'
-import { hero } from './data'
+import { hero,capabilities } from './data'
 import {cloudTurn,type Context} from './coachContext'
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
-type Part = { tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
+const formats={SINGLE:'单项',LIST:'列举',COMPARE:'对比',EXPLAIN:'解释'}
+type Part = { query?:{format:keyof typeof formats;rewritten:string}; tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
 type Turn = { id:number; cloud?:ReturnType<typeof cloudTurn>; trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
 const emit = defineEmits<{ detail: [id:string,tab:number]; battle: [a:string,b:string] }>()
 const turns = ref<Turn[]>([])
@@ -48,7 +49,7 @@ async function ask(text: string) {
   let finished = false
   try {
     const response = await fetch('/api/v1/coach', {
-      method:'POST', headers:{'Content-Type':'application/json'},
+      method:'POST', headers:{'Content-Type':'application/json',...(capabilities.value?.deepseek?{'X-RiftMind-Cloud':'1'}:{})},
       body:JSON.stringify({ question, context: context.value }), signal:controller.signal,
     })
     if (!response.ok || !response.body) throw Error()
@@ -72,6 +73,7 @@ async function ask(text: string) {
           case 'context': next = data; break
           case 'notice': turn.notice += data; break
           case 'tool': turn.parts.push({tool:data,text:'',sources:[],mode:'',retrieval:''}); break
+          case 'query': part!.query = data; break
           case 'sources': part!.sources = data; break
           case 'retrieval': part!.retrieval = data; break
           case 'delta': part!.text += data; break
@@ -124,6 +126,10 @@ function open(s:Source) {
         <small v-if="t.plan?.steps.length">{{ t.plan.mode }}　{{ t.plan.steps.join(' → ') }}</small>
         <div class="reply" v-for="p in t.parts" :key="p.tool">
           <small>{{ p.tool }}　{{ p.mode }}{{ p.retrieval === 'hybrid' ? ' · 混合检索' : '' }}</small>
+          <details v-if="p.query">
+            <summary>查看问题理解 · {{formats[p.query.format]}}</summary>
+            <small>检索问题　{{p.query.rewritten}}</small>
+          </details>
           <p>{{ p.text }}</p>
           <details v-if="p.mode">
             <summary>查看检索依据（{{ p.sources.length }}）</summary>
@@ -141,6 +147,8 @@ function open(s:Source) {
       </article>
       <small v-if="busy" role="status">正在查找和整理攻略…</small>
     </div>
+    <small v-if="capabilities?.deepseek">发送问题或点击示例时，DeepSeek 会收到本轮问题与英雄视角，每轮最多调用一次，按用量计费。请勿输入密钥或个人信息。</small>
+    <small v-else>当前使用规则规划。运行 deepseek.command 可启用云端查询理解。</small>
     <div class="suggestions">
       <button v-for="q in examples" :key="q" :disabled="busy" @click="ask(q)">{{ q }}</button>
     </div>

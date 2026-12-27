@@ -6,7 +6,7 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-/** 只接收复盘统计。模型从带有攻略依据的候选训练项中选一条。 */
+/** 只接收复盘统计。自动复盘只在本机选择练习，避免后台产生云端费用。 */
 @RestController
 @RequestMapping("/api/v1/coach")
 public class ReviewCoach {
@@ -17,11 +17,9 @@ public class ReviewCoach {
     public record Result(String mode,String patch,List<String> tools,Advice advice) {}
     private final CatalogStore store;
     private final Knowledge knowledge;
-    private final CoachModel model;
-    public ReviewCoach(CatalogStore store,Knowledge knowledge,CoachModel model) {
+    public ReviewCoach(CatalogStore store,Knowledge knowledge) {
         this.store=store;
         this.knowledge=knowledge;
-        this.model=model;
     }
 
     @PostMapping("/review")
@@ -60,16 +58,8 @@ public class ReviewCoach {
         if (candidates.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if (s.enemyObjectives()>0 && !safety && !farm && candidates.get(candidates.size()-1).source().kind().equals("团战"))
             Collections.rotate(candidates,1);
-        String question=ally.name()+" "+s.role()+" 对位"+enemy+"，击杀/死亡/助攻 "+s.kills()+"/"+s.deaths()+"/"+s.assists()
-            +"，前十分钟是否阵亡："+(s.early()?"是":"否")+"，此前"+s.previous()+"场中"+s.previousEarly()+"场前十分钟阵亡。"
-            +"重点时段经济差下降"+s.drop()+"金，补刀差变化"+Objects.toString(s.csChange(),"未知")
-            +"，阵亡"+s.windowDeaths()+"次，敌方拿下"+s.enemyObjectives()+"个资源。选择最有针对性的下局练习。";
-        var options=candidates.stream().map(a->a.title()+"："+a.action()).toList();
-        var chosen=new StringBuilder();
-        boolean selected=options.size()>1 && model.answer(question,options,chosen::append);
-        int index=selected ? options.indexOf(chosen.toString()) : -1;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Result(
-            index<0 ? "规则复盘" : "本地 Qwen 选练习",Knowledge.PATCH,tools,candidates.get(Math.max(index,0))));
+            "规则复盘",Knowledge.PATCH,tools,candidates.get(0)));
     }
 
     private static void add(CoachTools scope,List<String> tools,List<Advice> choices,String kind,

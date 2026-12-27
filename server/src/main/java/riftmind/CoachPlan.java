@@ -40,7 +40,7 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
         // 明确问题优先保留所有指定项，开放问题允许模型组合多个工具。
         if (valid) for (var kind : proposed)
             if (required.contains(kind) || (required.isEmpty() && !gank)) order.add(kind);
-        String mode = order.isEmpty() ? "规则规划" : "本地 Qwen + 规则校验";
+        String mode = order.isEmpty() ? "规则规划" : "DeepSeek + 规则校验";
         order.addAll(required);
         if (order.isEmpty() && !gank) order.add(ctx.enemy()!=null ? "对线" : "打法");
         var steps = new ArrayList<String>();

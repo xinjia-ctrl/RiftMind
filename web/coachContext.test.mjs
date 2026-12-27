@@ -17,3 +17,9 @@ test('换边后之前的回答仍保留原视角，不附带历史问题',()=>{
   assert.deepEqual(prev,{context:{ally:'Gnar',enemy:'Camille',jungle:'LeeSin'},ids:['六级']})
   assert.deepEqual(cloudTurn(context,[]).ids,[])
 })
+
+test('多条原文完整展示时带上对应依据，截断时不提交整组',()=>{
+  const text=sources.map(s=>s.title+'\n'+s.text).join('\n\n')
+  assert.deepEqual(cloudTurn({},[{text,sources}]).ids,['开局','六级'])
+  assert.deepEqual(cloudTurn({},[{text:text.slice(0,-1),sources}]).ids,[])
+})

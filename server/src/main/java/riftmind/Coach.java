@@ -1,6 +1,7 @@
 package riftmind;
 
 import java.io.*;
+import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -52,6 +53,12 @@ public class Coach {
                 jungleOnly = ids.isEmpty();
             }
         }
+        if (!gank && CoachQuery.comparing(q) && (ids.size()==3 ||
+                (ids.size()==2 && a!=null && !ids.contains(a))))
+            return new Context(ids.size()==3?ids.get(0):a,null,null);
+        if (!gank && ids.size()==1 && a==null && CoachQuery.explaining(q) && q.indexOf("怕")>=0
+                && Knowledge.mentioned(c,q.substring(0,q.indexOf("怕"))).isEmpty())
+            return new Context(null,ids.get(0),null);
         if (ids.size()>2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请注明敌方打野");
         if (ids.size()==2) {
             a = ids.get(0);
@@ -59,9 +66,9 @@ public class Coach {
             if (!gank) j = null;
         } else if (ids.size()==1) {
             String h = ids.get(0);
-            if (a!=null && !h.equals(a) && (q.startsWith("对面") || q.startsWith("对手") || q.startsWith("换成"))) {
+            if (a!=null && !h.equals(a) && (CoachQuery.explaining(q) || q.startsWith("对面") || q.startsWith("对手") || q.startsWith("换成"))) {
                 b = h;
-            } else if (!h.equals(a) || q.contains("克制") || q.contains("禁用")) {
+            } else if (!h.equals(a) || q.contains("克制") || (CoachQuery.listing(q) && !CoachQuery.explaining(q))) {
                 a = h;
                 b = null;
                 if (!gank) j = null;
@@ -79,7 +86,13 @@ public class Coach {
     }
 
     @PostMapping(produces=MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<StreamingResponseBody> ask(@RequestBody Question input) {
+    public ResponseEntity<StreamingResponseBody> ask(@RequestBody Question input,HttpServletRequest request) {
+        boolean cloud=request.getHeader("X-RiftMind-Cloud")!=null;
+        if (cloud) DeepSeek.checkOrigin(request);
+        return ask(input,cloud);
+    }
+
+    ResponseEntity<StreamingResponseBody> ask(Question input,boolean cloud) {
         if (input.question()==null || input.question().length()>120 || Knowledge.normalize(input.question()).isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入 1 至 120 字");
         String q = Knowledge.normalize(input.question());
@@ -91,7 +104,7 @@ public class Coach {
             try {
                 event(out,"context",ctx);
                 try {
-                    respond(c,ctx,input.question(),q,out,run);
+                    respond(c,ctx,q,out,run,cloud ? model : null);
                     outcome=run.steps.stream().anyMatch(s->s.hits()>0) ? "已回答" : "仅提示";
                 } catch (RuntimeException ex) {
                     outcome="失败";
@@ -108,7 +121,7 @@ public class Coach {
         });
     }
 
-    private void respond(Catalog c, Context ctx, String question, String q, OutputStream out, CoachMetrics.Run run) throws IOException {
+    private void respond(Catalog c, Context ctx, String q, OutputStream out, CoachMetrics.Run run,CoachModel planner) throws IOException {
         String ally=ctx.ally(), enemy=ctx.enemy(), jungle=ctx.jungle();
         if (q.matches(".*(胜率|登场率|实时战绩|最新版本|实时排位|禁用率).*")) {
             event(out,"notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
@@ -117,12 +130,13 @@ public class Coach {
         boolean gank = GANK.matcher(q).find();
         boolean pair = ally!=null && enemy!=null;
         if (ally==null && !(gank && jungle!=null)) {
-            event(out,"notice","请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
+            event(out,"notice",enemy!=null?"请先告诉我你玩的是哪位英雄。":"请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
             return;
         }
         if (gank && jungle==null) event(out,"notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
         long planStart=System.nanoTime();
-        var plan = CoachPlan.build(q,ctx,gank,model.plan(question,CoachPlan.options(ctx)));
+        var understanding=CoachQuery.understand(c,ctx,q,gank,planner);
+        var plan=understanding.plan();
         run.planMs=CoachMetrics.elapsed(planStart);
         run.planner=plan.mode();
         event(out,"plan",plan);
@@ -139,24 +153,31 @@ public class Coach {
                 continue;
             }
             String subject = tool.equals("防抓") ? jungle : ally;
-            String query = c.hero(subject).name()+(versus ? "打"+c.hero(enemy).name() : "")+tool;
-            if (versus) query+=stage;
+            var query=CoachQuery.rewrite(c,ctx,understanding,q,tool,stage);
+            if (query.format()==CoachQuery.Format.EXPLAIN && enemy==null) {
+                event(out,"notice","请补充对手，例如「蒙多为什么怕格温？」");
+                continue;
+            }
             event(out,"tool",step);
+            event(out,"query",query);
             long lookupStart=System.nanoTime();
             Knowledge.Result found;
             try {
-                found=scope.lookup(tool,query+" "+question,
-                    versus ? List.of(subject,enemy) : List.of(subject));
+                found=scope.lookup(tool,query.rewritten(),query.format()==CoachQuery.Format.COMPARE
+                    ? List.of(subject) : query.heroes());
             } catch (RuntimeException ex) {
                 run.steps.add(new CoachMetrics.Step(step,CoachMetrics.elapsed(lookupStart),"失败",-1,0,"未选答"));
                 throw ex;
             }
             long lookupMs=CoachMetrics.elapsed(lookupStart);
             var docs = found.hits().stream().filter(d -> subject.equals(d.hero()))
-                .filter(d -> !versus || enemy.equals(d.other())).toList();
+                .filter(d -> query.heroes().size()==1 || query.heroes().subList(1,query.heroes().size()).contains(d.other())).toList();
+            if (query.format()==CoachQuery.Format.COMPARE && docs.stream().map(Doc::other).distinct().count()<2)
+                event(out,"notice","两位英雄的攻略未收齐，只展示已有依据，无法完整对比。");
             if (docs.isEmpty()) {
                 run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),0,0,"未选答"));
-                event(out,"notice",versus ? "还没有这组对局的专属攻略，可以问我方的通用打法、出装或连招。" : "暂未收录这项攻略。");
+                event(out,"notice",query.format()==CoachQuery.Format.EXPLAIN ? "未收录这组英雄的克制原因，暂时无法解释。" :
+                    versus ? "还没有这组对局的专属攻略，可以问我方的通用打法、出装或连招。" : "暂未收录这项攻略。");
                 continue;
             }
             if (versus && !stage.isEmpty()) {
@@ -174,12 +195,18 @@ public class Coach {
             event(out,"retrieval",found.mode());
             List<String> choices=docs.stream().map(d -> d.title()+"\n"+d.text()).toList();
             long answerStart=System.nanoTime();
-            boolean generated = model.answer(question,choices,chunk -> event(out,"delta",chunk));
-            String selection=generated?"Qwen":model.enabled()?"模型回退":"规则";
+            // A list question needs all matching guides, not a model-selected excerpt.
+            if (choices.size()>1 && (query.format()==CoachQuery.Format.LIST || query.format()==CoachQuery.Format.COMPARE)) {
+                event(out,"extract",String.join("\n\n",choices));
+                run.steps.set(position,new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),
+                    CoachMetrics.elapsed(answerStart),"规则汇总"));
+                event(out,"mode","攻略原文 · 多条汇总");
+                continue;
+            }
+            event(out,"extract",choices.get(0));
             run.steps.set(position,new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),
-                CoachMetrics.elapsed(answerStart),selection));
-            if (!generated) event(out,"extract",choices.get(0));
-            event(out,"mode",generated ? "本地 Qwen · 原文选答" : "规则检索 · 攻略原文");
+                CoachMetrics.elapsed(answerStart),"原文"));
+            event(out,"mode","攻略原文");
         }
     }
 }

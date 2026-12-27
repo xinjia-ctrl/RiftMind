@@ -89,9 +89,8 @@ public class GuideApiTest {
                 {"champion":"XinZhao","opponent":"Amumu","role":"JUNGLE","kills":3,"deaths":6,"assists":2,
                  "windowDeaths":2,"enemyObjectives":1,"drop":756,"csChange":-25,"previous":0,"previousEarly":0,"early":true}
                 """;
-            var offline=new CoachModel(new org.springframework.mock.env.MockEnvironment());
             var reviews=MockMvcBuilders.standaloneSetup(new ReviewCoach(context.getBean(CatalogStore.class),
-                context.getBean(Knowledge.class),offline)).build();
+                context.getBean(Knowledge.class))).build();
             reviews.perform(post("/api/v1/coach/review").contentType("application/json").content(summary))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
                 .andExpect(jsonPath("$.mode").value("规则复盘"))
@@ -100,18 +99,6 @@ public class GuideApiTest {
             reviews.perform(post("/api/v1/coach/review").contentType("application/json")
                 .content(summary.replace("\"previousEarly\":0","\"previousEarly\":2")))
                 .andExpect(status().isBadRequest());
-            var selector=new CoachModel(new org.springframework.mock.env.MockEnvironment()) {
-                @Override boolean answer(String question,List<String> choices,Sink sink) throws java.io.IOException {
-                    assertTrue(question.contains("756") && question.contains("此前3场中2场"));
-                    assertTrue(choices.get(0).startsWith("进场与撤退"));
-                    sink.send(choices.get(1));
-                    return true;
-                }
-            };
-            var selected=new ReviewCoach(context.getBean(CatalogStore.class),context.getBean(Knowledge.class),selector)
-                .review(new ReviewCoach.Summary("XinZhao","Amumu","JUNGLE",3,6,2,2,1,756,-25,3,2,true)).getBody();
-            assertEquals("本地 Qwen 选练习",selected.mode());
-            assertEquals("XinZhao/团战",selected.advice().source().id());
             mvc.perform(post("/api/v1/deepseek").contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
             DeepSeekTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
@@ -129,7 +116,7 @@ public class GuideApiTest {
             assertEquals(new Coach.Context("DrMundo",null,null),Coach.resolve(seed,"蒙多禁谁",ctx));
             var open = CoachPlan.build("纳尔如何进场",ctx,false,List.of("团战","连招"));
             assertEquals(List.of("团战","连招"),open.steps());
-            assertTrue(open.mode().contains("Qwen"));
+            assertTrue(open.mode().contains("DeepSeek"));
             for (var invalid : List.of(List.of("写入"),List.of("出装","出装"),
                     List.of("连招","打法","符文","出装","加点"))) {
                 var fallback = CoachPlan.build("纳尔如何进场",ctx,false,invalid);
@@ -141,7 +128,7 @@ public class GuideApiTest {
             var limited = CoachPlan.build("三级和六级出装符文连招",ctx,false,List.of("符文","禁用"));
             assertEquals(List.of("符文","对线 · 三级","对线 · 六级","出装"),limited.steps());
             assertEquals(List.of("连招"),limited.skipped());
-            var stub = new CoachModel(new org.springframework.mock.env.MockEnvironment()) {
+            var stub = new CoachModel(null) {
                 @Override List<String> plan(String question,List<String> options) {
                     assertTrue(options.contains("对线"));
                     assertFalse(options.contains("防抓"));
@@ -150,13 +137,16 @@ public class GuideApiTest {
             };
             var planned = MockMvcBuilders.standaloneSetup(new Coach(context.getBean(CatalogStore.class),
                 context.getBean(Knowledge.class),stub)).build();
-            var phases = planned.perform(post("/api/v1/coach").contentType("application/json").content("""
+            planned.perform(post("/api/v1/coach").header("X-RiftMind-Cloud","1")
+                .contentType("application/json").content("{\"question\":\"蒙多怕谁\"}")).andExpect(status().isForbidden());
+            var phases = planned.perform(post("/api/v1/coach").header("X-RiftMind-Cloud","1")
+                .header("Host","127.0.0.1:80").header("Origin","http://127.0.0.1:80").contentType("application/json").content("""
                 {"question":"纳尔打青钢影，3级和6级怎么换血？出装呢？"}
                 """)).andExpect(request().asyncStarted()).andReturn();
             String stream=planned.perform(asyncDispatch(phases)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(stream.contains("event: plan") && stream.indexOf("event: plan") < stream.indexOf("event: tool"));
-            assertTrue(stream.contains("本地 Qwen") && stream.indexOf("Gnar/出装") < stream.indexOf("Gnar/vs/Camille/1"));
+            assertTrue(stream.contains("DeepSeek") && stream.indexOf("Gnar/出装") < stream.indexOf("Gnar/vs/Camille/1"));
             assertEquals(3,stream.lines().filter("event: tool"::equals).count());
             for (String id : List.of("Gnar/vs/Camille/1","Gnar/vs/Camille/2","Gnar/出装"))
                 assertTrue(stream.contains(id),id);

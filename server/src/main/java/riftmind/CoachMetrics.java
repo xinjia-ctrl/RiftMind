@@ -40,9 +40,9 @@ final class CoachMetrics {
             for (var s:trace.steps()) {
                 if (s.hits()>=0) lookups++;
                 if (s.hits()>0) hits++;
-                if (s.selection().equals("Qwen")) model++;
-                if (s.selection().equals("模型回退")) fallbacks++;
             }
+            if (trace.planner().startsWith("DeepSeek +")) model++;
+            if (trace.planner().endsWith("规则兜底")) fallbacks++;
         }
         Collections.sort(times);
         long p95=times.isEmpty()?0:times.get((int)Math.ceil(times.size()*0.95)-1);
