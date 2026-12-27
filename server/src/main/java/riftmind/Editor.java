@@ -3,29 +3,21 @@ package riftmind;
 import java.sql.*;
 import java.util.*;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 import tools.jackson.databind.json.JsonMapper;
 import riftmind.Catalog.*;
 
-@RestController
-@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="RIFTMIND_DB_URL")
 public class Editor {
     public record Page(List<String> guide, Build build, List<Ban> bans, List<Pick> picks, List<Match> matches) {}
     public record Change(Page original, Page draft) {}
     private static final JsonMapper json = JsonMapper.builder().build();
 
-    @PutMapping(value="/api/editor/{id}", consumes="application/json")
-    public Page save(@PathVariable("id") String id, @RequestBody Change change, HttpServletRequest req,
-            @RequestParam(value="restore",defaultValue="0") long restore) throws SQLException {
+    static void checkOrigin(HttpServletRequest req) {
         String host = "127.0.0.1:"+req.getLocalPort();
         if (!host.equals(req.getHeader("Host")) || !("http://"+host).equals(req.getHeader("Origin"))
                 || !"1".equals(req.getHeader("X-RiftMind-Edit")))
             throw new ResponseStatusException(FORBIDDEN);
-        try (Connection db = History.open()) {
-            return write(db,id,change,restore);
-        }
     }
 
     static Page page(Snapshot data, String id) {
@@ -40,7 +32,7 @@ public class Editor {
     private static void text(String... fields) {
         for (String s : fields) check(s!=null && !s.isBlank() && s.length()<=1500);
     }
-    private static void validate(Snapshot data, String id, Page before, Page p) {
+    static void validate(Snapshot data, String id, Page before, Page p) {
         check(p!=null && p.bans()!=null && !p.bans().isEmpty() && p.picks()!=null && !p.picks().isEmpty());
         var others = new HashSet<String>();
         for (Hero h : data.heroes()) if (!h.id().equals(id)) others.add(h.id());
@@ -89,61 +81,71 @@ public class Editor {
     static Page write(Connection db,String id,Change change,long restore) throws SQLException {
         db.setAutoCommit(false);
         try {
-            // 串行分配对局序号，锁定后重新比对编辑前的内容。
-            if (db.getMetaData().getDatabaseProductName().equals("MySQL")) {
-                try (var s=db.createStatement(); var r=s.executeQuery("SELECT id FROM rm_hero ORDER BY seq_no LIMIT 1 FOR UPDATE")) {
-                    check(r.next());
-                }
-            }
-            Snapshot data=SqlCatalog.read(db);
-            Page old=page(data,id), p=change.draft();
-            if (!old.equals(change.original())) throw new ResponseStatusException(CONFLICT);
-            if (restore==0) validate(data,id,old,p);
-            else {
-                // 恢复只接受数据库中同一英雄的历史快照，忽略客户端草稿。
-                p=History.lookup(db,id,restore);
-                for (Match m:old.matches()) {
-                    if (p.matches().stream().noneMatch(x->x.enemy().equals(m.enemy())))
-                        execute(db,"DELETE FROM rm_matchup WHERE ally=? AND enemy=?",id,m.enemy());
-                }
-            }
-            if (!p.guide().equals(old.guide())) {
-                execute(db,"DELETE FROM rm_guide WHERE hero_id=?",id);
-                if (!p.guide().isEmpty()) execute(db,"INSERT INTO rm_guide VALUES (?,?)",id,json.writeValueAsString(p.guide()));
-            }
-            if (!Objects.equals(p.build(),old.build())) {
-                Build b=p.build();
-                execute(db,"DELETE FROM rm_build WHERE hero_id=?",id);
-                if (b!=null) execute(db,"INSERT INTO rm_build VALUES (?,?,?,?,?,?,?)",id,json.writeValueAsString(b.levels()),
-                    json.writeValueAsString(b.items()),b.rune(),b.secondary(),b.gearNote(),b.runeNote());
-            }
-            if (!old.bans().equals(p.bans()) || !old.picks().equals(p.picks())) {
-                execute(db,"DELETE FROM rm_advice WHERE hero_id=?",id);
-                int i=0;
-                String sql="INSERT INTO rm_advice VALUES (?,?,?,?,?,?)";
-                for (Ban b:p.bans()) execute(db,sql,id,"ban",i++,b.target(),b.why(),b.reply());
-                i=0;
-                for (Pick b:p.picks()) execute(db,sql,id,"pick",i++,b.ours(),b.plan(),b.risk());
-            }
-            int seq;
-            try (var s=db.createStatement();var r=s.executeQuery("SELECT COALESCE(MAX(seq_no),-1) FROM rm_matchup")) {
-                r.next(); seq=r.getInt(1);
-            }
-            for (Match m:p.matches()) {
-                if (old.matches().contains(m)) continue;
-                String steps=json.writeValueAsString(m.steps());
-                if (old.matches().stream().anyMatch(x->x.enemy().equals(m.enemy())))
-                    execute(db,"UPDATE rm_matchup SET title=?,steps_json=? WHERE ally=? AND enemy=?",m.title(),steps,id,m.enemy());
-                else execute(db,"INSERT INTO rm_matchup VALUES (?,?,?,?,?)",id,m.enemy(),++seq,m.title(),steps);
-            }
-            Page result=page(SqlCatalog.read(db),id);
-            if (!result.equals(p)) throw new ResponseStatusException(CONFLICT);
-            History.append(db,id,old,result,restore);
+            lock(db);
+            Page result=apply(db,id,change,restore);
             db.commit();
             return result;
         } catch (SQLException | RuntimeException ex) {
             db.rollback();
             throw ex;
         }
+    }
+
+    static void lock(Connection db) throws SQLException {
+        // 串行分配对局序号，锁定后重新比对编辑前的内容。
+        if (db.getMetaData().getDatabaseProductName().equals("MySQL")) {
+            try (var s=db.createStatement(); var r=s.executeQuery("SELECT id FROM rm_hero ORDER BY seq_no LIMIT 1 FOR UPDATE")) {
+                check(r.next());
+            }
+        }
+    }
+
+    // 调用方持有编辑锁，并在审核记录与历史一起写入后提交。
+    static Page apply(Connection db,String id,Change change,long restore) throws SQLException {
+        Snapshot data=SqlCatalog.read(db);
+        Page old=page(data,id), p=change.draft();
+        if (!old.equals(change.original())) throw new ResponseStatusException(CONFLICT);
+        if (restore==0) validate(data,id,old,p);
+        else {
+            // 恢复只接受数据库中同一英雄的历史快照，忽略客户端草稿。
+            p=History.lookup(db,id,restore);
+            for (Match m:old.matches()) {
+                if (p.matches().stream().noneMatch(x->x.enemy().equals(m.enemy())))
+                    execute(db,"DELETE FROM rm_matchup WHERE ally=? AND enemy=?",id,m.enemy());
+            }
+        }
+        if (!p.guide().equals(old.guide())) {
+            execute(db,"DELETE FROM rm_guide WHERE hero_id=?",id);
+            if (!p.guide().isEmpty()) execute(db,"INSERT INTO rm_guide VALUES (?,?)",id,json.writeValueAsString(p.guide()));
+        }
+        if (!Objects.equals(p.build(),old.build())) {
+            Build b=p.build();
+            execute(db,"DELETE FROM rm_build WHERE hero_id=?",id);
+            if (b!=null) execute(db,"INSERT INTO rm_build VALUES (?,?,?,?,?,?,?)",id,json.writeValueAsString(b.levels()),
+                json.writeValueAsString(b.items()),b.rune(),b.secondary(),b.gearNote(),b.runeNote());
+        }
+        if (!old.bans().equals(p.bans()) || !old.picks().equals(p.picks())) {
+            execute(db,"DELETE FROM rm_advice WHERE hero_id=?",id);
+            int i=0;
+            String sql="INSERT INTO rm_advice VALUES (?,?,?,?,?,?)";
+            for (Ban b:p.bans()) execute(db,sql,id,"ban",i++,b.target(),b.why(),b.reply());
+            i=0;
+            for (Pick b:p.picks()) execute(db,sql,id,"pick",i++,b.ours(),b.plan(),b.risk());
+        }
+        int seq;
+        try (var s=db.createStatement();var r=s.executeQuery("SELECT COALESCE(MAX(seq_no),-1) FROM rm_matchup")) {
+            r.next(); seq=r.getInt(1);
+        }
+        for (Match m:p.matches()) {
+            if (old.matches().contains(m)) continue;
+            String steps=json.writeValueAsString(m.steps());
+            if (old.matches().stream().anyMatch(x->x.enemy().equals(m.enemy())))
+                execute(db,"UPDATE rm_matchup SET title=?,steps_json=? WHERE ally=? AND enemy=?",m.title(),steps,id,m.enemy());
+            else execute(db,"INSERT INTO rm_matchup VALUES (?,?,?,?,?)",id,m.enemy(),++seq,m.title(),steps);
+        }
+        Page result=page(SqlCatalog.read(db),id);
+        if (!result.equals(p)) throw new ResponseStatusException(CONFLICT);
+        History.append(db,id,old,result,restore);
+        return result;
     }
 }

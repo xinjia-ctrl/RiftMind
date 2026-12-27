@@ -1,7 +1,10 @@
 'use strict'
 const $=id=>document.getElementById(id)
 const tabs=['建议 Ban','反选','出装与打法','对线攻略']
-let data,id,original,draft,tab=0,busy=false
+let data,id,original,draft,tab=0,busy=false,board,cloud=false,originNote=''
+const workflow='/api/editor/workflow'
+const heroName=key=>data.heroes.find(h=>h.id===key)?.name??key
+const coverage=key=>board.coverage.find(h=>h.hero===key)
 function el(parent,type,text){
   const node=document.createElement(type)
   if(text!=null)node.textContent=text
@@ -18,7 +21,10 @@ function dirty(){return JSON.stringify(original)!==JSON.stringify(draft)}
 function status(message){
   $('form').disabled=busy
   $('history').disabled=busy
-  $('save').disabled=$('reset').disabled=busy||!dirty()
+  $('queue').disabled=busy
+  $('save').disabled=busy
+  $('save').textContent=dirty()?'检查并送审':'提交版本复核'
+  $('reset').disabled=busy||!dirty()
   $('msg').textContent=message??(dirty()?'有未保存的修改':'')
 }
 function list(){
@@ -26,14 +32,24 @@ function list(){
   const q=$('query').value.trim().toLowerCase()
   for(const h of data.heroes){
     if(![h.name,h.title,h.id,...h.aliases].some(s=>s.toLowerCase().includes(q)))continue
+    const info=coverage(h.id),filter=$('filter').value
+    if(!info || (filter==='missing'&&info.matches) || (filter==='ban'&&info.bans>=3)
+      || (filter==='pick'&&info.picks>=3) || (filter==='stale'&&info.verified)
+      || (filter==='issues'&&!info.gaps.length)) continue
     const b=button($('list'),h.name,()=>openHero(h.id),id===h.id)
-    el(b,'small',h.title)
+    el(b,'small',info.matches+' 对线 · '+info.bans+' 禁用')
   }
   if(!$('list').childElementCount)el($('list'),'small','没有匹配的英雄')
 }
 function openHero(next){
   if(busy||id===next||dirty()&&!confirm('放弃未保存的修改并切换英雄？'))return
   id=next
+  originNote=''
+  const score=coverage(id)
+  $('auditTitle').textContent=(score.verified?'本版本已复核':'本版本待复核')+' · '+score.matches+' 对线 / '+score.bans+' 禁用 / '+score.picks+' 反选 · '+score.gaps.length+' 条提示'
+  $('gaps').replaceChildren()
+  for(const gap of score.gaps) el($('gaps'),'div',gap)
+  el($('gaps'),'small','提示基于正式库。覆盖数和结构检查不能证明战术有效，请结合版本与对局复核。')
   $('view').href='/?hero='+encodeURIComponent(id)
   const h=data.heroes.find(x=>x.id===id)
   $('name').textContent=h.name+' · '+h.title
@@ -56,6 +72,7 @@ function field(parent,label,obj,key,options=null,single=false){
   }
   return node
 }
+$('filter').onchange=()=>{if(board)list()}
 function render(){
   $('tabs').replaceChildren()
   tabs.forEach((title,i)=>button($('tabs'),title,()=>{if(!busy){tab=i;render()}},tab===i))
@@ -76,6 +93,7 @@ function render(){
       button(row,'移除此条',()=>{if(confirm('从草稿中移除此条？')){rows.splice(i,1);render()}})
     field(card,tab===1?'我方选择':'对方英雄',item,key,options).disabled=existing
     if(tab===3){
+      if(!existing && cloud)button(row,'DeepSeek 起草',()=>generate(item))
       field(card,'攻略标题',item,'title',null,true)
       ;['开局','三级后','六级后','撤退信号'].forEach((label,j)=>field(card,label,item.steps,j))
     }else{
@@ -124,43 +142,71 @@ function buildForm(form){
   ;['标题','对线思路','连招','连招说明','团战思路','常见失误'].forEach((l,i)=>field(guide,l,draft.guide,i,null,i===0))
 }
 $('query').oninput=()=>{if(data)list()}
-$('reset').onclick=()=>{if(confirm('还原该英雄所有未保存的修改？')){draft=structuredClone(original);render()}}
+$('reset').onclick=()=>{if(confirm('还原该英雄所有未保存的修改？')){originNote='';draft=structuredClone(original);render()}}
 window.onbeforeunload=e=>{if(dirty()){e.preventDefault();e.returnValue=''}}
 $('save').onclick=async()=>{
   for(const node of $('form').querySelectorAll('input,textarea,select'))if(!node.reportValidity())return
-  if(!dirty()||busy)return
+  if(busy)return
   review(false)
 }
-async function submit(version){
-  if(busy)return
-  $('review').close()
+async function api(suffix='',payload,ai=false){
+  const r=await fetch(workflow+suffix,{cache:'no-store',...(payload?{
+    method:'POST',headers:{'Content-Type':'application/json','X-RiftMind-Edit':'1',...(ai?{'X-RiftMind-Cloud':'1'}:{})},
+    body:JSON.stringify(payload)}:{})})
+  if(!r.ok)throw Error(({400:'检查空白字段、重复英雄、重复阶段或版本说明。',409:'正式内容、审核状态或版本已变更。请保留你的修改后刷新核对。',502:'云端未给出可用的四阶段攻略，草稿未修改。'})[r.status]||'操作未完成，请刷新审核队列核对状态。')
+  return r.json()
+}
+async function generate(item){
+  if(busy||!confirm('将双方打法和反向攻略发给 DeepSeek，按用量计费。将覆盖本条尚未送审的标题和阶段内容，是否继续？'))return
   busy=true
-  status('正在保存…')
+  status('正在起草…')
   let message
   try{
-    const r=await fetch('/api/editor/'+id+(version?'?restore='+version:''),{method:'PUT',headers:{'Content-Type':'application/json','X-RiftMind-Edit':'1'},body:JSON.stringify({original,draft})})
-    if(!r.ok){
-      message=r.status===409?'内容已变化，请备份草稿并刷新。':r.status===400?'请检查各页空白字段、重复对手和技能加点。':'未保存，请检查服务。'
-      return
-    }
-    original=await r.json()
-    const {matches,...hero}=original
-    Object.assign(data.heroes.find(h=>h.id===id),hero)
-    data.matches=data.matches.filter(m=>m.ally!==id).concat(matches)
-    draft=structuredClone(original)
-    message=version?'已恢复第 '+version+' 版，刷新图鉴即可查看。':'已保存，刷新图鉴即可查看。'
-  }catch{message='连接中断，请核对图鉴后再试。'}
+    const generated=await api('/generate',{ally:id,enemy:item.enemy},true)
+    Object.assign(item,generated)
+    originNote='DeepSeek 辅助起草 · '+heroName(id)+'对'+heroName(item.enemy)
+    message='已填入草稿。请核对技能、版本与应对时机，再提交审核。'
+  }catch(e){message=e.message}
   finally{busy=false;render();status(message)}
+}
+async function submit(version,source){
+  if(busy||!source.trim())return
+  $('review').close()
+  busy=true
+  status('正在送审…')
+  let message
+  try{
+    const row=await api('',{hero:id,patch:board.patch,source,change:{original,draft},restore:version})
+    board.queue.unshift(row.ticket)
+    draft=structuredClone(original)
+    originNote=''
+    stats()
+    message='已送审，正式攻略未变。点击「审核队列」查看。'
+  }catch(e){message=e.message}
+  finally{busy=false;render();status(message)}
+}
+function stats(){
+  const rows=board.coverage
+  $('stats').replaceChildren()
+  el($('stats'),'b','攻略版本 '+board.patch)
+  el($('stats'),'div',rows.filter(x=>x.matches).length+' / '+rows.length+' 位有对线攻略')
+  el($('stats'),'div',rows.filter(x=>x.bans<3).length+' 位禁用不足三条')
+  el($('stats'),'div',rows.filter(x=>x.verified).length+' 位已复核')
+  $('queue').textContent='审核队列 · '+board.queue.length+' 待审'
 }
 async function load(){
   const r=await fetch('/api/v1/catalog',{cache:'no-store'})
   if(!r.ok||r.headers.get('X-RiftMind-Source')!=='mysql')throw Error()
-  data=await r.json()
+  const catalog=await r.json()
+  board=await api()
+  cloud=await fetch('/api/v1/capabilities').then(r=>r.json()).then(x=>x.deepseek).catch(()=>false)
+  data=catalog
   $('source').textContent='MySQL · '+data.heroes.length+' 位英雄'
+  stats()
   const requested=new URLSearchParams(location.search).get('hero')
   openHero(data.heroes.find(h=>h.id===requested)?.id??'DrMundo')
 }
-load().catch(()=>{$('name').textContent='无法加载数据库，请检查服务。'})
+load().catch(()=>{$('name').textContent='请用 start.command 启动 MySQL 模式后打开攻略编辑。'})
 
 function fields(page){
   const result=new Map()
@@ -193,26 +239,39 @@ function fields(page){
   return result
 }
 
-function compare(page,version=0){
-  const a=fields(original),b=fields(page)
+function compare(page,version=0,entry=null){
+  const a=fields(entry?entry.change.original:original),b=fields(page)
   const box=$('diff')
   box.replaceChildren()
   const changed=[...new Set([...a.keys(),...b.keys()])].filter(k=>a.get(k)!==b.get(k))
   for(const k of changed){
     const item=el(box,'article')
     el(item,'b',k)
-    el(item,'p','当前　'+(a.get(k)??'未收录'))
-    el(item,'p',(version?'恢复后　':'保存后　')+(b.get(k)??'移除此项'))
+    el(item,'p',(entry?'送审前　':'当前　')+(a.get(k)??'未收录'))
+    el(item,'p',(version?'恢复后　':'发布后　')+(b.get(k)??'移除此项'))
   }
-  if(!changed.length)el(box,'p','与当前已保存的内容相同。')
+  if(!changed.length)el(box,'p','正文未变，请逐项复核当前版本。')
+  if(entry||!changed.length){
+    const full=el(box,'details')
+    full.open=!changed.length
+    el(full,'summary','本次送审的完整攻略')
+    for(const [key,value] of b){
+      el(full,'b',key)
+      el(full,'p',value)
+    }
+  }
   const blocked=version&&dirty()
-  $('summary').textContent=blocked?'有未保存的草稿，请先保存或还原。':'共 '+changed.length+' 项变化'
-  $('apply').textContent=version?'恢复第 '+version+' 版':'确认保存'
-  $('apply').disabled=!changed.length||!!blocked
-  $('apply').onclick=()=>{
-    if(version&&!confirm('将该英雄恢复到第 '+version+' 版？当前内容会保留在历史中。'))return
-    submit(version)
-  }
+  $('summary').textContent=blocked?'有未送审的草稿，请先送审或还原。':'共 '+changed.length+' 项变化'
+  if(entry){$('apply').hidden=true;box.scrollTop=0;return}
+  const source=el(box,'label','资料来源或复核依据 · '+board.patch)
+  const input=el(source,'textarea')
+  input.placeholder='记录对局、补丁说明或个人测试依据，方便审核时核对'
+  input.maxLength=500
+  input.value=version?'恢复历史第 '+version+' 版':originNote
+  $('apply').textContent=version?'送审恢复第 '+version+' 版':'提交审核'
+  input.oninput=()=>{$('apply').disabled=!!blocked||!input.value.trim()||!!(version&&!changed.length)}
+  input.oninput()
+  $('apply').onclick=()=>submit(version,input.value)
   box.scrollTop=0
 }
 
@@ -221,7 +280,7 @@ $('close').onclick=()=>$('review').close()
 $('history').onclick=()=>review(true)
 function review(history){
   const ticket=++requestId
-  $('heading').textContent=$('name').textContent.split(' · ')[0]+(history?'的修改历史':'的待保存修改')
+  $('heading').textContent=$('name').textContent.split(' · ')[0]+(history?'的修改历史':'的送审预览')
   const versions=$('versions')
   versions.replaceChildren()
   $('diff').replaceChildren()
@@ -262,4 +321,91 @@ function review(history){
     }
   }
   loadPage()
+}
+
+$('dismiss').onclick=()=>$('inbox').close()
+$('queue').onclick=async()=>{
+  if(busy||dirty())return status('请先送审或还原当前草稿。')
+  $('tickets').textContent='正在读取…'
+  $('inbox').showModal()
+  try{
+    board=await api()
+    stats()
+    const box=$('tickets')
+    box.replaceChildren()
+    for(const [title,rows] of [['待审核',board.queue],['最近处理的 40 条',board.recent]]){
+      el(box,'b',title)
+      if(!rows.length)el(box,'p','暂无记录')
+      for(const row of rows){
+        const card=el(box,'article')
+        const state={PENDING:'待审核',PUBLISHED:'已通过',RETURNED:'已退回'}[row.state]
+        const heading=el(card,'div')
+        heading.className='row'
+        el(heading,'strong',heroName(row.hero)+' · '+state)
+        button(heading,'查看详情',()=>inspect(row.key))
+        el(card,'small',row.patch+' · '+new Date(row.submitted).toLocaleString('zh-CN')+' · 基线 '+row.base+
+          (row.revision?' → '+row.revision:''))
+        el(card,'p',row.source)
+        if(row.note)el(card,'p','审核意见 · '+row.note)
+      }
+    }
+  }catch(e){$('tickets').textContent=e.message}
+}
+async function inspect(key){
+  const ticket=++requestId
+  try{
+    const entry=await api('/'+key)
+    if(ticket!==requestId||!$('inbox').open)return
+    const row=entry.ticket
+    $('inbox').close()
+    $('heading').textContent=heroName(row.hero)+' · '+row.patch+' · 审核详情'
+    const info=$('versions')
+    info.replaceChildren()
+    el(info,'p','提交依据 · '+row.source)
+    if(row.restore)el(info,'b','将恢复历史第 '+row.restore+' 版，可能移除后续添加的对局。')
+    if(row.note)el(info,'p','审核意见 · '+row.note)
+    compare(entry.change.draft,row.restore,entry)
+    const diff=$('diff')
+    if(entry.checks.length)el(diff,'p','质量提示 · '+entry.checks.join(' / '))
+    const bottom=$('summary')
+    if(row.state==='PENDING'){
+      const input=el(el(diff,'label','审核意见（必填）'),'textarea')
+      input.maxLength=500
+      input.placeholder='核对来源、英雄视角、技能和版本后，记录通过或退回原因'
+      const decide=async approve=>{
+        if(!input.value.trim()){input.focus();return}
+        if(approve&&!confirm('确认已复核本条内容并更新正式攻略？'))return
+        yes.disabled=no.disabled=$('close').disabled=true
+        $('review').oncancel=e=>e.preventDefault()
+        try{
+          await api('/'+key+'/decision',{approve,note:input.value})
+          window.history.replaceState(null,'','/admin.html?hero='+encodeURIComponent(row.hero))
+          location.reload()
+        }catch(e){
+          result.textContent=e.message
+          no.disabled=false
+          yes.disabled=row.patch!==board.patch
+          $('close').disabled=false
+          $('review').oncancel=null
+        }
+      }
+      const result=el(bottom,'span')
+      const no=button(bottom,'退回修改',()=>decide(false))
+      const yes=button(bottom,'通过并发布',()=>decide(true))
+      yes.className='publish'
+      if(row.patch!==board.patch){yes.disabled=true;result.textContent='版本已变化，请退回重新复核。'}
+    }else if(row.state==='RETURNED'&&!row.restore){
+      button(bottom,'载入退回稿',()=>{
+        $('review').close()
+        openHero(row.hero)
+        if(JSON.stringify(original)!==JSON.stringify(entry.change.original))
+          return status('正式稿已变化，请根据审核详情重新编辑，避免覆盖新内容。')
+        draft=structuredClone(entry.change.draft)
+        originNote=row.source
+        render()
+        status(row.note)
+      })
+    }
+    $('review').showModal()
+  }catch(e){$('tickets').textContent=e.message}
 }

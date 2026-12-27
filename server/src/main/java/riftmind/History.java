@@ -24,6 +24,7 @@ public class History {
     }
 
     static void initialize(Connection db) throws SQLException {
+        GuideReview.initialize(db);
         try (var statement=db.createStatement()) {
             statement.execute("""
                 CREATE TABLE IF NOT EXISTS rm_history (

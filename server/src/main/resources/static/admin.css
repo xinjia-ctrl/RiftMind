@@ -46,3 +46,20 @@ h2{font-size:20px;margin:0}
 #apply{background:#962f22;color:white}
 .bottom{border-top:1px solid #ddd9d0;padding-top:14px}
 @media(max-width:560px){#source{display:none}.top{justify-content:space-between}h1{font-size:22px}}
+#stats,#audit{font-size:14px;background:white;border:1px solid #ddd9d0;border-radius:8px;padding:12px 16px}
+#stats b{color:#912e22}#queue,.publish{background:#882b21;color:white}
+#queue:hover,.publish:hover{background:#672019}
+#tickets{overflow:auto;overflow-wrap:anywhere}
+#tickets strong{font:600 16px sans-serif}
+#tickets article{padding:10px 16px;margin:8px 0 14px}
+#tickets p,#versions p{margin:4px 0}
+#versions{max-height:25vh;overflow:auto;overflow-wrap:anywhere}
+#audit{margin-top:14px}summary{cursor:pointer}
+#gaps{max-height:170px;overflow:auto;color:#805238}
+#diff label{margin-bottom:10px}
+#summary{overflow-wrap:anywhere}
+#summary button{margin:2px 6px}
+.row button.publish{color:white}
+#diff details p{margin-bottom:12px}
+#list button{gap:6px;padding-inline:6px;flex-wrap:wrap}
+#list small{font-size:12px}

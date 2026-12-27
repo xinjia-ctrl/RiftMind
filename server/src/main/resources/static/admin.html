@@ -7,19 +7,31 @@
 <link rel="stylesheet" href="admin.css">
 <header><strong>RiftMind</strong>攻略编辑 <small>v6.1</small><a id="view" href="/" target="_blank" rel="noopener">查看图鉴 ↗</a></header>
 <main>
-<aside><input id="query" type="search" aria-label="搜索英雄" placeholder="搜索英雄、别名"><div id="list"></div></aside>
+<aside>
+<div id="stats"></div>
+<button id="queue" disabled>审核队列</button>
+<select id="filter" aria-label="筛选知识缺口">
+<option value="all">全部英雄</option><option value="missing">没有专属对线</option>
+<option value="ban">禁用建议不足三条</option><option value="pick">反选建议不足三条</option>
+<option value="stale">本版本待复核</option><option value="issues">有质量提示</option></select>
+<input id="query" type="search" aria-label="搜索英雄" placeholder="搜索英雄、别名"><div id="list"></div></aside>
 <section>
 <div class="top"><h1 id="name">载入图鉴…</h1><small id="source"></small><button id="history" disabled>修改历史</button></div>
+<details id="audit"><summary id="auditTitle">质量检查</summary><div id="gaps"></div></details>
 <nav id="tabs"></nav>
 <fieldset id="form"></fieldset>
-<footer><span role="status" id="msg"></span><button id="reset" disabled>还原</button><button id="save" disabled>检查并保存</button></footer>
+<footer><span role="status" id="msg"></span><button id="reset" disabled>还原</button><button id="save" disabled>检查并送审</button></footer>
 </section>
 </main>
 <dialog id="review" aria-labelledby="heading">
 <div class="row"><h2 id="heading"></h2><button id="close">关闭</button></div>
 <div id="versions"></div>
 <div id="diff"></div>
-<div class="row bottom"><small id="summary"></small><button id="apply" disabled>确认保存</button></div>
+<div class="row bottom"><small id="summary"></small><button id="apply" disabled>提交审核</button></div>
+</dialog>
+<dialog id="inbox" aria-labelledby="inboxTitle">
+<div class="row"><h2 id="inboxTitle">攻略审核</h2><button id="dismiss">关闭</button></div>
+<div id="tickets"></div>
 </dialog>
 <script src="admin.js"></script>
 </html>
