@@ -65,6 +65,9 @@ record CoachComparison(String dimension, String perspective, List<String> pair) 
             String name=c.hero(id).name();
             if (perspective==null) return new Lookup(name,dimension,name+" "+dimension,List.of(id));
             String ally=c.hero(perspective).name();
+            boolean hasBan=c.hero(perspective).bans().stream().anyMatch(b->b.target().equals(id));
+            if (!hasBan && !c.matches(perspective,id).isEmpty())
+                return new Lookup(name,"对线",ally+"打"+name+" 撤退信号",List.of(perspective,id));
             return new Lookup(name,"禁用",ally+"为什么怕"+name,List.of(perspective,id));
         }).toList();
     }
@@ -80,7 +83,8 @@ record CoachComparison(String dimension, String perspective, List<String> pair) 
             long start=System.nanoTime();
             var found=scope.lookup(lookup.tool(),lookup.query(),lookup.heroes());
             if (found.mode().equals("hybrid")) mode="hybrid";
-            var doc=found.hits().stream().findFirst();
+            var doc=found.hits().stream()
+                .filter(d->!lookup.tool().equals("对线") || d.id().endsWith("/3")).findFirst();
             run.steps.add(new CoachMetrics.Step(dimension,CoachMetrics.elapsed(start),found.mode(),
                 doc.isPresent()?1:0,0,"对比依据"));
             if (doc.isEmpty()) { missing.add(lookup.label()); continue; }
@@ -88,7 +92,7 @@ record CoachComparison(String dimension, String perspective, List<String> pair) 
             docs.add(d);
             String ref="["+docs.size()+"]";
             String detail=d.text().split(" 应对：",2)[0];
-            lines.add(lookup.label()+ref+"："+detail);
+            lines.add(lookup.label()+ref+(d.kind().equals("对线")?" · 撤退信号：":"：")+detail);
             String hint=condition(detail);
             if (!hint.isEmpty()) hints.add(hint+(perspective==null?"选":"更要防")+lookup.label()+ref);
         }

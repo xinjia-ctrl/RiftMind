@@ -75,10 +75,8 @@ public class DraftBrief {
         if (theirs.contains("MissFortune")) win+="厄运小姐开大时先侧移离开弹幕，有控制再打断。";
         if (!us.peel().isEmpty() && !them.dive().isEmpty())
             win+="让"+list(c,us.peel())+"守在输出位附近，等对手突进落地再反打。";
-        String lane="";
-        if (player.id().equals("Gnar") && enemy.id().equals("Udyr")) {
-            lane="小纳尔用 Q 和射程消耗，乌迪尔加速贴近就往后拉，留 E 借兵跳回。看到他用觉醒奔袭穿过控制，等免控结束再交关键控制。";
-        } else if (enemy.guide().size()>1) {
+        String lane=card.matchup()==null?"":card.matchup().steps().get(0);
+        if (card.matchup()==null && enemy.guide().size()>1) {
             lane=enemy.name()+"的常用思路是「"+enemy.guide().get(1)+"」先观察他是否按这个节奏出手，再决定要不要换血。";
         }
         String fight=Objects.toString(card.teamfight(),"");
@@ -97,8 +95,6 @@ public class DraftBrief {
         String adjust="";
         if (!them.physical().isEmpty()) adjust+=list(c,them.physical())+"的物理伤害占主导时，优先考虑护甲。";
         if (!them.magic().isEmpty()) adjust+=list(c,them.magic())+"的魔法伤害更高时，先补魔抗。";
-        if (player.id().equals("Gnar") && enemy.id().equals("Udyr"))
-            adjust+="先看乌迪尔实际出装，叠甲再考虑黑切。";
         if (!them.dive().isEmpty() && items.contains("斯特拉克的挑战护手"))
             adjust+="若"+list(c,them.dive())+"连续先手集火你，可把斯特拉克的挑战护手提前到下一件。";
         if (adjust.isEmpty()) adjust="目前无法判断主要伤害类型，首次回城前先看对手装备，再决定抗性。";

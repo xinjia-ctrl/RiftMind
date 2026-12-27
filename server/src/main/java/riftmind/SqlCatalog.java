@@ -25,6 +25,7 @@ final class SqlCatalog {
             if (empty) insert(db, seed);
             fillMissingGuides(db, seed, empty ? null : read(db));
             upgradeMatchups(db,seed,empty);
+            upgradeTopLane(db,seed,empty);
             Snapshot saved = read(db);
             if (empty && !saved.equals(seed)) throw new SQLException("导入校验失败");
             db.commit();
@@ -42,29 +43,88 @@ final class SqlCatalog {
             try (var rows = s.executeQuery("SELECT 1 FROM rm_migration WHERE migration_id='matchups-1.2'")) {
                 if (rows.next()) return;
             }
-            if (!empty) {
-                var ids = new HashSet<String>();
-                try (var rows = s.executeQuery("SELECT id FROM rm_hero")) {
-                    while (rows.next()) ids.add(rows.getString(1));
-                }
-                record Pair(String ally, String enemy) {}
-                var pairs = new HashSet<Pair>();
-                int seq = -1;
-                try (var rows = s.executeQuery("SELECT ally,enemy,seq_no FROM rm_matchup")) {
-                    while (rows.next()) {
-                        pairs.add(new Pair(rows.getString(1),rows.getString(2)));
-                        seq = Math.max(seq,rows.getInt(3));
-                    }
-                }
-                try (var insert = db.prepareStatement("INSERT INTO rm_matchup VALUES (?,?,?,?,?)")) {
-                    for (Match m : seed.matches()) {
-                        if (ids.contains(m.ally()) && ids.contains(m.enemy()) && pairs.add(new Pair(m.ally(),m.enemy())))
-                            add(insert,m.ally(),m.enemy(),++seq,m.title(),JSON.writeValueAsString(m.steps()));
-                    }
-                    insert.executeBatch();
+            if (!empty) appendMatchups(db,seed,heroIds(db),Set.of());
+            s.executeUpdate("INSERT INTO rm_migration VALUES ('matchups-1.2')");
+        }
+    }
+
+    // 只迁移本批新增的业务键。正文始终取自内置目录，不覆盖编辑稿或恢复已删除的旧条目。
+    private static void upgradeTopLane(Connection db, Snapshot seed, boolean empty) throws SQLException {
+        try (var s=db.createStatement()) {
+            try (var rows=s.executeQuery("SELECT 1 FROM rm_migration WHERE migration_id='top-lane-20261227'")) {
+                if (rows.next()) return;
+            }
+            if (!empty) appendTopLane(db,seed);
+            s.executeUpdate("INSERT INTO rm_migration VALUES ('top-lane-20261227')");
+        }
+    }
+
+    private static void appendTopLane(Connection db,Snapshot seed) throws SQLException {
+        var pairs=Set.of("Gnar/Udyr","Gnar/Yorick","Gnar/Jax","Gnar/DrMundo","Gnar/Rumble",
+            "Rumble/Camille","Rumble/Yorick","Rumble/Kled","Rumble/Darius","Rumble/DrMundo",
+            "Rumble/Malphite","Camille/Renekton","Camille/Poppy","Camille/Yorick");
+        var bans=Set.of("Gnar/Malphite","Gnar/Camille","Rumble/Kled","Rumble/Darius","Camille/Renekton","Camille/Poppy");
+        var ids=heroIds(db);
+        appendMatchups(db,seed,ids,pairs);
+        var advice=new HashSet<String>();
+        var next=new HashMap<String,Integer>();
+        try (var s=db.createStatement()) {
+            try (var r=s.executeQuery("SELECT hero_id,kind,opponent,seq_no FROM rm_advice")) {
+                while (r.next()) {
+                    String group=r.getString(1)+"/"+r.getString(2);
+                    advice.add(group+"/"+r.getString(3));
+                    next.merge(group,r.getInt(4)+1,Math::max);
                 }
             }
-            s.executeUpdate("INSERT INTO rm_migration VALUES ('matchups-1.2')");
+        }
+        try (var a=db.prepareStatement("INSERT INTO rm_advice VALUES (?,?,?,?,?,?)")) {
+            for (var h:seed.heroes()) {
+                if (!ids.contains(h.id())) continue;
+                for (var x:h.bans()) {
+                    String key=h.id()+"/"+x.target();
+                    if (!bans.contains(key) || !ids.contains(x.target())) continue;
+                    String group=h.id()+"/ban";
+                    if (advice.add(group+"/"+x.target()))
+                        add(a,h.id(),"ban",next.merge(group,1,Integer::sum)-1,x.target(),x.why(),x.reply());
+                }
+                for (var x:h.picks()) {
+                    String key=h.id()+"/"+x.ours();
+                    // 波比的反选条目在上一版已经存在。
+                    if (!bans.contains(key) || key.equals("Camille/Poppy") || !ids.contains(x.ours())) continue;
+                    String group=h.id()+"/pick";
+                    if (advice.add(group+"/"+x.ours()))
+                        add(a,h.id(),"pick",next.merge(group,1,Integer::sum)-1,x.ours(),x.plan(),x.risk());
+                }
+            }
+            a.executeBatch();
+        }
+    }
+
+    private static Set<String> heroIds(Connection db) throws SQLException {
+        var ids=new HashSet<String>();
+        try (var s=db.createStatement();var r=s.executeQuery("SELECT id FROM rm_hero")) {
+            while (r.next()) ids.add(r.getString(1));
+        }
+        return ids;
+    }
+
+    private static void appendMatchups(Connection db,Snapshot seed,Set<String> ids,Set<String> pairs) throws SQLException {
+        var existing=new HashSet<String>();
+        int seq=-1;
+        try (var s=db.createStatement();var r=s.executeQuery("SELECT ally,enemy,seq_no FROM rm_matchup")) {
+            while (r.next()) {
+                existing.add(r.getString(1)+"/"+r.getString(2));
+                seq=Math.max(seq,r.getInt(3));
+            }
+        }
+        try (var m=db.prepareStatement("INSERT INTO rm_matchup VALUES (?,?,?,?,?)")) {
+            for (var x:seed.matches()) {
+                String key=x.ally()+"/"+x.enemy();
+                if (!pairs.isEmpty() && !pairs.contains(key) && !pairs.contains(x.enemy()+"/"+x.ally())) continue;
+                if (ids.contains(x.ally()) && ids.contains(x.enemy()) && existing.add(key))
+                    add(m,x.ally(),x.enemy(),++seq,x.title(),JSON.writeValueAsString(x.steps()));
+            }
+            m.executeBatch();
         }
     }
 

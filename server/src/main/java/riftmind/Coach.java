@@ -230,6 +230,8 @@ public class Coach {
                 event(out,"notice","没有收录这个对线阶段。");
                 continue;
             }
+            if (versus && stage.isEmpty())
+                docs=docs.stream().sorted(Comparator.comparing(Doc::id)).toList();
             int position=run.steps.size();
             run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),0,"未选答"));
             event(out,"sources",docs);

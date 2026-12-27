@@ -217,7 +217,7 @@ final class CoachEvaluation {
         var question=new Coach.Question("纳尔和兰博谁更适合打团",new Coach.Context("DrMundo",null,null));
         coach.ask(question,true,false).getBody().writeTo(OutputStream.nullOutputStream());
         coach.ask(question,false,true).getBody().writeTo(OutputStream.nullOutputStream());
-        coach.ask(new Coach.Question("蒙多打纳尔和格温谁更难打",null),true,true)
+        coach.ask(new Coach.Question("蒙多打阿狸和格温谁更难打",null),true,true)
             .getBody().writeTo(OutputStream.nullOutputStream());
         assertEquals(0,calls[0]);
         for (int i=1;i<=4;i++) {
@@ -259,7 +259,9 @@ final class CoachEvaluation {
         assertTrue(turn(coach,"纳尔和兰博谁更难打",null).contains("我方"));
         var pending=returnedContext(turn(coach,"格温和剑魔谁更难打",null));
         assertTrue(turn(coach,"我玩蒙多",pending).contains("DrMundo/ban/Gwen"));
-        String partial=turn(coach,"蒙多打格温和纳尔谁更难打",null);
+        String mixed=turn(coach,"蒙多打格温和纳尔谁更难打",null);
+        assertTrue(mixed.contains("DrMundo/ban/Gwen") && mixed.contains("DrMundo/vs/Gnar/3"));
+        String partial=turn(coach,"蒙多打格温和阿狸谁更难打",null);
         assertTrue(partial.contains("格温") && partial.contains("缺少") && !partial.contains("更怕"));
         assertTrue(turn(coach,"纳尔和兰博谁更适合打团",null).contains("Rumble/团战"));
     }

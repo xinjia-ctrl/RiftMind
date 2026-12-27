@@ -36,7 +36,7 @@ public class GuideApiTest {
             mvc.perform(get("/api/v1/catalog")).andExpect(status().isOk())
                .andExpect(header().string("X-RiftMind-Source","snapshot"))
                .andExpect(jsonPath("$.heroes.length()").value(173))
-               .andExpect(jsonPath("$.matches.length()").value(100));
+               .andExpect(jsonPath("$.matches.length()").value(128));
             mvc.perform(get("/api/editor/DrMundo/history")).andExpect(status().isNotFound());
             mvc.perform(get("/api/v1/heroes").param("q","鳄鱼").param("lane","1"))
                .andExpect(jsonPath("$[0].id").value("Renekton"));
@@ -72,7 +72,7 @@ public class GuideApiTest {
             }
             mvc.perform(get("/api/v1/knowledge").param("q","纳尔打青钢影6级后"))
                .andExpect(status().isOk()).andExpect(jsonPath("$.hits[0].id").value("Gnar/vs/Camille/2"))
-               .andExpect(jsonPath("$.total").value(1856));
+               .andExpect(jsonPath("$.total").value(1979));
             mvc.perform(get("/api/v1/knowledge").param("q","谁克制蒙多"))
                .andExpect(jsonPath("$.hits[0].kind").value("反选"));
             mvc.perform(get("/api/v1/knowledge").param("q","盲僧怎么防抓").param("kind","防抓"))
@@ -185,7 +185,7 @@ public class GuideApiTest {
                .andExpect(jsonPath("$.bans[1].id").value("Irelia"));
             mvc.perform(post("/api/v1/draft").contentType("application/json")
                     .content(pool.replace("[]","[\"Jax\"]")))
-               .andExpect(jsonPath("$.bans.length()").value(1))
+               .andExpect(jsonPath("$.bans.length()").value(3))
                .andExpect(jsonPath("$.bans[0].id").value("Irelia"));
             mvc.perform(post("/api/v1/draft").contentType("application/json").content("""
                 {"lane":1,"members":[{"id":"DrMundo","rank":1},{"id":"Gnar","rank":0}],

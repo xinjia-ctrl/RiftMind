@@ -44,10 +44,10 @@ final class CoachOrderTest {
             suffix.check(()->expected.equals(CoachDialogue.parse(c,Knowledge.normalize(compare+"？"+me),null).comparison()));
         });
         permutations.report("三个分句全排列");
-        assertEquals(600,permutations.ok);
+        assertEquals(c.snapshot().matches().size()*6,permutations.ok);
         first.report("打野在前");last.report("打野在后");prefix.report("我方在前");suffix.report("我方在后");
-        assertEquals(100,first.ok);assertEquals(100,last.ok);
-        assertEquals(19,prefix.ok);assertEquals(19,suffix.ok);
+        assertEquals(c.snapshot().matches().size(),first.ok);assertEquals(first.ok,last.ok);
+        assertEquals(byAlly.values().stream().filter(set->set.size()>=2).count(),prefix.ok);assertEquals(prefix.ok,suffix.ok);
         checkStream(store,knowledge);
     }
 

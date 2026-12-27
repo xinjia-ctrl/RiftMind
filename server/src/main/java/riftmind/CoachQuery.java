@@ -98,7 +98,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
         String subject=counter?ctx.enemy():tool.equals("防抓")?ctx.jungle():ctx.ally();
         String hero=name(c,subject);
         if (tool.equals("对线"))
-            return new CoachQuery(tool,Format.SINGLE,hero+"打"+name(c,ctx.enemy())+" 对线"+stage+" "+q,List.of(subject,ctx.enemy()));
+            return new CoachQuery(tool,stage.isEmpty()?Format.LIST:Format.SINGLE,hero+"打"+name(c,ctx.enemy())+" 对线"+stage+" "+q,List.of(subject,ctx.enemy()));
         if (!tool.equals("禁用") && !tool.equals("反选"))
             return new CoachQuery(tool,Format.SINGLE,hero+" "+tool+" "+q,List.of(subject));
         boolean ban=tool.equals("禁用");
