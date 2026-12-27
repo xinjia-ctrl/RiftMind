@@ -35,6 +35,14 @@ public class Coach {
         this.model = model;
     }
 
+    static boolean enemyPick(String q) {
+        return q.matches(".*(对面|对方|敌方|对手)(上单)?(先|已经)?(选|锁|拿|掏|pick).*");
+    }
+
+    static boolean counterRequest(String q) {
+        return q.matches(".*(谁克制|谁好打|反选|我(该|能)?(拿|选)(谁|啥|什么)|用谁打|选一个|优先选|选谁).*");
+    }
+
     static Context resolve(Catalog c, String q, Context previous) {
         var ids = new ArrayList<>(Knowledge.mentioned(c,q));
         String a = previous == null ? null : previous.ally();
@@ -61,11 +69,17 @@ public class Coach {
             return new Context(null,ids.get(0),null);
         if (ids.size()>2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请注明敌方打野");
         if (ids.size()==2) {
-            a = ids.get(0);
-            b = ids.get(1);
+            boolean enemyFirst = q.matches("^(对面|对方|敌方|对手).*我.*");
+            a = ids.get(enemyFirst ? 1 : 0);
+            b = ids.get(enemyFirst ? 0 : 1);
             if (!gank) j = null;
         } else if (ids.size()==1) {
             String h = ids.get(0);
+            if (!gank && !CoachQuery.listing(q) && !CoachQuery.explaining(q) && (enemyPick(q) || counterRequest(q))) {
+                return new Context(h.equals(a) ? null : a,h,null);
+            }
+            if (!gank && a==null && b!=null && q.matches("^我(玩|选|拿|用).*") && !h.equals(b))
+                return new Context(h,b,j);
             if (a!=null && !h.equals(a) && (CoachQuery.explaining(q) || q.startsWith("对面") || q.startsWith("对手") || q.startsWith("换成"))) {
                 b = h;
             } else if (!h.equals(a) || q.contains("克制") || (CoachQuery.listing(q) && !CoachQuery.explaining(q))) {
@@ -102,9 +116,8 @@ public class Coach {
             var run=new CoachMetrics.Run();
             String outcome="中断";
             try {
-                event(out,"context",ctx);
                 try {
-                    respond(c,ctx,q,out,run,cloud ? model : null);
+                    respond(c,ctx,input.context(),q,out,run,cloud ? model : null);
                     outcome=run.steps.stream().anyMatch(s->s.hits()>0) ? "已回答" : "仅提示";
                 } catch (RuntimeException ex) {
                     outcome="失败";
@@ -121,21 +134,30 @@ public class Coach {
         });
     }
 
-    private void respond(Catalog c, Context ctx, String q, OutputStream out, CoachMetrics.Run run,CoachModel planner) throws IOException {
-        String ally=ctx.ally(), enemy=ctx.enemy(), jungle=ctx.jungle();
+    private void respond(Catalog c, Context ctx, Context previous, String q, OutputStream out, CoachMetrics.Run run,CoachModel planner) throws IOException {
+
         if (q.matches(".*(胜率|登场率|实时战绩|最新版本|实时排位|禁用率).*")) {
+            event(out,"context",ctx);
             event(out,"notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
             return;
         }
         boolean gank = GANK.matcher(q).find();
+        if (ctx.ally()==null && ctx.enemy()==null && ctx.jungle()==null) {
+            event(out,"context",ctx);
+            event(out,"notice","请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
+            return;
+        }
+        long planStart=System.nanoTime();
+        var understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous);
+        ctx=understanding.context();
+        event(out,"context",ctx);
+        String ally=ctx.ally(), enemy=ctx.enemy(), jungle=ctx.jungle();
         boolean pair = ally!=null && enemy!=null;
-        if (ally==null && !(gank && jungle!=null)) {
+        if (ally==null && !(gank && jungle!=null) && !understanding.plan().steps().contains("反选")) {
             event(out,"notice",enemy!=null?"请先告诉我你玩的是哪位英雄。":"请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
             return;
         }
         if (gank && jungle==null) event(out,"notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
-        long planStart=System.nanoTime();
-        var understanding=CoachQuery.understand(c,ctx,q,gank,planner);
         var plan=understanding.plan();
         run.planMs=CoachMetrics.elapsed(planStart);
         run.planner=plan.mode();
@@ -152,9 +174,9 @@ public class Coach {
                 event(out,"notice","请补充对手，例如「对面青钢影」。");
                 continue;
             }
-            String subject = tool.equals("防抓") ? jungle : ally;
             var query=CoachQuery.rewrite(c,ctx,understanding,q,tool,stage);
-            if (query.format()==CoachQuery.Format.EXPLAIN && enemy==null) {
+            String subject=query.heroes().get(0);
+            if (query.format()==CoachQuery.Format.EXPLAIN && query.heroes().size()<2) {
                 event(out,"notice","请补充对手，例如「蒙多为什么怕格温？」");
                 continue;
             }

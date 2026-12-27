@@ -14,6 +14,7 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
     static List<String> options(Coach.Context ctx) {
         var choices = new ArrayList<String>();
         if (ctx.ally()!=null) choices.addAll(BASE);
+        else if (ctx.enemy()!=null) choices.add("反选");
         if (ctx.ally()!=null && ctx.enemy()!=null) choices.add("对线");
         if (ctx.jungle()!=null) choices.add("防抓");
         return choices;
@@ -34,6 +35,11 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
             }
             required.addAll(positions.values());
         }
+        boolean draft = Coach.enemyPick(q) && required.isEmpty()
+            && !q.matches(".*(怎么打|对线|换血|对拼|兵线|三级|六级|我玩|我用).*");
+        if (!gank && ctx.enemy()!=null && !CoachQuery.listing(q) && !CoachQuery.explaining(q)
+                && (Coach.counterRequest(q) || draft))
+            required.add("反选");
         boolean valid = !proposed.isEmpty() && proposed.size()<=LIMIT && allowed.containsAll(proposed)
             && new HashSet<>(proposed).size()==proposed.size();
         var order = new LinkedHashSet<String>();
@@ -42,7 +48,8 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
             if (required.contains(kind) || (required.isEmpty() && !gank)) order.add(kind);
         String mode = order.isEmpty() ? "规则规划" : "DeepSeek + 规则校验";
         order.addAll(required);
-        if (order.isEmpty() && !gank) order.add(ctx.enemy()!=null ? "对线" : "打法");
+        if (order.isEmpty() && !gank && ctx.ally()!=null)
+            order.add(ctx.enemy()!=null ? "对线" : "打法");
         var steps = new ArrayList<String>();
         for (var kind : order) {
             if (kind.equals("对线") && !stages.isEmpty()) {

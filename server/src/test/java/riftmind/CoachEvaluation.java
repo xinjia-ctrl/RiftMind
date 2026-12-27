@@ -116,6 +116,32 @@ final class CoachEvaluation {
             assertTrue(answer.contains("\n\n"),answer);
             assertFalse(answerText(service,"蒙多最怕谁？").contains("\n\n"));
         }
+        var opponent=new Coach.Context(null,"DrMundo",null);
+        assertEquals(opponent,Coach.resolve(store.current(),"对面选蒙多",null));
+        for (String q:List.of("对面选蒙多","对面锁了蒙多我拿什么","对方拿了蒙多","谁克制蒙多")) {
+            for (var prior:Arrays.asList(null,new Coach.Context("Gnar",null,null))) {
+                var picks=answerText(coach,q,prior);
+                assertTrue(picks.contains("反选格温") && picks.contains("剑魔"),picks);
+            }
+        }
+        var single=answerText(coach,"那只能选一个呢",opponent);
+        assertTrue(single.contains("反选") && !single.contains("\n\n"));
+        var roleModel=new CoachModel(new DeepSeek(store,knowledge,body->{
+            var labels=body.contains("问题=他们亮了蒙多")
+                ? List.of("敌方·蒙多","反选·列举") : List.of("我方·蒙多","敌方·蒙多","反选·单选");
+            return new DeepSeek.Reply(200,JSON.writeValueAsString(Map.of("choices",
+                List.of(Map.of("message",Map.of("content",JSON.writeValueAsString(labels)))))));
+        }));
+        var roleCoach=new Coach(store,knowledge,roleModel);
+        var stream=new ByteArrayOutputStream();
+        roleCoach.ask(new Coach.Question("他们亮了蒙多",null),true).getBody().writeTo(stream);
+        var events=stream.toString(StandardCharsets.UTF_8);
+        assertTrue(events.contains(JSON.writeValueAsString(opponent)) && events.contains("DeepSeek +"),events);
+        assertTrue(answerText(roleCoach,"对面选蒙多").contains("\n\n"));
+        assertEquals(List.of("对线"),CoachPlan.build("我玩纳尔对面选蒙多怎么打",
+            new Coach.Context("Gnar","DrMundo",null),false,List.of()).steps());
+        assertTrue(answerText(coach,"我玩格温对面选蒙多怎么打").contains("格温打蒙多"));
+        assertTrue(answerText(coach,"对面选蒙多我玩格温怎么打").contains("格温打蒙多"));
         var mundo=new Coach.Context("DrMundo",null,null);
         var c=store.current();
         var follow=Coach.resolve(c,"我为什么怕格温",mundo);
@@ -128,7 +154,7 @@ final class CoachEvaluation {
         assertTrue(compare.contains("格温") && compare.contains("剑魔"),compare);
         var semantic=new CoachModel(null) {
             @Override List<String> plan(String prompt,List<String> options) {
-                assertTrue(prompt.contains("我方=蒙多") && options.contains("禁用·单选"));
+                assertTrue(prompt.contains("本轮提及") && options.contains("禁用·单选"));
                 return List.of("禁用·单选");
             }
         };
