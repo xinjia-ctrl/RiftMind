@@ -39,6 +39,11 @@ public class Coach {
         return q.matches(".*(对面|对方|敌方|对手)(上单)?(先|已经)?(选|锁|拿|掏|pick).*");
     }
 
+    static boolean opponentChange(String q) {
+        return q.matches(".*(对面|对方|敌方|对手)(上单)?(换成|换了|换做|换作|改选|改成|改玩|改拿).*")
+            || q.matches("^(那|如果|假如|要是)*(换成|换做|换作).*");
+    }
+
     static boolean counterRequest(String q) {
         return q.matches(".*(谁克制|谁好打|反选|我(该|能)?(拿|选)(谁|啥|什么)|用谁打|选一个|优先选|选谁).*");
     }
@@ -75,6 +80,8 @@ public class Coach {
             if (!gank) j = null;
         } else if (ids.size()==1) {
             String h = ids.get(0);
+            if (!gank && opponentChange(q) && !h.equals(a))
+                return new Context(a,h,h.equals(j)?null:j);
             if (!gank && !CoachQuery.listing(q) && !CoachQuery.explaining(q) && (enemyPick(q) || counterRequest(q))) {
                 return new Context(h.equals(a) ? null : a,h,null);
             }

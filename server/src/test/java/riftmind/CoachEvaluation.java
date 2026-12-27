@@ -116,6 +116,13 @@ final class CoachEvaluation {
             assertTrue(answer.contains("\n\n"),answer);
             assertFalse(answerText(service,"蒙多最怕谁？").contains("\n\n"));
         }
+        checkOpponentSwitch(coach);
+        var wrongPick=new CoachModel(null) {
+            @Override List<String> plan(String prompt,List<String> options) {
+                return prompt.contains("换成剑魔") ? List.of("敌方·亚托克斯","反选·列举") : List.of();
+            }
+        };
+        checkOpponentSwitch(new Coach(store,knowledge,wrongPick));
         var opponent=new Coach.Context(null,"DrMundo",null);
         assertEquals(opponent,Coach.resolve(store.current(),"对面选蒙多",null));
         for (String q:List.of("对面选蒙多","对面锁了蒙多我拿什么","对方拿了蒙多","谁克制蒙多")) {
@@ -179,6 +186,25 @@ final class CoachEvaluation {
         for (int i=0;i<=100;i++) window.record(new CoachMetrics.Trace("t"+i,"仅提示",i,0,"规则",List.of()));
         assertEquals(100,window.snapshot().requests());
         assertEquals(95,window.snapshot().p95Ms());
+    }
+
+    // 像前端一样逐轮回传 SSE 上下文，不手动补齐英雄身份。
+    private static void checkOpponentSwitch(Coach coach) throws IOException {
+        Coach.Context previous=null;
+        var questions=List.of("蒙多怕谁？","那只能禁一个呢？","我为什么怕格温？","那我应该怎么打她？",
+            "六级之后呢？","那出装呢？","如果对面换成剑魔呢？");
+        var evidence=List.of("DrMundo/ban/","DrMundo/ban/","DrMundo/ban/Gwen","DrMundo/vs/Gwen/",
+            "DrMundo/vs/Gwen/2","DrMundo/出装","DrMundo/vs/Aatrox/");
+        for (int i=0;i<questions.size();i++) {
+            var out=new ByteArrayOutputStream();
+            coach.ask(new Coach.Question(questions.get(i),previous),true).getBody().writeTo(out);
+            String stream=out.toString(StandardCharsets.UTF_8);
+            var data=stream.split("event: context\\ndata: ",2)[1].split("\\n",2)[0];
+            previous=JSON.readValue(data,Coach.Context.class);
+            assertEquals(new Coach.Context("DrMundo",i<2?null:i==6?"Aatrox":"Gwen",null),previous,questions.get(i));
+            assertTrue(stream.contains(evidence.get(i)) && stream.contains("event: extract"),questions.get(i));
+            if (i==6) assertFalse(stream.contains("反选"));
+        }
     }
 
     // Check only the displayed answer. The sources event already contained both names.
