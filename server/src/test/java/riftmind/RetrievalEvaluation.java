@@ -2,6 +2,7 @@ package riftmind;
 
 import java.nio.file.*;
 import java.util.List;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import org.springframework.mock.env.MockEnvironment;
@@ -12,6 +13,7 @@ public class RetrievalEvaluation {
         var store=new CatalogStore(env);
         var kb=new Knowledge(store,new BattleCards(store),new VectorIndex(env));
         checkFusion(store,env);
+        checkQueryVectors();
         int n=0,first=0,top3=0;
         double rr=0;
         for (String line:Files.readAllLines(Path.of("../knowledge/cases.tsv"))) {
@@ -33,6 +35,44 @@ public class RetrievalEvaluation {
         }
         System.out.printf("keyword n=%d top1=%d top3=%d MRR@6=%.4f%n",n,first,top3,rr/n);
         assertTrue(n>=32 && first>=30 && top3==n);
+    }
+
+    private static void checkQueryVectors() throws Exception {
+        var started=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var calls=new AtomicInteger();
+        var vectors=new QueryVectors(1,q->{
+            calls.incrementAndGet();
+            started.countDown();
+            assertTrue(release.await(5,TimeUnit.SECONDS));
+            return "vector-"+q;
+        });
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var owner=pool.submit(()->vectors.get("纳尔"));
+            assertTrue(started.await(2,TimeUnit.SECONDS));
+            assertTrue(vectors.get("兰博").isEmpty());
+            var waiter=pool.submit(()->vectors.get("纳尔"));
+            assertThrows(TimeoutException.class,()->waiter.get(100,TimeUnit.MILLISECONDS));
+            release.countDown();
+            assertEquals("vector-纳尔",owner.get(2,TimeUnit.SECONDS).orElseThrow());
+            assertEquals(owner.get(),waiter.get(2,TimeUnit.SECONDS));
+            assertEquals(owner.get(),vectors.get("纳尔"));
+            assertEquals(1,calls.get());
+            assertEquals("vector-兰博",vectors.get("兰博").orElseThrow());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        var attempts=new AtomicInteger();
+        var retry=new QueryVectors(1,q->{
+            if (attempts.incrementAndGet()==1) throw new java.io.IOException();
+            return "ok";
+        });
+        assertThrows(java.io.IOException.class,()->retry.get("青钢影"));
+        assertEquals("ok",retry.get("青钢影").orElseThrow());
+        assertEquals(2,attempts.get());
     }
 
     private static void checkFusion(CatalogStore store,MockEnvironment env) throws Exception {

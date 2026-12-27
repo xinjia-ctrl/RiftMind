@@ -5,7 +5,6 @@ import java.util.*;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
-import java.util.concurrent.*;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,19 +19,8 @@ public class VectorIndex {
     private volatile List<Doc> ready = List.of();
     private volatile boolean building;
     private volatile long retryAfter;
-    private final Map<String,String> cache=new LinkedHashMap<>(128,0.75f,true) {
-        protected boolean removeEldestEntry(Map.Entry<String,String> eldest) { return size()>128; }
-    };
-
-    private String queryVector(String query) throws Exception {
-        synchronized (cache) {
-            var found=cache.get(query);
-            if (found!=null) return found;
-        }
-        String vector=embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0);
-        synchronized (cache) { cache.put(query,vector); }
-        return vector;
-    }
+    private final QueryVectors queries=new QueryVectors(2,query->
+        embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0));
 
     public VectorIndex(Environment env) {
         url = env.getProperty("RIFTMIND_PG_URL","");
@@ -139,7 +127,8 @@ public class VectorIndex {
             return List.of();
         }
         try {
-            String vector = queryVector(query);
+            var vector=queries.get(query);
+            if (vector.isEmpty()) return List.of(); // 编码繁忙时保留关键词结果
             // 先限定版本和候选英雄，避免全库 Top K 挤掉低频对局。
             boolean filtered = allowed.size()!=docs.size();
             String filter = filtered ? " AND id IN ("+String.join(",",Collections.nCopies(allowed.size(),"?"))+")" : "";
@@ -148,7 +137,7 @@ public class VectorIndex {
                 int n=1;
                 q.setString(n++,SPACE);
                 if (filtered) for (Doc d : allowed) q.setString(n++,d.id());
-                q.setString(n,vector);
+                q.setString(n,vector.get());
                 var ids = new ArrayList<String>();
                 try (var rows=q.executeQuery()) {
                     while (rows.next()) ids.add(rows.getString(1));
