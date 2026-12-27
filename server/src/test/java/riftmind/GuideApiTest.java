@@ -203,6 +203,8 @@ public class GuideApiTest {
                  "enemy":"Irelia","unavailable":[]}
                 """)).andExpect(jsonPath("$.picks[0].id").value("Rumble"))
                .andExpect(jsonPath("$.picks[1].threat.why").isNotEmpty());
+            DraftBriefTest.run(context.getBean(CatalogStore.class),context.getBean(BattleCards.class),
+                context.getBean(Knowledge.class),mvc);
             String lineup = """
                 {"lane":0,"members":[{"id":"Camille","rank":0},{"id":"Rumble","rank":0},
                 {"id":"Jinx","rank":0},{"id":"Zed","rank":0}],"allies":["Jinx","Zed","JarvanIV"],

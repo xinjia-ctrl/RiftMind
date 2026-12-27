@@ -33,7 +33,10 @@ public class BattleCards {
                      @RequestParam(value="jungler", defaultValue="") String jungler) {
         if (ally.equals(enemy) || ally.equals(jungler) || enemy.equals(jungler))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"英雄不能重复");
-        Catalog data = store.current();
+        return build(store.current(),ally,enemy,jungler);
+    }
+
+    Card build(Catalog data,String ally,String enemy,String jungler) {
         Hero ours = data.hero(ally);
         Hero theirs = data.hero(enemy);
         if (!jungler.isEmpty() && (!data.hero(jungler).roles().contains("2") || !jungle.containsKey(jungler)))
