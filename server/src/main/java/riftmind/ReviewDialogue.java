@@ -70,8 +70,9 @@ public class ReviewDialogue {
         var catalog=store.current();
         var hero=catalog.snapshot().heroes().stream().filter(h->h.id().equals(ReviewAgent.id(game))).findFirst().orElse(null);
         if (hero==null) return stop("图鉴中没有这位英雄。");
-        var res=riot.review(new RiotHistory.ReviewQuery(game.id(),game.player(),game.rival()));
-        if (!(res.getBody() instanceof MatchReview review)) return stop("时间线暂不可用（"+res.getStatusCode().value()+"），未调用模型。");
+        MatchReview review;
+        try { review=riot.review(new RiotHistory.ReviewQuery(game.id(),game.player(),game.rival())); }
+        catch (RiotClient.Failure ex) { return stop("时间线暂不可用（"+ex.status+"），未调用模型。"); }
         var local=resolve(game,review,q,query.previous());
         if (local.anchor()==null || !Boolean.TRUE.equals(query.cloud())) return local;
         var input=Map.of("英雄",hero.name(),"胜负",game.win()?"胜":"负","本轮主题",local.title(),

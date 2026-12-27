@@ -176,10 +176,16 @@ public class ReviewAgent {
 
     private String timeline(Game g,Map<String,MatchReview> reviews) {
         var query=new RiotHistory.ReviewQuery(g.id(),g.player(),g.rival());
-        var response=riot.review(query);
-        if (response.getStatusCode().value()==502) response=riot.review(query);
-        if (!(response.getBody() instanceof MatchReview review))
-            return "时间线不可用（"+response.getStatusCode().value()+"），不推断具体事件";
+        MatchReview review;
+        try {
+            try { review=riot.review(query); }
+            catch (RiotClient.Failure ex) {
+                if (ex.status!=502) throw ex;
+                review=riot.review(query);
+            }
+        } catch (RiotClient.Failure ex) {
+            return "时间线不可用（"+ex.status+"），不推断具体事件";
+        }
         reviews.put(g.id(),review);
         var first=review.deaths().stream().min(Integer::compareTo);
         String death=review.deaths().size()!=g.deaths()?"阵亡记录不完整":

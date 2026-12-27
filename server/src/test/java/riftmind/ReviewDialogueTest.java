@@ -2,7 +2,6 @@ package riftmind;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.springframework.http.ResponseEntity;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -20,11 +19,11 @@ final class ReviewDialogueTest {
             event(961,"RIFTHERALD",200),event(1090,"DRAGON",0)),List.of(
                 new MatchReview.Point(601,3450,72,64,-390,null),new MatchReview.Point(960,5000,99,90,null,null)));
         var calls=new AtomicInteger();
-        var riot=new RiotHistory((RiotHistory.Transport)null) {
+        var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) { return "secret".equals(key)?List.of(g):null; }
-            @Override public ResponseEntity<?> review(ReviewQuery request) {
+            @Override public MatchReview review(ReviewQuery request) {
                 assertEquals(new ReviewQuery(g.id(),1,6),request);
-                return ResponseEntity.ok(r);
+                return r;
             }
         };
         var cloud=new DeepSeek(store,knowledge,body->{

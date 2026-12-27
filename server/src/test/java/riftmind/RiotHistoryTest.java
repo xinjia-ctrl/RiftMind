@@ -1,17 +1,19 @@
 package riftmind;
 
 import java.util.*;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import riftmind.RiotHistory.*;
+import riftmind.RiotClient.Reply;
 
 public class RiotHistoryTest {
     @Test public void contract() throws Exception {
         var calls=new ArrayList<String>();
-        var api=new RiotHistory(path -> {
+        var service=new RiotHistory(path -> {
             calls.add(path);
             return switch (calls.size()) {
                 case 1 -> new Reply(200,"{\"puuid\":\"private-id\"}","");
@@ -27,6 +29,7 @@ public class RiotHistoryTest {
                 default -> throw new AssertionError(path);
             };
         });
+        var api=new RiotApi(service);
         var mvc=MockMvcBuilders.standaloneSetup(api).build();
         String body=mvc.perform(post("/api/v1/riot/history").contentType("application/json")
             .content("{\"riotId\":\"A B#JP1\",\"queue\":420}")).andExpect(status().isOk())
@@ -48,8 +51,8 @@ public class RiotHistoryTest {
         assertTrue(body.contains("\"player\":1") && body.contains("\"rival\":6"));
         assertFalse(body.contains("private-id"));
         String key=tools.jackson.databind.json.JsonMapper.builder().build().readTree(body).path("snapshot").asString();
-        assertEquals("JP1_42",api.snapshot(key).get(0).id());
-        assertNull(api.snapshot("unknown"));
+        assertEquals("JP1_42",service.snapshot(key).get(0).id());
+        assertNull(service.snapshot("unknown"));
         assertTrue(calls.get(0).endsWith("/A%20B/JP1"));
         assertTrue(calls.get(1).endsWith("/private-id/ids?start=0&count=5&queue=420"));
         assertTrue(calls.get(2).endsWith("/JP1_41"));
@@ -57,16 +60,16 @@ public class RiotHistoryTest {
         var query=new Query("abc#JP1",0);
         for(int code : List.of(401,403,404,500)) {
             var error=new RiotHistory(path -> new Reply(code,"",""));
-            assertEquals(code==404 ? 404 : code==500 ? 502 : 503,error.history(query).getStatusCode().value());
+            assertEquals(code==404 ? 404 : code==500 ? 502 : 503,new RiotApi(error).history(query).getStatusCode().value());
         }
         var limited=new RiotHistory(path -> { calls.add(path); return new Reply(429,"","120"); });
-        assertEquals(429,limited.history(query).getStatusCode().value());
-        assertEquals(429,limited.history(query).getStatusCode().value());
+        assertEquals(429,new RiotApi(limited).history(query).getStatusCode().value());
+        assertEquals(429,new RiotApi(limited).history(query).getStatusCode().value());
         assertEquals(5,calls.size());
-        assertEquals(503,new RiotHistory((Transport)null).history(query).getStatusCode().value());
+        assertEquals(503,new RiotApi(new RiotHistory((RiotClient.Transport)null)).history(query).getStatusCode().value());
     }
     @Test public void review() throws Exception {
-        var api=new RiotHistory(path -> {
+        var service=new RiotHistory(path -> {
             assertEquals("/lol/match/v5/matches/JP1_42/timeline",path);
             return new Reply(200,"""
                 {"info":{"frames":[
@@ -102,6 +105,7 @@ public class RiotHistoryTest {
                 ]}}
                 ""","");
         });
+        var api=new RiotApi(service);
         MockMvcBuilders.standaloneSetup(api).build().perform(post("/api/v1/riot/review")
             .contentType("application/json").content("{\"id\":\"JP1_42\",\"player\":1,\"rival\":6}"))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
@@ -143,11 +147,11 @@ public class RiotHistoryTest {
         var solo=(MatchReview)api.review(new ReviewQuery("JP1_42",1,0)).getBody();
         assertNull(solo.points().get(0).csDiff());
         assertEquals(404,api.review(new ReviewQuery("JP1_42",2,0)).getStatusCode().value());
-        assertEquals(404,new RiotHistory(path->new Reply(404,"","")).review(new ReviewQuery("JP1_42",1,0)).getStatusCode().value());
+        assertEquals(404,new RiotApi(new RiotHistory(path->new Reply(404,"",""))).review(new ReviewQuery("JP1_42",1,0)).getStatusCode().value());
     }
     @Test public void incremental() {
         var requests=new ArrayList<String>();
-        var api=new RiotHistory(path -> {
+        var service=new RiotHistory(path -> {
             requests.add(path);
             if (path.contains("/accounts/")) return new Reply(200,path.endsWith("/A") ?
                 "{\"puuid\":\"one\"}" : "{\"puuid\":\"two\"}","");
@@ -163,6 +167,7 @@ public class RiotHistoryTest {
                   {"puuid":"two","participantId":6,"championName":"Camille","win":false}]}}
                 ""","");
         });
+        var api=new RiotApi(service);
         for (String tag:List.of("A","A","B")) {
             var res=api.history(new Query("Name#"+tag,0));
             assertEquals(200,res.getStatusCode().value());
@@ -175,12 +180,36 @@ public class RiotHistoryTest {
         assertEquals(-100,((MatchReview)api.review(new ReviewQuery("JP1_7",6,1)).getBody()).points().get(0).goldDiff());
         assertEquals(2,requests.stream().filter(p->p.endsWith("/timeline")).count());
         var limited=new RiotHistory(path->new Reply(429,"","240"));
-        assertEquals("240",limited.review(first).getHeaders().getFirst("Retry-After"));
+        assertEquals("240",new RiotApi(limited).review(first).getHeaders().getFirst("Retry-After"));
+    }
+    @Test public void cachedTimelineDoesNotWaitForHistory() throws Exception {
+        var blocked=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var service=new RiotHistory(path->{
+            if (path.endsWith("/timeline")) return new Reply(200,"""
+                {"info":{"frames":[{"timestamp":600000,"participantFrames":{
+                    "1":{"totalGold":3300,"minionsKilled":64,"jungleMinionsKilled":1}}}]}}
+                ""","");
+            blocked.countDown();
+            release.await(5,TimeUnit.SECONDS);
+            return new Reply(404,"","");
+        });
+        var q=new ReviewQuery("JP1_123",1,0);
+        var cached=service.review(q);
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var search=pool.submit(()->new RiotApi(service).history(new Query("Name#JP1",0)));
+            assertTrue(blocked.await(2,TimeUnit.SECONDS));
+            assertSame(cached,pool.submit(()->service.review(q)).get(1,TimeUnit.SECONDS));
+            release.countDown();
+            assertEquals(404,search.get(2,TimeUnit.SECONDS).getStatusCode().value());
+        } finally { release.countDown(); pool.shutdownNow(); }
     }
     public static void main(String[] args) throws Exception {
         var test=new RiotHistoryTest();
         test.contract();
         test.review();
         test.incremental();
+        test.cachedTimelineDoesNotWaitForHistory();
     }
 }

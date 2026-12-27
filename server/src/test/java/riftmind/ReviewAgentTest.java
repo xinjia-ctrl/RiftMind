@@ -59,17 +59,17 @@ final class ReviewAgentTest {
         regression(store,knowledge);
         retrieval(store,knowledge);
         var reads=new AtomicInteger();
-        var riot=new RiotHistory((Transport)null) {
+        var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) {
                 return "secret".equals(key)?List.of(game("JP1_1","Gnar",true),game("JP1_2","XinZhao",false),
                     game("JP1_3","XinZhao",false),game("JP1_4","XinZhao",false)):null;
             }
-            @Override public org.springframework.http.ResponseEntity<?> review(ReviewQuery q) {
+            @Override public MatchReview review(ReviewQuery q) {
                 reads.incrementAndGet();
                 assertTrue(List.of("JP1_2","JP1_3").contains(q.id()));
-                if (q.id().equals("JP1_3")) return org.springframework.http.ResponseEntity.notFound().build();
-                return org.springframework.http.ResponseEntity.ok(new MatchReview(
-                    List.of(new MatchReview.Point(600,3000,60,50,-350,null)),List.of(331),List.of()));
+                if (q.id().equals("JP1_3")) throw new RiotClient.Failure(404,"not found");
+                return new MatchReview(
+                    List.of(new MatchReview.Point(600,3000,60,50,-350,null)),List.of(331),List.of());
             }
         };
         var calls=new AtomicInteger();
@@ -234,16 +234,16 @@ final class ReviewAgentTest {
         assertEquals(List.of(loss,win),ReviewAgent.focus(List.of(loss,sample("JP1_5",false,4),win),true));
         for (var invalid:List.of("仅第3场有记录","{\"choice\":-1}","{\"choice\":3}","{\"choice\":1.2}","{\"choice\":\"1\"}"))
             assertEquals(0,ReviewAgent.choice(invalid,2));
-        var riot=new RiotHistory((Transport)null) {
+        var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) {
                 return List.of(game("JP1_1","LeeSin",false),win,loss,other);
             }
-            @Override public org.springframework.http.ResponseEntity<?> review(ReviewQuery q) {
+            @Override public MatchReview review(ReviewQuery q) {
                 boolean won=q.id().equals(win.id());
                 if (!won) assertEquals(loss.id(),q.id());
-                return org.springframework.http.ResponseEntity.ok(new MatchReview(
+                return new MatchReview(
                     List.of(new MatchReview.Point(600,3000,60,50,won?411:-390,null)),
-                    won?List.of():List.of(331,683,785,921,1025,1096),List.of()));
+                    won?List.of():List.of(331,683,785,921,1025,1096),List.of());
             }
         };
         var calls=new AtomicInteger();

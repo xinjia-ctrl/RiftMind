@@ -20,19 +20,19 @@ public class BackgroundReviewsTest {
         false,3,2,2,117,1,6,11,Map.of(1,new Pick("XinZhao",100),6,new Pick("Amumu",200)));
     private static class Fake extends RiotHistory {
         int calls, timelines, error;
-        Fake(){ super((Transport)null); }
-        @Override public ResponseEntity<?> history(Query q) {
+        Fake(){ super((RiotClient.Transport)null); }
+        @Override public Feed history(Query q) {
             calls++;
-            if (error!=0) return ResponseEntity.status(error).header("Retry-After","240").build();
-            return ResponseEntity.ok(Map.of("games",List.of(GAME),"skipped",0));
+            if (error!=0) throw new RiotClient.Failure(error,"测试",240);
+            return new Feed(List.of(GAME),0,"test");
         }
-        @Override public ResponseEntity<?> review(ReviewQuery q) {
+        @Override public MatchReview review(ReviewQuery q) {
             timelines++;
-            return ResponseEntity.ok(new MatchReview(
+            return new MatchReview(
                 List.of(new MatchReview.Point(600,3630,66,64,-390,1),new MatchReview.Point(900,5165,91,84,-1146,-24)),
                 List.of(683,785),List.of(new MatchReview.Event(683,"DEATH",6,200,List.of(),100,200),
                 new MatchReview.Event(785,"DEATH",6,200,List.of(),0,0),
-                new MatchReview.Event(820,"DRAGON",6,0,List.of(),null,null))));
+                new MatchReview.Event(820,"DRAGON",6,0,List.of(),null,null)));
         }
     }
     private static final ReviewCoach COACH=new ReviewCoach(null,null,null) {
@@ -92,7 +92,7 @@ public class BackgroundReviewsTest {
         var entered=new CountDownLatch(1);
         var resume=new CountDownLatch(1);
         var fake=new Fake(){
-            @Override public ResponseEntity<?> review(ReviewQuery q) {
+            @Override public MatchReview review(ReviewQuery q) {
                 entered.countDown();
                 try { resume.await(5,TimeUnit.SECONDS); } catch (InterruptedException e) { throw new AssertionError(e); }
                 return super.review(q);

@@ -17,6 +17,11 @@ public class GuideApiTest {
             context.register(RiftMind.class);
             context.refresh();
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            mvc.perform(get("/api/v1/capabilities")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$.riot").isBoolean()).andExpect(jsonPath("$.deepseek").isBoolean())
+                .andExpect(jsonPath("$.vector").isBoolean());
             mvc.perform(get("/index.html")).andExpect(status().isOk());
             mvc.perform(get("/admin.html")).andExpect(status().isOk());
             if (!System.getenv().getOrDefault("RIFTMIND_DB_URL","").isBlank()) {

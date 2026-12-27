@@ -66,6 +66,8 @@ public class DeepSeek {
         this.transport=transport;
     }
 
+    boolean configured() { return transport!=null; }
+
     private static Transport client(String key) {
         if (key.isEmpty()) return null;
         var http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();

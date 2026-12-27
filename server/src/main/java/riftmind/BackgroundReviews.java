@@ -123,22 +123,22 @@ public class BackgroundReviews implements DisposableBean {
         }
         try {
             var history=riot.history(snapshot.query());
-            if (!history.getStatusCode().is2xxSuccessful()) { failed(token,history); return; }
-            var body=(Map<?,?>)history.getBody();
-            int missing=(int)body.get("skipped"), count=0;
+            int missing=history.skipped(), count=0;
             var processed=new HashSet<ReviewQuery>();
-            for (var item:(List<?>)body.get("games")) {
+            for (Game g:history.games()) {
                 if (!active(token)) return;
-                Game g=(Game)item;
                 if (g.mapId()!=11 || g.player()<1 || g.player()>10) continue;
                 if (snapshot.reports().stream().anyMatch(r->r.game().id().equals(g.id()) && r.game().player()==g.player())) continue;
                 var reviewKey=new ReviewQuery(g.id(),g.player(),g.rival());
                 if (!processed.add(reviewKey)) continue;
-                var response=riot.review(reviewKey);
-                if (response.getStatusCode().value()==404) { missing++; continue; }
-                if (!response.getStatusCode().is2xxSuccessful()) { failed(token,response); return; }
+                MatchReview m;
+                try { m=riot.review(reviewKey); }
+                catch (RiotClient.Failure ex) {
+                    if (ex.status!=404) throw ex;
+                    missing++;
+                    continue;
+                }
                 if (!active(token)) return;
-                MatchReview m=(MatchReview)response.getBody();
                 if (m.deaths().size()!=g.deaths()) { missing++; continue; }
                 Report report;
                 try { report=analyze(g,m); }
@@ -163,7 +163,7 @@ public class BackgroundReviews implements DisposableBean {
                     (missing>0?"，"+missing+" 场数据不完整":""),state.reports()));
             }
         } catch (Exception failure) {
-            try { failed(token,null); }
+            try { failed(token,failure instanceof RiotClient.Failure ex ? ex : null); }
             catch (RuntimeException disk) {
                 synchronized(this) {
                     if (active(token)) state=new State(state.query(),false,0,state.last(),0,"无法写入本地文件，已暂停",state.reports());
@@ -171,13 +171,13 @@ public class BackgroundReviews implements DisposableBean {
             }
         } finally { synchronized(this) { running=false; } }
     }
-    private synchronized void failed(long token,ResponseEntity<?> response) {
+    private synchronized void failed(long token,RiotClient.Failure response) {
         if (!active(token)) return;
-        int code=response==null?502:response.getStatusCode().value();
+        int code=response==null?502:response.status;
         boolean pause=Set.of(400,401,403,404,503).contains(code);
         int attempts=state.failures()+1;
         long delay=Math.min(900,30L<<Math.min(5,attempts-1));
-        if (code==429) delay=Math.max(delay,Long.parseLong(response.getHeaders().getFirst("Retry-After")));
+        if (code==429) delay=Math.max(delay,response.retry);
         String message=pause ? (code==503?"请检查密钥，重启后恢复任务":"请检查账号和模式") :
             (code==429?"Riot 限流":"同步失败")+"，稍后重试";
         save(new State(state.query(),!pause,pause?0:clock.getAsLong()+delay*1000,state.last(),attempts,message,state.reports()));

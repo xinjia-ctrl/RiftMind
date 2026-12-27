@@ -1,6 +1,8 @@
 package riftmind;
 
 import java.util.List;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import riftmind.Catalog.*;
 
@@ -9,9 +11,19 @@ import riftmind.Catalog.*;
 public class GuideApi {
     private final CatalogStore data;
     private final DraftService draft;
-    public GuideApi(CatalogStore data, DraftService draft) {
+    public record Capabilities(boolean riot,boolean deepseek,boolean vector) {}
+    private final Capabilities capabilities;
+
+    public GuideApi(CatalogStore data, DraftService draft, RiotClient riot, DeepSeek model, VectorIndex vectors) {
+        capabilities = new Capabilities(riot.configured(),model.configured(),vectors.enabled());
         this.data = data;
         this.draft = draft;
+    }
+
+    // These flags describe configuration only. Never send a paid probe or expose a key.
+    @GetMapping("/capabilities")
+    public ResponseEntity<Capabilities> capabilities() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(capabilities);
     }
 
     @PostMapping("/draft")
@@ -20,8 +32,8 @@ public class GuideApi {
     }
 
     @GetMapping("/catalog")
-    public org.springframework.http.ResponseEntity<Snapshot> catalog() {
-        return org.springframework.http.ResponseEntity.ok()
+    public ResponseEntity<Snapshot> catalog() {
+        return ResponseEntity.ok()
             .header("X-RiftMind-Source", data.source()).body(data.current().snapshot());
     }
 
