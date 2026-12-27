@@ -2,12 +2,11 @@ package riftmind;
 
 import java.io.*;
 import java.util.*;
-import java.util.concurrent.Semaphore;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Coordinates admission, metrics and the ordered stages of one review. */
+/** Coordinates the ordered stages of one review. */
 @Service
 public class ReviewAgent {
     public record Query(String snapshot,String question,Memory memory,Boolean react,
@@ -43,7 +42,7 @@ public class ReviewAgent {
     ReviewMetrics.Snapshot metrics() { return metrics.snapshot(); }
     ReviewMetrics.Snapshot evaluate() { return metrics.evaluate(); }
 
-    private final Semaphore slot=new Semaphore(1);
+    private final ReviewExecution execution;
 
     public ReviewAgent(RiotHistory riot,CatalogStore store,Knowledge knowledge,DeepSeek model) {
         this(riot,store,knowledge,model,new ReviewMetrics());
@@ -53,6 +52,7 @@ public class ReviewAgent {
     public ReviewAgent(RiotHistory riot,CatalogStore store,Knowledge knowledge,DeepSeek model,
                        ReviewMetrics metrics) {
         this.metrics=metrics;
+        this.execution=new ReviewExecution(metrics);
         this.riot=riot;
         this.store=store;
         this.knowledge=knowledge;
@@ -61,10 +61,7 @@ public class ReviewAgent {
     }
 
     void run(Query query,EventSink out) throws IOException {
-        if (!slot.tryAcquire()) { out.emit("error","已有复盘正在进行。"); return; }
-        try { tracked(query,out); }
-        catch (RuntimeException ex) { out.emit("error","复盘中断，已获取的证据仍可查看。"); }
-        finally { slot.release(); }
+        execution.direct(query,out,session->execute(query,session));
     }
 
     static void validate(Query query) {
@@ -74,38 +71,22 @@ public class ReviewAgent {
     }
 
     void queued(Query query,EventSink out) throws IOException {
-        try { slot.acquire(); }
-        catch (InterruptedException ex) { throw new InterruptedIOException(); }
-        try { tracked(query,out); }
-        finally { slot.release(); }
+        execution.queued(query,out,session->execute(query,session));
     }
 
-    private void tracked(Query query,EventSink out) throws IOException {
-        var trace=new ReviewMetrics.Run();
-        try {
-            execute(query,out,trace);
-        } catch (IOException ex) {
-            trace.outcome="中断";
-            throw ex;
-        } finally {
-            if (out.interrupted()) trace.outcome="中断";
-            metrics.record(trace,Boolean.TRUE.equals(query.react()));
-        }
-    }
-
-    private void execute(Query query,EventSink out,ReviewMetrics.Run trace) throws IOException {
+    private void execute(Query query,ReviewExecution.Session out) throws IOException {
         var selection=ReviewSelection.select(query,riot,store,out);
         if (selection.isEmpty()) return;
         var sample=selection.get();
 
-        var plan=planner.plan(sample,trace,out);
+        var plan=planner.plan(sample,out);
         if (plan.isEmpty()) return;
         var evidence=new ReviewEvidence(riot,knowledge,sample,plan.get().comparing(),out);
         var tools=evidence.tools();
         var facts=new ArrayList<>(sample.facts());
-        if (!planner.execute(plan.get(),tools,sample.question(),facts,trace,out)) return;
+        if (!planner.execute(plan.get(),tools,sample.question(),facts,out)) return;
 
         var findings=evidence.finish(tools);
-        ReviewTraining.recommend(model,sample,findings,facts,trace,out);
+        ReviewTraining.recommend(model,sample,findings,facts,out);
     }
 }

@@ -105,7 +105,7 @@ final class ReviewTeam {
     record TrainingTask(String question,List<String> evidence,Report report,List<TacticalReview.Card> cards,
                         Memory memory,String memoryLabel) {}
     record Exercise(String text,Integer citation) {}
-    record Selection(Exercise exercise,boolean fallback,int count,int input,int output,String error) {}
+    record Selection(Exercise exercise,boolean fallback,int count,int inputTokens,int outputTokens,String error) implements ModelResult {}
     static final class Training extends Specialist<TrainingTask,Selection> {
         private final DeepSeek model;
         Training(DeepSeek model) {

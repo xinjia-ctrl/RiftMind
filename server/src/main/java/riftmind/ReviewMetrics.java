@@ -25,10 +25,8 @@ final class ReviewMetrics {
             boolean ok=false;
             try {
                 T value=task.get();
-                if (value instanceof DeepSeek.Answer a) {
+                if (value instanceof ModelResult a) {
                     input=a.inputTokens(); output=a.outputTokens(); ok=a.error().isEmpty();
-                } else if (value instanceof ReviewTeam.Selection s) {
-                    input=s.input(); output=s.output(); ok=s.error().isEmpty();
                 } else ok=true;
                 return value;
             } finally {

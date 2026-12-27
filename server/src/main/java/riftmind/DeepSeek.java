@@ -45,7 +45,7 @@ public class DeepSeek {
             return result;
         }
     }
-    public record Answer(String text,int inputTokens,int outputTokens,boolean truncated,String error) {}
+    public record Answer(String text,int inputTokens,int outputTokens,boolean truncated,String error) implements ModelResult {}
     record Reply(int status,String body) {}
     interface Transport { Reply post(String body) throws IOException,InterruptedException; }
     private static final JsonMapper JSON=JsonMapper.builder().build();

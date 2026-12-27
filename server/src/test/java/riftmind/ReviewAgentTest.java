@@ -10,6 +10,45 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 final class ReviewAgentTest {
+    private static void execution() throws Exception {
+        var metrics=new ReviewMetrics();
+        var execution=new ReviewExecution(metrics);
+        var query=new ReviewAgent.Query("snapshot","复盘");
+        var events=new ArrayList<String>();
+        EventSink sink=(type,data)->events.add(type);
+        execution.direct(query,sink,session->{
+            execution.direct(query,sink,other->fail("并发请求应拒绝"));
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(InterruptedIOException.class,()->execution.queued(query,sink,other->fail()));
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally { Thread.interrupted(); }
+            assertTrue(session.model("规划工具",()->new DeepSeek.Answer("",0,0,false,"繁忙")).isEmpty());
+        });
+        assertEquals(List.of("error","error"),events);
+        assertEquals(1,metrics.snapshot().requests());
+        assertEquals(1,metrics.snapshot().missing());
+        assertFalse(metrics.snapshot().recent().get(0).steps().get(0).ok());
+
+        var cancelled=new EventSink() {
+            boolean stopped;
+            public boolean interrupted() { return stopped; }
+            public void emit(String type,Object data) { stopped=true; }
+        };
+        assertThrows(InterruptedIOException.class,()->execution.queued(query,cancelled,session->{
+            session.emit("step","准备调用");
+            session.model("规划工具",()->fail("已取消的请求不能调用模型"));
+        }));
+        assertEquals(1,metrics.snapshot().interrupted());
+        assertEquals(1,metrics.snapshot().models());
+
+        execution.direct(query,sink,session->{ throw new IllegalStateException("private"); });
+        execution.queued(query,sink,session->session.complete("完成"));
+        assertEquals(List.of("error","error","error","done"),events);
+        assertEquals(4,metrics.snapshot().requests());
+        assertEquals(1,metrics.snapshot().completed());
+    }
+
     private static void archive() throws Exception {
         var path=java.nio.file.Files.createTempFile("review-test-", ".sqlite");
         try {
@@ -49,6 +88,7 @@ final class ReviewAgentTest {
         assertTrue(ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
         assertEquals(List.of("时间线"),ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
         archive();
+        execution();
         var suite=ReviewEvaluation.checks();
         assertEquals(12,suite.size());
         for (var check:suite) assertTrue(check.passed(),check.name());

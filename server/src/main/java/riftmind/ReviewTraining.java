@@ -21,7 +21,7 @@ final class ReviewTraining {
     }
 
     static void recommend(DeepSeek model,ReviewSelection.Sample sample,ReviewEvidence.Findings findings,
-                          List<String> evidence,ReviewMetrics.Run trace,EventSink out) throws IOException {
+                          List<String> evidence,ReviewExecution.Session out) throws IOException {
         var previous=sample.query().previous();
         var planMemory=sample.query().training();
         var games=sample.games();
@@ -31,10 +31,10 @@ final class ReviewTraining {
         out.emit("step","DeepSeek 正在选择练习");
         var task=new TrainingTask(sample.question(),List.copyOf(evidence),findings.report(),cards,
             sample.query().memory(),sample.label());
-        var result=trace.measure("训练规划",true,()->training.ask(task));
-        if (!result.error().isEmpty()) { out.emit("error",result.error()); return; }
-        out.emit("usage",List.of(result.input(),result.output()));
-        if (result.fallback()) { trace.fallbacks++; out.emit("step","选择无效，采用本地首项练习"); }
+        var response=out.model("训练规划",()->training.ask(task));
+        if (response.isEmpty()) return;
+        var result=response.get();
+        if (result.fallback()) out.fallback("选择无效，采用本地首项练习");
         var exercise=result.exercise();
         if (exercise.citation()!=null) out.emit("citation",exercise.citation());
         out.emit("agent",new Progress(training.getName(),result.count()+" 个候选 · "+
@@ -48,7 +48,6 @@ final class ReviewTraining {
                 && planMemory.role().equals(g.role()) && (exercise.citation()!=null?
                     exercise.citation().equals(numbers.get(g.id())):games.size()==1)))
             text+=" "+planMemory.checkpoint();
-        out.emit("done",text);
-        trace.outcome="完成";
+        out.complete(text);
     }
 }
