@@ -81,5 +81,43 @@ public class SqlCatalogTest {
         }
     }
 
-    public static void main(String[] args) throws Exception { new SqlCatalogTest().roundTrip(); }
+    @Test
+    public void pooledTransactions() throws Exception {
+        var pool=Jdbc.pool("test-catalog","jdbc:sqlite::memory:",null,null,1);
+        try (pool) {
+            try (var db=pool.getConnection(); var s=db.createStatement()) {
+                s.execute("CREATE TABLE records (id INTEGER PRIMARY KEY)");
+                Jdbc.transaction(db,()->s.executeUpdate("INSERT INTO records VALUES (1)"));
+                assertThrows(SQLException.class,()->Jdbc.transaction(db,()->{
+                    s.executeUpdate("INSERT INTO records VALUES (2)");
+                    return s.executeUpdate("INSERT INTO records VALUES (1)");
+                }));
+                assertTrue(db.getAutoCommit());
+                assertThrows(IllegalStateException.class,()->Jdbc.transaction(db,()->{
+                    s.executeUpdate("INSERT INTO records VALUES (3)");
+                    throw new IllegalStateException();
+                }));
+                assertTrue(db.getAutoCommit());
+                db.setAutoCommit(false);
+                s.executeUpdate("INSERT INTO records VALUES (4)");
+                assertThrows(SQLException.class,()->Jdbc.transaction(db,()->null));
+                // Returning an unfinished transaction must not leak it to the next borrower.
+            }
+            assertEquals(0,pool.getHikariPoolMXBean().getActiveConnections());
+            try (var db=pool.getConnection(); var s=db.createStatement();
+                 var rows=s.executeQuery("SELECT id FROM records")) {
+                assertTrue(db.getAutoCommit());
+                assertTrue(rows.next());
+                assertEquals(1,rows.getInt(1));
+                assertFalse(rows.next());
+            }
+        }
+        assertTrue(pool.isClosed());
+    }
+
+    public static void main(String[] args) throws Exception {
+        var tests=new SqlCatalogTest();
+        tests.roundTrip();
+        tests.pooledTransactions();
+    }
 }

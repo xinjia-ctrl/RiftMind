@@ -87,3 +87,4 @@ io/netty/netty-handler/4.2.15.Final/netty-handler-4.2.15.Final.jar
 io/netty/netty-transport-native-unix-common/4.2.15.Final/netty-transport-native-unix-common-4.2.15.Final.jar
 io/netty/netty-resolver-dns/4.2.15.Final/netty-resolver-dns-4.2.15.Final.jar
 io/netty/netty-codec-dns/4.2.15.Final/netty-codec-dns-4.2.15.Final.jar
+com/zaxxer/HikariCP/7.0.2/HikariCP-7.0.2.jar

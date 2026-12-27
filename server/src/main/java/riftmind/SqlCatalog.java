@@ -16,8 +16,7 @@ final class SqlCatalog {
         try (var statement = db.createStatement()) {
             for (String sql : ddl.split(";")) if (!sql.isBlank()) statement.execute(sql.trim());
         }
-        db.setAutoCommit(false);
-        try {
+        Jdbc.transaction(db,()->{
             boolean empty;
             try (var s = db.createStatement(); var rows = s.executeQuery("SELECT 1 FROM rm_hero LIMIT 1")) {
                 empty = !rows.next();
@@ -28,13 +27,8 @@ final class SqlCatalog {
             upgradeTopLane(db,seed,empty);
             Snapshot saved = read(db);
             if (empty && !saved.equals(seed)) throw new SQLException("导入校验失败");
-            db.commit();
-        } catch (Exception failure) {
-            db.rollback();
-            throw failure;
-        } finally {
-            db.setAutoCommit(true);
-        }
+            return null;
+        });
     }
 
     // 按双方英雄去重，保留编辑稿和原顺序。恢复历史后不再重复导入。

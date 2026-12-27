@@ -79,16 +79,10 @@ public class Editor {
     }
 
     static Page write(Connection db,String id,Change change,long restore) throws SQLException {
-        db.setAutoCommit(false);
-        try {
+        return Jdbc.transaction(db,()->{
             lock(db);
-            Page result=apply(db,id,change,restore);
-            db.commit();
-            return result;
-        } catch (SQLException | RuntimeException ex) {
-            db.rollback();
-            throw ex;
-        }
+            return apply(db,id,change,restore);
+        });
     }
 
     static void lock(Connection db) throws SQLException {

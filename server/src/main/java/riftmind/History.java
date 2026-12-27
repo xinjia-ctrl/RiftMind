@@ -14,13 +14,11 @@ public class History {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     record Revision(long version, long savedAt, long restoredFrom, Page page) {}
 
-    static Connection open() throws SQLException {
-        return DriverManager.getConnection(System.getenv("RIFTMIND_DB_URL"),
-            System.getenv("RIFTMIND_DB_USER"),System.getenv("RIFTMIND_DB_PASSWORD"));
-    }
+    private final CatalogStore store;
 
-    public History() throws SQLException {
-        try (var db=open()) { initialize(db); }
+    public History(CatalogStore store) throws SQLException {
+        this.store=store;
+        try (var db=store.open()) { initialize(db); }
     }
 
     static void initialize(Connection db) throws SQLException {
@@ -42,7 +40,7 @@ public class History {
     @GetMapping("/api/editor/{id}/history")
     public List<Revision> list(@PathVariable("id") String id,
             @RequestParam(value="before",defaultValue="9223372036854775807") long before) throws SQLException {
-        try (var db=open()) { return read(db,id,before,20); }
+        try (var db=store.open()) { return read(db,id,before,20); }
     }
 
     static List<Revision> read(Connection db,String id,long before,int limit) throws SQLException {

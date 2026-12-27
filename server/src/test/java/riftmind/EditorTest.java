@@ -83,7 +83,7 @@ public class EditorTest {
             var back=new Decision(false,"请补充依据");
             assertThrows(ResponseStatusException.class,()->GuideReview.decide(db,ticket.key(),new Decision(true," ")));
             sql.execute("CREATE TRIGGER fail_review BEFORE UPDATE ON rm_guide_review BEGIN SELECT RAISE(ABORT,'test'); END");
-            db.commit();
+            assertTrue(db.getAutoCommit());
             assertThrows(SQLException.class,()->GuideReview.decide(db,ticket.key(),ok));
             assertEquals(old,Editor.page(SqlCatalog.read(db),id));
             assertTrue(History.read(db,id,Long.MAX_VALUE,20).isEmpty());
@@ -98,7 +98,7 @@ public class EditorTest {
             var same=new Submission(id,patch,"补丁复核",new Change(next,next),0L);
             var outdated=GuideReview.submit(db,same);
             sql.execute("UPDATE rm_guide_review SET patch_id='old'");
-            db.commit();
+            assertTrue(db.getAutoCommit());
             assertTrue(GuideReview.board(db).coverage().stream().noneMatch(Coverage::verified));
             assertThrows(ResponseStatusException.class,()->GuideReview.decide(db,outdated.ticket().key(),ok));
             GuideReview.decide(db,outdated.ticket().key(),back);

@@ -139,8 +139,7 @@ public class GuideReview {
     }
 
     static Detail submit(Connection db,Submission input) throws SQLException {
-        db.setAutoCommit(false);
-        try {
+        return Jdbc.transaction(db,()->{
             Editor.lock(db);
             current(Knowledge.PATCH.equals(input.patch()));
             String id=input.hero();
@@ -166,14 +165,12 @@ public class GuideReview {
                 q.executeUpdate();
             }
             var result=detail(db,key,new Catalog(data));
-            db.commit();
             return result;
-        } catch (SQLException|RuntimeException e) { db.rollback(); throw e; }
+        });
     }
 
     static Ticket decide(Connection db,String key,Decision decision) throws SQLException {
-        db.setAutoCommit(false);
-        try {
+        return Jdbc.transaction(db,()->{
             Editor.lock(db);
             String comment=note(decision.note());
             var c=new Catalog(SqlCatalog.read(db));
@@ -196,31 +193,24 @@ public class GuideReview {
                 current(q.executeUpdate()==1);
             }
             var result=detail(db,key,c).ticket();
-            db.commit();
             return result;
-        } catch (SQLException|RuntimeException e) { db.rollback(); throw e; }
+        });
     }
 
     @GetMapping public Board dashboard() throws SQLException {
-        try (var db=History.open()) {
-            db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-            db.setAutoCommit(false);
-            var result=board(db);
-            db.commit();
-            return result;
-        }
+        return store.snapshot(GuideReview::board);
     }
     @GetMapping("/{key}") public Detail inspect(@PathVariable("key") String key) throws SQLException {
-        try (var db=History.open()) { return detail(db,key,store.current()); }
+        return store.snapshot(db->detail(db,key,new Catalog(SqlCatalog.read(db))));
     }
     @PostMapping public Detail enqueue(@RequestBody Submission input,HttpServletRequest req) throws SQLException {
         Editor.checkOrigin(req);
-        try (var db=History.open()) { return submit(db,input); }
+        try (var db=store.open()) { return submit(db,input); }
     }
     @PostMapping("/{key}/decision")
     public Ticket review(@PathVariable("key") String key,@RequestBody Decision decision,HttpServletRequest req) throws SQLException {
         Editor.checkOrigin(req);
-        try (var db=History.open()) { return decide(db,key,decision); }
+        try (var db=store.open()) { return decide(db,key,decision); }
     }
 
     public record Pair(String ally,String enemy) {}
