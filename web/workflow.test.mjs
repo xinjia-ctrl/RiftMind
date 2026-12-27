@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createRenderer, nextTick } from 'vue'
 import vue from '@vitejs/plugin-vue'
 import { build } from 'vite'
+import { IDBFactory } from 'fake-indexeddb'
 import { fixture } from './src/demo.ts'
 
 // Exercise the real SFCs in memory. No browser, network or player storage is used.
@@ -54,13 +55,12 @@ async function settle(){
   await new Promise(resolve=>setImmediate(resolve))
   await nextTick()
 }
-async function mount(t,protocol,fetch){
+async function mount(t,protocol,fetch,localStorage=storage(),window={scrollTo(){}}){
   globalThis.Document=class {}
   globalThis.ShadowRoot=class {}
   t.after(()=>{delete globalThis.Document;delete globalThis.ShadowRoot})
   const page=element('root')
-  const localStorage=storage()
-  const env={location:{protocol,origin:'http://localhost',search:'',hash:''},window:{scrollTo(){}},
+  const env={location:{protocol,origin:'http://localhost',search:'',hash:''},window,
     document:{addEventListener(){},removeEventListener(){}},localStorage,sessionStorage:storage(),fetch}
   const mod={exports:{}}
   // Vite emitted only project code. Inject isolated fakes in place of the browser globals.
@@ -80,7 +80,7 @@ async function mount(t,protocol,fetch){
     async click(label){
       const b=find('button',n=>text(n).startsWith(label))
       assert.ok(!b.props.disabled,'Disabled '+label)
-      b.props.onClick({})
+      await b.props.onClick({})
       await settle()
     },
     async enter(id){
@@ -234,4 +234,102 @@ test('background import is explicit, account-scoped, ordered and idempotent',asy
   assert.equal(ui.localStorage.map.size,1)
   const rows=JSON.parse(ui.localStorage.getItem('rm.profile.v1.test#jp1'))
   assert.deepEqual(rows.map(r=>r.started),[3,2,1])
+})
+
+async function trainingTabs(t,browser={}){
+  const shared=storage()
+  const {game,report}=fixture(1)
+  const key='rm.plan.v1.test#jp1'
+  const rows=()=>JSON.parse(shared.getItem('rm.profile.v1.test#jp1'))
+  const plan=()=>JSON.parse(shared.getItem(key))
+  async function tab(ids){
+    const events=new EventTarget()
+    const reports=ids.map(started=>({
+      game:{...game,id:'JP1_'+started,started},timeline:report,coaching:{advice:{title:'test'}}
+    }))
+    const ui=await mount(t,'http:',async url=>{
+      if(url.endsWith('/capabilities'))return Response.json({riot:false,deepseek:false,vector:false})
+      if(url.endsWith('/background'))return Response.json({running:false,
+        state:{enabled:false,query:{riotId:'test#jp1',queue:420},message:'',reports}})
+      return Response.json({}, {status:404})
+    },shared,Object.assign(events,browser,{scrollTo(){}}))
+    await ui.click('训练中心')
+    await ui.enter('Test#JP1')
+    await ui.click('读取本机画像')
+    return {...ui,async sync(){
+      events.dispatchEvent(Object.assign(new Event('storage'),{key}))
+      await settle()
+    }}
+  }
+  const seed=await tab([1,2,3])
+  await seed.click('导入后台记录')
+  await seed.click('开始三场训练')
+  // The Vue start event does not await its parent's IndexedDB lock.
+  for(let i=0;i<100 && !plan();i++)await settle()
+  const start=plan().start
+  t.mock.method(Date,'now',()=>start+10000)
+  return {shared,key,plan,rows,tab,start}
+}
+
+test('两个 Vue 标签页延迟接收存储通知也能合并同一轮的比赛',async t=>{
+  const {shared,key,plan,rows,tab,start}=await trainingTabs(t)
+  const a=await tab([start+1]),b=await tab([start+2]),stale=await tab([start+4])
+  assert.match(b.view(),/本轮已记录 0\/3/)
+  await a.click('导入后台记录')
+  assert.equal(plan().results.length,1)
+  await b.click('导入后台记录')
+  assert.deepEqual(plan().results.map(r=>r.started),[start+1,start+2])
+  assert.equal(rows().length,5)
+  await a.sync()
+  assert.match(a.view(),/本轮已记录 2\/3/)
+  await a.click('导入后台记录')
+  assert.equal(plan().results.length,2)
+  const c=await tab([start+3])
+  await c.click('导入后台记录')
+  await c.click('归档本轮')
+  await stale.click('导入后台记录')
+  assert.equal(rows().length,7)
+  await b.click('导入后台记录')
+  await a.sync()
+  assert.equal(plan(),null)
+  assert.match(a.view(),/已完成的训练 · 1 轮/)
+  assert.equal(JSON.parse(shared.getItem(key+'.history'))[0].results.length,3)
+})
+
+for(const mode of ['Web Locks','IndexedDB']){
+  test(mode+' 串行处理并发导入，同一局只计一次',async t=>{
+    const calls=[]
+    let tail=Promise.resolve()
+    const locks={request(key,fn){
+      calls.push(key)
+      tail=tail.then(fn)
+      return tail
+    }}
+    const browser=mode==='Web Locks'?{navigator:{locks}}:{indexedDB:new IDBFactory()}
+    const {plan,rows,tab,start}=await trainingTabs(t,browser)
+    const a=await tab([start+1]),b=await tab([start+2]),duplicate=await tab([start+1])
+    await Promise.all([a,b,duplicate].map(page=>page.click('导入后台记录')))
+    assert.equal(rows().length,5)
+    assert.deepEqual(plan().results.map(r=>r.started),[start+1,start+2])
+    assert.ok([a,duplicate].some(ui=>ui.view().includes('已在画像中')))
+    if(mode==='Web Locks'){
+      assert.ok(calls.length>=7)
+      assert.deepEqual([...new Set(calls)],['rm.profile.v1.test#jp1'])
+    }
+  })
+}
+
+test('进度写入失败会撤销画像更新，并显示失败',async t=>{
+  const {shared,key,plan,rows,tab,start}=await trainingTabs(t)
+  const a=await tab([start+1])
+  const write=shared.setItem
+  shared.setItem=(k,v)=>{
+    if(k===key)throw Error('quota')
+    write(k,v)
+  }
+  await a.click('导入后台记录')
+  assert.equal(rows().length,3)
+  assert.equal(plan().results.length,0)
+  assert.match(a.view(),/本机保存失败/)
+  assert.match(a.view(),/已导入 0 场/)
 })

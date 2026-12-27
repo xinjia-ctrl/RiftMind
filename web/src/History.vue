@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import Home from './Home.vue'
 import {overview,restore,type Overview} from './home'
-import {eligibleSample,exclusion,positions as roles} from './plan'
+import {eligibleSample,positions as roles} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Conversation} from './conversations'
 import type {Sample} from './timeline'
-import {sampleFor,importIssue,isRift,latestRift,type Game} from './focus'
+import {sampleFor,isRift,latestRift,type Game} from './focus'
 import Training from './Training.vue'
 import MatchFocus from './MatchFocus.vue'
 import Background from './Background.vue'
@@ -109,25 +109,26 @@ function clear() {
   error.value=last.value=''
 }
 watch([riotId,queue],clear,{flush:'sync'})
-function importRow(row:Sample|undefined,log:(text:string)=>void){
+async function importRow(row:Sample|undefined,log:(text:string)=>void){
   if(!profile.value) return false
-  const issue=importIssue(row,profile.value.rows,Date.now())
-  if(!row || issue){log(issue);return false}
-  const plan=profile.value.active
-  const why=plan && exclusion(plan,row)
-  if(!profile.value.add(row)){log('本机保存失败');return false}
-  const counted=profile.value.active?.results.some(r=>r.id===row.id)
-  log('已加入画像'+(plan?' · '+(why || (counted?'计入本轮':'训练进度未保存')):''))
-  return true
+  if(!row){log('时间线与结算不一致');return false}
+  const target=profile.value
+  const result=await target.add(row,true)
+  if(target!==profile.value)return false
+  log(result.message)
+  return result.saved
 }
-function importReports(){
+async function importReports(){
   if(!profile.value || busy.value || auto.value) return
   logs.value=[]
   let saved=0
+  const target=profile.value
   for(const {game,timeline} of available.value){
+    if(target!==profile.value)return
     const row=sampleFor({...game,champion:championId(game.champion)},timeline)
-    if(importRow(row,message=>logs.value.push(date(game)+' · '+name(game.champion)+'　'+message))) saved++
+    if(await importRow(row,message=>logs.value.push(date(game)+' · '+name(game.champion)+'　'+message))) saved++
   }
+  if(target!==profile.value)return
   collection.value='后台记录已导入 '+saved+' 场，跳过 '+(logs.value.length-saved)+' 场。'
 }
 async function collectGames(){
@@ -148,7 +149,7 @@ async function collectGames(){
     if(signal.aborted) return
     const row=review.sample
     if(failed){log(review.error || '时间线正在读取');return failed}
-    if(importRow(row,log)) saved++
+    if(await importRow(row,log)) saved++
   })
   try{
     const failure=await runQueue(jobs,controller.signal,n=>{progress.value='读取时间线 '+n+'/'+jobs.length})
@@ -214,8 +215,7 @@ async function search() {
         const failure=await r.prepare(signal)
         const row=r.sample
         if (!signal.aborted && remember.value && profile.value && eligibleSample(row,profile.value.rows,Date.now())) {
-          profile.value.add(row)
-          if (profile.value.rows.some(g=>g.id===row.id)) added.value++
+          if((await profile.value.add(row,true)).saved && !signal.aborted) added.value++
         }
         return failure
       })

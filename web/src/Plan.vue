@@ -2,14 +2,12 @@
 import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
-import {groups,positions,recommend,track,validPlan,actionFor,formatMetric,metricNames,
+import {groups,positions,recommend,actionFor,formatMetric,metricNames,
   baselineFor,performance,startPlan,average,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 
-const props=defineProps<{rows:Sample[];filter:string;storageKey:string;queue:number}>()
-const plan=ref<Plan>()
-const history=ref<Plan[]>([])
-const error=ref(false)
+const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number}>()
+const emit=defineEmits<{start:[request:Plan];end:[expected:Plan]}>()
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
 const custom=ref<Metric>()
@@ -20,57 +18,25 @@ const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? c
 const profile=computed(()=>performance(group.value?.games??[]))
 const suggestion=computed(()=>group.value && recommend(group.value))
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
-const current=computed(()=>plan.value ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
+const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
 const after=(p:Plan)=>average(p.metric,p.results.map(r=>r.value))
 const compare=(p:Plan)=>after(p)>p.baseline?'提高':after(p)===p.baseline?'持平':'下降'
-const historyKey=props.storageKey+'.history'
-function persist(next?:Plan) {
-  try {
-    if (next) localStorage.setItem(props.storageKey,JSON.stringify(next))
-    else localStorage.removeItem(props.storageKey)
-    plan.value=next
-    error.value=false
-  } catch {error.value=true}
-}
 function start() {
-  if(!current.value || !group.value || plan.value || error.value) return
+  if(!current.value || !group.value || props.plan) return
   const next=startPlan(group.value,current.value.metric,props.queue,Date.now())
-  if(next) persist(next)
+  if(next) emit('start',next)
 }
 function end() {
-  const p=plan.value
-  if(p?.results.length===3){
-    try {
-      const next=[p,...history.value.filter(h=>h.start!==p.start)].slice(0,12)
-      localStorage.setItem(historyKey,JSON.stringify(next))
-      history.value=next
-    }catch{error.value=true;return}
-  }else if(!confirm('清除本轮计划和进度？已加入画像的对局会保留。')) return
+  const p=props.plan
+  if(!p || (p.results.length!==3 && !confirm('清除本轮计划和进度？已加入画像的对局会保留。')))return
   custom.value=undefined
-  persist()
+  emit('end',p)
 }
-function record(row:Sample) {
-  if (!plan.value) return
-  const next=track(plan.value,row)
-  if (next!==plan.value) persist(next)
-}
-try {
-  const saved=JSON.parse(localStorage.getItem(historyKey) || '[]')
-  if(Array.isArray(saved)) history.value=saved.filter((p:unknown)=>validPlan(p) && p.results.length===3).slice(0,12)
-  const raw=localStorage.getItem(props.storageKey)
-  if(raw){
-    const active=JSON.parse(raw)
-    if(validPlan(active)){
-      plan.value=active
-      for(const row of [...props.rows].reverse()) record(row)
-    }else error.value=true
-  }
-}catch{error.value=true}
 function selectRole(champion:string,role:string){
   selected.value=groupId({champion,role})
   custom.value=undefined
 }
-defineExpose({record,plan,selectRole})
+defineExpose({selectRole})
 </script>
 
 <template>
@@ -102,8 +68,7 @@ defineExpose({record,plan,selectRole})
         <small>旧画像缺少新指标时，可在赛后复盘中重新加入。推荐优先看最近三场中至少两场早期阵亡、至少两场资源前阵亡、平均落后至少 8 刀、经济落后、参团率低于 40%。阈值是训练建议，辅助不推荐补刀或经济训练。</small>
       </details>
     </template>
-    <p v-if="error" role="alert">本机计划读写失败，请检查浏览器存储。<button @click="end">处理当前计划</button></p>
-    <div v-else-if="current" class="practice">
+    <div v-if="current" class="practice">
       <small>{{plan?(plan.results.length===3?'本轮已完成':'训练进行中'):custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
       <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
       <p>{{actionFor(current.metric,current.role)}}</p>
