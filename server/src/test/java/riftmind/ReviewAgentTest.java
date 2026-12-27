@@ -66,7 +66,7 @@ final class ReviewAgentTest {
             }
             @Override public MatchReview review(ReviewQuery q) {
                 reads.incrementAndGet();
-                assertTrue(List.of("JP1_2","JP1_3").contains(q.id()));
+                assertTrue(List.of("JP1_2","JP1_3","JP1_4").contains(q.id()));
                 if (q.id().equals("JP1_3")) throw new RiotClient.Failure(404,"not found");
                 return new MatchReview(
                     List.of(new MatchReview.Point(600,3000,60,50,-350,null)),List.of(331),List.of());
@@ -91,7 +91,9 @@ final class ReviewAgentTest {
         agent.run(new ReviewAgent.Query("secret","我最近玩赵信为什么输？"),new Sse(out));
         String events=out.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(2,calls.get(),events);
-        assertEquals(2,reads.get());
+        assertEquals(3,reads.get());
+        assertTrue(events.contains("负局时间线 2/3 场") && events.contains("目标 0 次"));
+        assertTrue(events.contains("谁先动手") && events.contains("少打多先手次数"));
         assertTrue(events.contains("event: done") && events.contains("第2场") && events.contains("[45,15]"));
         assertFalse(events.contains("JP1_") || events.contains("secret"));
         var stats=agent.metrics();
@@ -115,8 +117,39 @@ final class ReviewAgentTest {
         out.reset();
         agent.run(new ReviewAgent.Query("secret","我最近为什么输？下一场优先练什么？"),new Sse(out));
         assertTrue(out.toString().contains("回退"));
-        assertEquals(2,reads.get());
+        assertEquals(3,reads.get());
         progressive(store,knowledge,riot,reads);
+        lossCoverage(store,knowledge);
+    }
+
+    private static void lossCoverage(CatalogStore store,Knowledge knowledge) throws Exception {
+        assertFalse(ReviewAgent.lossQuestion("我为什么输出这么低"));
+        assertFalse(ReviewAgent.lossQuestion("胜负对比，负局有何区别"));
+        var reads=new ArrayList<String>();
+        var riot=new RiotHistory((RiotClient.Transport)null) {
+            @Override List<Game> snapshot(String key) {
+                return List.of(sample("1",true,1),sample("2",false,1),sample("3",true,1),
+                    sample("4",false,1),sample("5",true,1));
+            }
+            @Override public MatchReview review(ReviewQuery q) {
+                reads.add(q.id());
+                return new MatchReview(List.of(),List.of(331),List.of());
+            }
+        };
+        var mapper=tools.jackson.databind.json.JsonMapper.builder().build();
+        var calls=new AtomicInteger();
+        var model=new DeepSeek(store,knowledge,body->{
+            String response=calls.incrementAndGet()==1?"{\"tools\":[\"胜负对比\"]}":"{\"choice\":1}";
+            return new DeepSeek.Reply(200,mapper.writeValueAsString(
+                Map.of("choices",List.of(Map.of("message",Map.of("content",response))))));
+        });
+        var reports=new ArrayList<ReviewAgent.Report>();
+        new ReviewAgent(riot,store,knowledge,model).run(new ReviewAgent.Query("secret","我为什么输"),
+            (type,data)->{if ("report".equals(type)) reports.add((ReviewAgent.Report)data);});
+        assertEquals(List.of("2","4"),reads);
+        assertEquals(2,calls.get());
+        assertTrue(reports.get(0).coverage().contains("负局时间线 2/2 场"));
+        assertEquals(List.of(2,4),reports.get(0).checks().stream().map(TacticalReview.Check::number).toList());
     }
 
     private static void progressive(CatalogStore store,Knowledge knowledge,RiotHistory riot,AtomicInteger reads) throws Exception {
@@ -209,7 +242,7 @@ final class ReviewAgentTest {
         } finally { local.close(); }
         var failed=new DeepSeek(store,knowledge,body->new DeepSeek.Reply(429,""));
         var selection=new ReviewTeam.Training(failed).ask(new ReviewTeam.TrainingTask(
-            "怎么练",List.of(),new ReviewAgent.Report("",List.of(),""),List.of(),null,""));
+            "怎么练",List.of(),new ReviewAgent.Report("",List.of(),"","",List.of()),List.of(),null,""));
         assertFalse(selection.error().isEmpty());
     }
 

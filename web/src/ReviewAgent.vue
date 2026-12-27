@@ -60,7 +60,8 @@ watch([()=>cards.value.some(c=>c.gear?.inventory.includes('装备 #')),version],
   if (active) items.value=data
 })
 const citation=ref<number>()
-type Report={comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string;sample?:Observation|null}[]}
+type Check={number:number;resource:boolean;fact:string;hypothesis:string;verify:string}
+type Report={checks?:Check[];coverage?:string;comparison:string;caution:string;rows:{number:number;hero:string;win:boolean;deaths:number;timeline:string;sample?:Observation|null}[]}
 const report=ref<Report>()
 const answer=ref('')
 const error=ref('')
@@ -178,7 +179,7 @@ async function ask(resume=false){
 </script>
 <template>
   <section class="agent">
-    <strong>智能复盘</strong>
+    <strong>多场复盘</strong>
     <small v-if="capabilities?.deepseek===false">本地模式可以直接在下方查时间线。如需云端复盘，请用 deepseek.command 启动。</small>
     <template v-if="capabilities?.deepseek!==false || receipt || busy || cards.length">
     <small v-if="mode==='redis'">Redis 共享队列 · 战绩快照、任务问题和复盘结果会在本机 Redis 临时保存，任务提交后保留 10 分钟。</small>
@@ -233,7 +234,7 @@ async function ask(resume=false){
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
       <button v-else-if="receipt" type="button" class="btn primary" :disabled="cancelling" @click="ask(true)">恢复原任务</button>
-      <button v-else class="btn primary" :disabled="!question.trim() || capabilities?.deepseek===false">请 DeepSeek 复盘</button>
+      <button v-else class="btn primary" :disabled="!question.trim() || capabilities?.deepseek===false">请 DeepSeek 复盘 · 最多 {{react?4:2}} 次</button>
     </form>
     <div v-if="receipt" class="job" role="status">
       {{jobStatus || '有可恢复的任务'}} · {{receipt.react?'ReAct':'规划'}} · {{new Date(receipt.started).toLocaleTimeString()}}
@@ -241,12 +242,29 @@ async function ask(resume=false){
       <button v-if="!busy" type="button" :disabled="cancelling" @click="forgetJob">移除恢复入口</button>
       <small>停止等待不会取消任务。提交后 10 分钟内可读取原结果，恢复不提交输入框里的新问题。{{mode==='redis'?'服务重启后可接续排队任务，失联的执行中任务不会自动重跑。':''}}</small>
     </div>
-    <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、最多两场时间线摘要及相关攻略。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
-    <section v-if="progress.length" class="team" aria-label="复盘分工" aria-live="polite">
+    <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、时间线摘要及相关攻略。分析败因时优先读取负局（最多 5 场），其他问题最多 2 场。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <section v-if="report" class="diagnosis">
+      <strong>{{report.coverage || '本次战绩核对'}}</strong>
+      <template v-for="(check,i) in report.checks" :key="check.number">
+        <details :open="i===0">
+          <summary>第{{check.number}}场 · {{report.rows.find(r=>r.number===check.number)?.hero}} · {{check.fact}}</summary>
+          <p><b>待验证假设</b>　{{check.hypothesis}}</p>
+          <p><b>回看验证</b>　{{check.verify}}</p>
+          <button class="preset" @click="dialogue?.focus(check.number,check.resource)">追问第{{check.number}}场 →</button>
+        </details>
+      </template>
+      <p v-if="report.checks?.length===0 && report.rows.some(r=>!r.win)">负局中没有足够的事件证据定位转折，仅凭阵亡统计无法确定败因。</p>
+      <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
+    </section>
+    <details v-if="progress.length">
+      <summary>复盘分工与进度</summary>
+      <section class="team" aria-label="复盘分工" aria-live="polite">
       <div v-for="item in progress" :key="item.role">
         <b>{{ item.role }}</b><span>{{ item.detail }}</span>
       </div>
     </section>
+    </details>
     <details v-if="steps.length">
       <summary>{{ busy ? steps[steps.length-1] : '查看执行过程' }}</summary>
       <ol><li v-for="(step,i) in steps" :key="i">{{ step }}</li></ol>
@@ -256,14 +274,16 @@ async function ask(resume=false){
       <div v-for="row in report.rows" :key="row.number" class="game">
         <strong>第{{ row.number }}场 · {{ row.hero }} · {{ row.win?'胜':'负' }} · 阵亡 {{ row.deaths }} 次</strong>
         <span>{{ row.timeline }}</span>
-        <button @click="dialogue?.focus(row.number)">追问这场</button>
+        <button @click="dialogue?.focus(row.number,report.checks?.some(c=>c.number===row.number && c.resource))">追问这场</button>
       </div>
       <small>{{ report.caution }}</small>
       <button v-if="pendingSamples.length" type="button" class="btn" :disabled="busy" @click="remember">记住这 {{ pendingSamples.length }} 场 · 仅本机</button>
       <small v-else-if="report.rows.some(r=>r.sample)">有效场次已在本机画像中。</small>
       <small v-else>没有可保存的完整 10 分钟采样，可在单局复盘中查看。</small>
     </section>
-    <div v-if="cards.length" class="references">
+    <details v-if="cards.length">
+      <summary>查看 {{cards.length}} 条攻略与练习依据</summary>
+      <div class="references">
       <section v-for="c in cards" :key="c.number" :class="{picked:c.number===citation}">
         <b>第{{ c.number }}场 · {{ c.hero }}</b>
         <strong v-if="c.number===citation">练习依据</strong>
@@ -286,12 +306,12 @@ async function ask(resume=false){
       </section>
     </div>
     <small v-if="cards.length">资源只关联阵亡后 60 秒内首次符合条件的敌方击杀，经济回落按连续三分钟比较。事件先后无法证明因果。</small>
+    </details>
     <details v-if="facts.length">
       <summary>查看 {{ facts.length }} 条依据</summary>
       <p v-for="(f,i) in facts" :key="i">{{ displayItems(f) }}</p>
     </details>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
+    <p class="answer" v-if="answer && !report">{{answer}}</p>
     <small v-for="{label,tokens:u} in usage" :key="label">{{ label }} · {{ u.some(n=>n<0)?'用量未知':'输入 '+u[0]+' / 输出 '+u[1]+' tokens' }}</small>
     </template>
     <FollowUp ref="dialogue" :account="account" @saved="emit('saved')" :key="scope" :snapshot="snapshot" :games="games" />
@@ -299,7 +319,10 @@ async function ask(resume=false){
 </template>
 <style scoped>
 .job{background:var(--paper);padding:10px;margin-top:8px;font-size:14px}.job button{color:var(--red);margin-left:10px}
-.agent{padding:16px;background:#fff9;border-left:3px solid var(--red);margin:16px 0;line-height:1.65}
+.diagnosis{margin:16px 0;padding:16px;border-left:3px solid #225d56;background:#eff6f1}
+.diagnosis strong,.diagnosis b{color:#225d56}
+.diagnosis summary{font-weight:600}
+.agent{font-size:16px;padding:16px;background:#fff9;border-left:3px solid var(--red);margin:16px 0;line-height:1.65}
 .lessons{background:var(--paper);padding:10px 14px;margin:10px 0;font-size:14px}
 .lessons button{color:var(--red);margin:4px 0}.lessons small{margin:0 0 6px}
 .preset{color:var(--red);font-size:14px;margin-bottom:8px}
@@ -310,16 +333,16 @@ form input{flex:1 1 240px;min-width:0;background:white;border:1px solid var(--li
 .team{display:grid;gap:6px;margin-top:14px;font-size:14px}
 .team div{display:grid;grid-template-columns:6em 1fr;gap:8px;background:var(--paper);padding:8px 12px}
 .team b{color:#225d56}
-ol{font-size:13px;color:var(--quiet)}
-small{display:block;color:var(--quiet);font-size:13px;margin-top:8px}
+ol{font-size:14px;color:var(--quiet)}
+small{display:block;color:var(--quiet);font-size:14px;margin-top:8px}
 summary{cursor:pointer;color:var(--red);margin-top:10px}
 p{margin:8px 0;overflow-wrap:anywhere}
 .memory{margin-bottom:10px}.memory select{padding:6px;background:white;border:1px solid var(--line);max-width:100%}.report button{margin-top:10px}
 .report{margin:14px 0;background:var(--paper);padding:12px 16px}
-.game{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.game{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px}
 .references{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
 .references section{border:1px solid var(--line);padding:14px;overflow-wrap:anywhere}
-.references strong{float:right;color:#225d56;font-size:13px}
+.references strong{float:right;color:#225d56;font-size:14px}
 .references .picked{border-color:#225d56;background:#eff6f1}
 .answer{white-space:pre-wrap}
 </style>

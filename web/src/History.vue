@@ -48,6 +48,11 @@ async function selectMatch(id:string){
   await nextTick()
   if(id===selectedId.value && !activeReview.value?.loading) void activeReview.value?.inspect()
 }
+function openReview(){
+  if(!reviewBox.value)return
+  reviewBox.value.open=true
+  reviewBox.value.scrollIntoView({block:'start'})
+}
 async function ask(row?:Conversation){
   if(!reviewBox.value || !result.value)return
   reviewBox.value.open=true
@@ -296,6 +301,8 @@ async function search() {
         <select id="selected-match" :value="selectedId" @change="selectMatch(($event.target as HTMLSelectElement).value)">
           <option v-for="g in games" :key="g.id" :value="g.id">{{date(g)}} · {{name(g.champion)}} · {{g.win?'胜':'负'}} · {{modes[g.queue]||'其他模式'}}</option>
         </select>
+        <button v-if="canAsk" class="btn primary" @click="openReview">多场复盘</button>
+        <button v-if="canAsk" class="btn" @click="ask()">追问当前对局</button>
       </div>
       <MatchFocus v-if="selectedGame" :key="selectedGame.id" :game="selectedGame" :report="activeReview?.report"
         :loading="!activeReview || activeReview.loading" :error="activeReview?.error" :sample="activeReview?.sample"

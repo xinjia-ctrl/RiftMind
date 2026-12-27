@@ -38,6 +38,14 @@ final class ReviewDialogueTest {
         var overview=ReviewDialogue.resolve(g,r,"我为什么输了",null);
         assertTrue(overview.advice().contains("无法确定胜负原因"));
         assertTrue(overview.facts().toString().contains("先锋"));
+        var dragons=new MatchReview(List.of(),List.of(921),List.of(event(440,"DRAGON",100),
+            event(921,"DEATH",0),event(961,"DRAGON",200)));
+        var summary=ReviewDialogue.resolve(g,dragons,"为什么输",null);
+        assertEquals(new Anchor("小龙",2),ReviewDialogue.resolve(g,dragons,"那条小龙谁拿的",summary.anchor()).anchor());
+        assertEquals(new Anchor("小龙",2),ReviewDialogue.resolve(g,dragons,"那波该不该接？",summary.anchor()).anchor());
+        assertEquals(new Anchor("小龙",1),ReviewDialogue.resolve(g,dragons,"第一条小龙呢",summary.anchor()).anchor());
+        assertNull(ReviewDialogue.resolve(g,r,"那条小龙呢",overview.anchor()).anchor());
+        assertNull(ReviewDialogue.resolve(g,dragons,"小龙是谁拿的",summary.anchor()).anchor());
         var dragon=ReviewDialogue.resolve(g,r,"小龙是谁拿的",null);
         assertEquals(2,dragon.choices().size());
         assertNull(dragon.anchor());

@@ -29,20 +29,44 @@ final class TacticalReview {
         }
         return cue;
     }
+    record Resource(String kind,int ordinal,String fact) {}
     static String objective(Game game,MatchReview review) {
+        var resource=resource(game,review);
+        return resource==null?"":resource.fact();
+    }
+    static Resource resource(Game game,MatchReview review) {
         var me=game.roster().get(game.player());
-        if (me==null || me.team()==0 || review.deaths().size()!=game.deaths()) return "";
+        if (me==null || me.team()==0 || review.deaths().size()!=game.deaths()) return null;
+        var counts=new HashMap<String,Integer>();
         int death=-1;
         for (var e:review.events()) {
             if ("DEATH".equals(e.kind())) { death=e.seconds(); continue; }
+            int ordinal=counts.merge(e.kind(),1,Integer::sum);
             int delay=e.seconds()-death;
             if (death<0 || delay<=0 || delay>60 || !OBJECTIVES.containsKey(e.kind())) continue;
             var killer=game.roster().get(e.killer());
             int team=e.team()!=0?e.team():killer==null?0:killer.team();
             if (team!=0 && team!=me.team())
-                return clock(death)+" 阵亡，"+delay+" 秒后敌方拿下"+OBJECTIVES.get(e.kind());
+                return new Resource(e.kind(),ordinal,clock(death)+" 阵亡，"+delay+" 秒后敌方拿下"+OBJECTIVES.get(e.kind()));
         }
-        return "";
+        return null;
+    }
+
+    record Check(int number,String fact,String hypothesis,String verify,boolean resource) {}
+    static Check check(Game game,int number,MatchReview review) {
+        String objective=objective(game,review);
+        if (!objective.isEmpty()) return new Check(number,objective,
+            "可能在队友到位前接战。时间先后不能证明这次阵亡导致丢资源。",
+            "回看阵亡前 30 秒，暂停在第一次接触敌人时，数双方能立刻参战的人。若己方少人，标出最后能安全撤离的位置。",true);
+        String decline=drop(review);
+        if (!decline.isEmpty()) return new Check(number,decline,
+            "可能是支援损失发育，也可能是对手获得击杀收益。",
+            "对照区间起止两帧的补刀和击杀记录。若补刀差没有扩大，不把经济回落归因于漏刀。",false);
+        if (review.deaths().size()!=game.deaths() || review.deaths().isEmpty()) return null;
+        int first=Collections.min(review.deaths());
+        return new Check(number,clock(first)+" 首次阵亡",
+            "可能在缺少支援时接战，也可能是被迫交战。",
+            "从 "+clock(Math.max(0,first-30))+" 回看，确认谁先动手、最近队友能否到场。若被先手，找出第一次看到威胁的时间。",false);
     }
 
     static Card retrieve(CoachTools tools,Catalog catalog,Game game,int number,MatchReview review,
@@ -63,7 +87,7 @@ final class TacticalReview {
         String kind=gearQuestion?"出装":q.contains("连招")?"连招":
             q.contains("团战") || !resource.isEmpty()?"团战":"打法";
         String query=hero+" "+question+" "+cue;
-        boolean pair=!gearQuestion && !"JUNGLE".equals(game.role()) && game.opponent()!=null && !game.opponent().isBlank()
+        boolean pair=!gearQuestion && Set.of("TOP","MIDDLE","BOTTOM","UTILITY").contains(game.role()) && game.opponent()!=null && !game.opponent().isBlank()
             && (q.contains("对线") || ("打法".equals(kind) && (useMemory || !loss.isEmpty())));
         Knowledge.Result result=null;
         if (pair) {
@@ -90,6 +114,11 @@ final class TacticalReview {
             default -> useMemory?"下局前 10 分钟每次过河前检查退路，记录能否零阵亡。":
                 "下局选一次交手，核对是否执行了攻略里的核心动作。";
         };
+        if (ReviewAgent.lossQuestion(question) && !gearQuestion && !useMemory && !"连招".equals(kind)) {
+            if (!resource.isEmpty()) task="下局前两次争夺中立资源时，若队友未到就不单独进河道。记录独自先手次数，目标 0 次。";
+            else if (!loss.isEmpty()) task="下局前两次离开当前发育区域支援时，各记录一次出发和返回时的补刀差，比较哪次损失更大。";
+            else if (died) task="下局前两次主动接战前数双方能到场的人，己方少人就后撤。复盘时统计少打多先手次数，目标 0 次。";
+        }
         return new Card(number,hero,cue,method,result.patch(),doc.id(),doc.title(),quote,
             "第"+number+"场 · "+hero+"。"+action+task,gear);
     }

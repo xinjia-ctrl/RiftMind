@@ -98,7 +98,12 @@ public class ReviewAgent {
         return "FiddleSticks".equals(g.champion())?"Fiddlesticks":g.champion();
     }
     record Row(int number,String hero,boolean win,int deaths,String timeline,Observation sample) {}
-    record Report(String comparison,List<Row> rows,String caution) {}
+    record Report(String comparison,List<Row> rows,String caution,String coverage,List<TacticalReview.Check> checks) {}
+
+    static boolean lossQuestion(String question) {
+        return question.matches("(?s).*((?:为什么|为啥|怎么).{0,6}输(?!出|入)|输在哪|输的原因|输因|连败|败因|负局|输掉).*")
+            && !question.matches("(?s).*(对比|比较|胜负差异|胜负区别).*");
+    }
 
     static List<Game> focus(List<Game> games,boolean comparing) {
         if (comparing) {
@@ -276,7 +281,12 @@ public class ReviewAgent {
         input.put("问题",question);
         input.put("证据",evidence);
         boolean react=Boolean.TRUE.equals(query.react());
-        boolean needsTimeline=previous!=null || GearReview.requested(question) || question.matches("(?s).*(资源|小龙|先锋|经济|转折|时间线|首次阵亡).*");
+        boolean losses=lossQuestion(question);
+        if (losses && games.stream().allMatch(Game::win)) {
+            out.emit("error","所选样本没有负局，无法分析败因。请切换战绩范围。");
+            return;
+        }
+        boolean needsTimeline=losses || previous!=null || GearReview.requested(question) || question.matches("(?s).*(资源|小龙|先锋|经济|转折|时间线|首次阵亡).*");
         List<String> plan=List.of();
         if (!react) {
             out.emit("step","DeepSeek 正在选择工具");
@@ -305,11 +315,12 @@ public class ReviewAgent {
         var timelines=new HashMap<Integer,Row>();
         var analyst=new Results();
         var analysis=analyst.ask(new MatchTask(List.copyOf(games),Map.copyOf(numbers),Map.copyOf(names),react || plan.contains("胜负对比")));
-        var focus=analysis.focus();
+        var focus=losses?games.stream().filter(g->!g.win()).limit(5).toList():analysis.focus();
         out.emit("agent",new Progress(analyst.getName(),games.size()+" 场 · "+analysis.comparison()));
         String comparison=analysis.comparison();
         var registry=new ReviewTools(facts->facts.add(comparison),facts->{
             for (var game:focus) {
+                if (out.interrupted() || Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
                 int number=numbers.get(game.id());
                 out.emit("step","读取第"+number+"场时间线");
                 String detail=timeline(game,reviews);
@@ -321,7 +332,8 @@ public class ReviewAgent {
             out.emit("agent",new Progress("时间线核对",reviews.size()+" / "+focus.size()+" 场可用"));
         },facts->{
             var tactics=new Tactics(catalog,knowledge);
-            var situations=focus.stream().map(g->new Situation(g,numbers.get(g.id()),reviews.get(g.id()))).toList();
+            var situations=focus.stream().filter(g->!losses || reviews.containsKey(g.id()))
+                .limit(2).map(g->new Situation(g,numbers.get(g.id()),reviews.get(g.id()))).toList();
             var advice=tactics.ask(new TacticsTask(situations,previous==null?question:question+" "+previous.kind(),memory));
             facts.addAll(advice.facts());
             cards.addAll(advice.cards());
@@ -337,7 +349,15 @@ public class ReviewAgent {
         if (cards.isEmpty() && !registry.executed("英雄攻略"))
             out.emit("agent",new Progress("战术分析","本次未调度，直接使用战绩证据"));
         var reportRows=analysis.rows().stream().map(row->timelines.getOrDefault(row.number(),row)).toList();
-        var report=new Report(comparison,reportRows,analysis.caution());
+        long lost=games.stream().filter(g->!g.win()).count();
+        long checked=games.stream().filter(g->!g.win() && reviews.containsKey(g.id())).count();
+        String coverage="结算 "+games.size()+" 场 · 时间线 "+reviews.size()+"/"+games.size()+" 场"
+            +(lost==0?" · 无负局":" · 负局时间线 "+checked+"/"+lost+" 场");
+        if (reviews.size()<games.size()) coverage+="。未读到时间线的场次仅计结算";
+        var checks=focus.stream().filter(g->!g.win() && reviews.containsKey(g.id()))
+            .map(g->TacticalReview.check(g,numbers.get(g.id()),reviews.get(g.id())))
+            .filter(Objects::nonNull).toList();
+        var report=new Report(comparison,reportRows,analysis.caution(),coverage,checks);
         out.emit("report",report);
         var training=new Training(model);
         out.emit("step","DeepSeek 正在选择练习");

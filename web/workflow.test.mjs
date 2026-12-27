@@ -333,3 +333,48 @@ test('进度写入失败会撤销画像更新，并显示失败',async t=>{
   assert.match(a.view(),/本机保存失败/)
   assert.match(a.view(),/已导入 0 场/)
 })
+
+for(const cloud of [false,true]){
+  test((cloud?'云端':'本地')+'单局追问选择小龙后直接按原问题解读',async t=>{
+    const {game,report}=fixture(0)
+    const turns=[]
+    const ui=await mount(t,'http:',async (url,init)=>{
+      if(url.endsWith('/follow-up')){
+        const body=JSON.parse(init.body)
+        turns.push(body)
+        assert.equal(init.headers['X-RiftMind-Cloud'],cloud?'1':undefined)
+        return Response.json(body.previous?
+          {anchor:body.previous,title:'第2次小龙',facts:['敌方拿下'],advice:'请回看',choices:[]}:
+          {anchor:null,title:'请确认',facts:[],advice:'请选择',choices:['第1次小龙（6:20）','第2次小龙（12:40）']})
+      }
+      const data={
+        '/api/v1/capabilities':{riot:true,deepseek:true,vector:false},
+        '/api/v1/riot/history':{games:[game],skipped:0,snapshot:'demo'},
+        '/api/v1/riot/review':report,
+        '/api/v1/background':{running:false,state:{message:'',reports:[],enabled:false}},
+        '/api/v1/coach/agent/jobs/mode':{mode:'local'}
+      }[url]
+      return Response.json(data??{},{status:data?200:404})
+    })
+    await ui.enter('Player#JP1')
+    await ui.submit()
+    await ui.click('多场复盘')
+    await ui.click('追问当前对局')
+    const input=ui.find('input',n=>n.props['aria-label']==='单局追问内容')
+    input.value='那条小龙我应该去吗？'
+    input.listeners.input({target:input})
+    await settle()
+    if(cloud)await ui.click('DeepSeek 解读 · 最多 1 次')
+    else{
+      ui.find('form',n=>all(n).includes(input)).props.onSubmit({preventDefault(){}})
+      await settle()
+    }
+    assert.equal(turns.length,1)
+    await ui.click('第2次小龙（12:40）')
+    assert.equal(turns.length,2)
+    assert.deepEqual(turns[1].previous,{topic:'小龙',ordinal:2})
+    assert.equal(turns[1].question,'那条小龙我应该去吗？')
+    assert.equal(turns[1].cloud,cloud)
+    assert.match(ui.view(),/敌方拿下/)
+  })
+}
