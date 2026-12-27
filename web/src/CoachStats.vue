@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {onUnmounted,ref,watch} from 'vue'
 import Trace,{type TraceData} from './Trace.vue'
-type Stats={requests:number;failures:number;interrupted:number;answered:number;p95Ms:number;
+type Stats={requests:number;failures:number;interrupted:number;answered:number;partial:number;insufficient:number;p95Ms:number;
   lookups:number;hits:number;modelAnswers:number;fallbacks:number;recent:TraceData[]}
 const props=defineProps<{busy:boolean}>()
 const opened=ref(false)
@@ -44,7 +44,7 @@ onUnmounted(()=>pending?.abort())
         <div>检索有结果<b>{{ ratio(stats.hits,stats.lookups) }}</b>{{ stats.hits }} / {{ stats.lookups }} 次检索</div>
         <div>规划回退率<b>{{ ratio(stats.fallbacks,stats.modelAnswers+stats.fallbacks) }}</b>云端规划 {{ stats.modelAnswers }} · 回退 {{ stats.fallbacks }}</div>
       </div>
-      <p>失败 {{ stats.failures }} 次 · 中断 {{ stats.interrupted }} 次 · 仅提示 {{ stats.requests-stats.failures-stats.interrupted-stats.answered }} 次</p>
+      <p>部分回答 {{ stats.partial }} 次 · 依据不足 {{ stats.insufficient }} 次 · 失败 {{ stats.failures }} 次 · 中断 {{ stats.interrupted }} 次 · 仅提示 {{ stats.requests-stats.failures-stats.interrupted-stats.answered-stats.partial-stats.insufficient }} 次</p>
       <small>有结果只说明找到候选攻略。未开启模型时，规则规划不计入回退率。下方展示最近 10 次调用记录。</small>
       <Trace v-for="t in stats.recent" :key="t.id" :trace="t" />
     </template>

@@ -16,6 +16,7 @@ public class RetrievalEvaluation {
         checkQueryVectors();
         checkChannels();
         checkPipeline();
+        checkRerank();
         int n=0,first=0,top3=0;
         double rr=0;
         for (String line:Files.readAllLines(Path.of("../knowledge/cases.tsv"))) {
@@ -75,6 +76,31 @@ public class RetrievalEvaluation {
         assertThrows(java.io.IOException.class,()->retry.get("青钢影"));
         assertEquals("ok",retry.get("青钢影").orElseThrow());
         assertEquals(2,attempts.get());
+    }
+
+    private static void checkRerank() {
+        var docs=java.util.stream.IntStream.range(0,14)
+            .mapToObj(i->new Knowledge.Doc("d"+i,"打法","Gnar",null,"标题","段落"+i)).toList();
+        var ranks=new RetrievalChannels.Rankings(List.of("d0"),List.of());
+        var reranker=new GuideReranker((query,texts)->{
+            assertEquals("问题",query);
+            assertEquals(12,texts.size());
+            var rows=java.util.stream.IntStream.range(0,texts.size())
+                .mapToObj(i->java.util.Map.of("index",i,"relevance_score",i)).toList();
+            return tools.jackson.databind.json.JsonMapper.builder().build()
+                .writeValueAsString(java.util.Map.of("results",rows));
+        });
+        var result=RetrievalPipeline.process(docs,ranks,"问题",1,reranker);
+        assertEquals(6,result.hits().size());
+        assertEquals("d11",result.hits().get(0).id());
+        var pair=docs.subList(0,2);
+        for (String body:List.of("invalid","{}", """
+            {"results":[{"index":0,"relevance_score":0},{"index":0,"relevance_score":1}]}
+            ""","""
+            {"results":[{"index":0,"relevance_score":0},{"index":2,"relevance_score":1}]}
+            """)) assertEquals(pair,new GuideReranker((q,d)->body).rank("问题",pair));
+        assertEquals(pair,new GuideReranker((q,d)->{throw new java.net.http.HttpTimeoutException("timeout");})
+            .rank("问题",pair));
     }
 
     private static void checkPipeline() {

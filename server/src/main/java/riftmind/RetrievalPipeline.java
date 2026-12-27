@@ -33,8 +33,14 @@ final class RetrievalPipeline {
     }
 
     static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount) {
+        return process(candidates,rankings,normalizedQuery,heroCount,null);
+    }
+
+    static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount,GuideReranker reranker) {
         var run=new RetrievalPipeline(candidates,rankings,normalizedQuery,heroCount);
         for (var step:STEPS) step.apply(run);
+        if (reranker!=null) run.candidates=reranker.rank(normalizedQuery,run.candidates);
+        run.candidates=run.candidates.stream().limit(6).toList();
         return run.explain();
     }
 
@@ -65,7 +71,7 @@ final class RetrievalPipeline {
         // Stable sort preserves catalog order for ties.
         candidates=candidates.stream()
             .sorted(Comparator.comparingDouble((Doc d)->scores.getOrDefault(d.id(),0.0)).reversed())
-            .limit(6).toList();
+            .limit(12).toList();
     }
 
     private Result explain() {

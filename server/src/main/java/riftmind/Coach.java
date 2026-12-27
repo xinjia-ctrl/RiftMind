@@ -65,7 +65,12 @@ public class Coach {
                     } else {
                         respond(c,roles,previous,q,out,run,cloud ? model : null,evidence);
                     }
-                    if (cloud && synthesize && model!=null && model.enabled() && !evidence.isEmpty()) {
+                    String gap=CoachEvidence.gap(q,evidence,run);
+                    if (!gap.isEmpty()) {
+                        outcome=evidence.isEmpty()?"依据不足":"部分回答";
+                        out.emit("notice",gap+(evidence.isEmpty()?"":"以下原文仅供参考，不能据此确定完整方案。"));
+                    } else outcome=evidence.isEmpty()?"仅提示":"已回答";
+                    if (gap.isEmpty() && cloud && synthesize && model!=null && model.enabled() && !evidence.isEmpty()) {
                         if (evidence.size()>4 || run.steps.stream().anyMatch(step->step.hits()==0)) {
                             out.emit("notice","依据不完整或超过四条，仅展示本地结果。");
                         } else {
@@ -74,7 +79,6 @@ public class Coach {
                             else out.emit("notice","云端回答不可用或引用不完整，已保留本地结果。");
                         }
                     }
-                    outcome=run.steps.stream().anyMatch(s->s.hits()>0) ? "已回答" : "仅提示";
                 } catch (RuntimeException ex) {
                     outcome="失败";
                 }
@@ -159,6 +163,7 @@ public class Coach {
         }
         if (gank && jungle==null) out.emit("notice","还不知道敌方打野，请补充英雄名，例如「盲僧来抓呢？」");
         var plan=understanding.plan();
+        run.incomplete=(gank && jungle==null) || !plan.skipped().isEmpty();
         run.planMs=CoachMetrics.elapsed(planStart);
         run.planner=plan.mode();
         out.emit("plan",plan);
@@ -171,12 +176,14 @@ public class Coach {
             String stage = parts.length==2 ? parts[1] : "";
             boolean versus = tool.equals("对线");
             if (versus && !pair) {
+                run.incomplete=true;
                 out.emit("notice","请补充对手，例如「对面青钢影」。");
                 continue;
             }
             var query=CoachQuery.rewrite(c,ctx,understanding,q,tool,stage);
             String subject=query.heroes().get(0);
             if (query.format()==CoachQuery.Format.EXPLAIN && query.heroes().size()<2) {
+                run.incomplete=true;
                 out.emit("notice","请补充对手，例如「蒙多为什么怕格温？」");
                 continue;
             }
@@ -208,7 +215,12 @@ public class Coach {
                 out.emit("notice","没有收录这个对线阶段。");
                 continue;
             }
-            if (versus && stage.isEmpty())
+            docs=docs.stream().filter(d->CoachEvidence.applicable(q,d)).toList();
+            if (docs.isEmpty()) {
+                run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),0,0,"方向不符"));
+                continue;
+            }
+            if (versus && stage.isEmpty() && docs.stream().noneMatch(d->CoachEvidence.coverage(q,d)>0))
                 docs=docs.stream().sorted(Comparator.comparing(Doc::id)).toList();
             int position=run.steps.size();
             run.steps.add(new CoachMetrics.Step(step,lookupMs,found.mode(),docs.size(),0,"未选答"));

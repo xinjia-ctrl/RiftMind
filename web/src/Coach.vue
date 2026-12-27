@@ -88,7 +88,7 @@ async function ask(text: string) {
           case 'done':
             finished = true
             context.value = next
-            turn.cloud = cloudTurn(next,turn.parts)
+            if (turn.trace?.outcome==='已回答') turn.cloud = cloudTurn(next,turn.parts)
             break
           case 'failure': throw Error()
         }
@@ -131,6 +131,7 @@ function open(s:Source) {
       <article v-for="t in turns" :key="t.id">
         <h3>{{ t.question }}</h3>
         <small v-if="t.plan?.steps.length">{{ t.plan.mode }}　{{ t.plan.steps.join(' → ') }}</small>
+        <p v-if="t.notice" role="status"><strong v-if="t.trace?.outcome==='部分回答' || t.trace?.outcome==='依据不足'">{{ t.trace.outcome }} · </strong>{{ t.notice }}</p>
         <div v-if="t.summary" class="reply">
           <b>DeepSeek 综合建议</b>
           <p>{{ t.summary.text }}</p>
@@ -153,7 +154,6 @@ function open(s:Source) {
             </div>
           </details>
         </div>
-        <p v-if="t.notice">{{ t.notice }}</p>
         <Trace v-if="t.trace" :trace="t.trace" />
         <CloudAdvice v-if="!t.summary && t.cloud?.ids.length" :question="t.question"
           :ids="t.cloud.ids" :context="t.cloud.context" />

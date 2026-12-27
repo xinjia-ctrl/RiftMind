@@ -49,6 +49,41 @@ final class CoachOrderTest {
         assertEquals(c.snapshot().matches().size(),first.ok);assertEquals(first.ok,last.ok);
         assertEquals(byAlly.values().stream().filter(set->set.size()>=2).count(),prefix.ok);assertEquals(prefix.ok,suffix.ok);
         checkStream(store,knowledge);
+        checkEvidence(store,knowledge);
+    }
+
+    private static void checkEvidence(CatalogStore store,Knowledge knowledge) throws IOException {
+        var coach=new Coach(store,knowledge,new CoachModel(null) {
+            @Override boolean enabled() { return true; }
+            @Override Summary synthesize(String q,List<Knowledge.Doc> docs) {
+                return fail("部分依据不能用于生成完整建议");
+            }
+        });
+        var out=new ByteArrayOutputStream();
+        coach.ask(new Coach.Question("我玩纳尔打青钢影，六级后怎么防止她配合打野越塔？",null),true,true)
+            .publish(new Sse(out));
+        String stream=out.toString(StandardCharsets.UTF_8);
+        assertTrue(stream.contains("部分回答") && stream.contains("防范对手与打野联手越塔")
+            && stream.contains("Gnar/vs/Camille/2"),stream);
+        assertEquals(0,coach.metrics().answered());
+        assertEquals(1,coach.metrics().partial());
+        var withJungle=ask(coach,"我玩纳尔打青钢影，六级后怎么防止她配合盲僧打野越塔？",false);
+        assertTrue(withJungle.contains("部分回答") && withJungle.contains("LeeSin/防抓"),withJungle);
+        out.reset();
+        coach.ask(new Coach.Question("那六级后被越塔怎么办",new Coach.Context("Gnar","Camille",null)),false)
+            .publish(new Sse(out));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("部分回答"));
+        assertTrue(ask(coach,"纳尔打青钢影六级后怎么打",false).contains("已回答"));
+        assertTrue(ask(coach,"纳尔打阿木木三级",false).contains("依据不足"));
+        assertEquals(1,coach.metrics().insufficient());
+        assertEquals(1,coach.metrics().answered());
+        assertTrue(ask(coach,"纳尔打青钢影什么时候回城",false).contains("部分回答"));
+        var attack=new Knowledge.Doc("a","对线","A","B","六级","确认撤退路线再越塔");
+        var defense=new Knowledge.Doc("b","对线","A","B","六级","敌方打野配合越塔时提前撤退");
+        assertFalse(CoachEvidence.applicable("怎么防越塔",attack));
+        assertTrue(CoachEvidence.applicable("怎么主动越塔",attack));
+        assertEquals(1,CoachEvidence.coverage("被越塔怎么办",defense));
+        assertEquals(List.of(defense,attack),GuideReranker.local(null).rank("防越塔",List.of(attack,defense)));
     }
 
     private static String ask(Coach coach,String q,boolean cloud) throws IOException {

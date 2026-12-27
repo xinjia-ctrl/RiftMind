@@ -21,6 +21,7 @@ public class Knowledge implements AutoCloseable {
     private final BattleCards cards;
     private final VectorIndex vectors;
     private final RetrievalChannels channels;
+    private final GuideReranker reranker=GuideReranker.local(System.getenv("RIFTMIND_RERANK_PORT"));
 
     public Knowledge(CatalogStore store, BattleCards cards, VectorIndex vectors) {
         this.store = store;
@@ -129,7 +130,7 @@ public class Knowledge implements AutoCloseable {
         if (corpus.isEmpty()) return new Result(PATCH,"empty",all.size(),List.of(),Map.of());
         var request=new RetrievalChannels.Request(all,corpus,query,q);
         var rankings=channels.rank(request,keywordOnly || !vectors.enabled());
-        var result=RetrievalPipeline.process(corpus,rankings,q,names.size());
+        var result=RetrievalPipeline.process(corpus,rankings,q,names.size(),keywordOnly?null:reranker);
         String mode=keywordOnly?"keyword":rankings.vector().isEmpty()?vectors.mode():"hybrid";
         return new Result(PATCH,mode,all.size(),result.hits(),result.ranks());
     }
