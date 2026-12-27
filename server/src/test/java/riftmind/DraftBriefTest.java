@@ -37,7 +37,7 @@ final class DraftBriefTest {
         var match=c.matches("Gnar","Udyr").get(0);
         assertEquals(match,cards.card("Gnar","Udyr","").matchup());
         var out=new java.io.ByteArrayOutputStream();
-        coach.ask(new Coach.Question("纳尔打乌迪尔怎么打",null),false).getBody().writeTo(out);
+        coach.ask(new Coach.Question("纳尔打乌迪尔怎么打",null),false).publish(new Sse(out));
         String answer=mapper.readValue(out.toString(java.nio.charset.StandardCharsets.UTF_8)
             .split("event: extract\ndata: ",2)[1].split("\n",2)[0],String.class);
         int position=-1;
@@ -46,7 +46,7 @@ final class DraftBriefTest {
             position=answer.indexOf(step);
         }
         out.reset();
-        coach.ask(new Coach.Question("纳尔打乌迪尔六级后",null),false).getBody().writeTo(out);
+        coach.ask(new Coach.Question("纳尔打乌迪尔六级后",null),false).publish(new Sse(out));
         String stage=out.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(stage.contains(match.steps().get(2)) && !stage.contains(match.steps().get(0)));
         mvc.perform(post(url).contentType("application/json").content(draft))

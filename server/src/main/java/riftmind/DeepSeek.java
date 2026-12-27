@@ -6,16 +6,15 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
 import org.springframework.core.env.Environment;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Explicit user requests only. Scheduled reviews never enter this controller. */
-@RestController
+/** Explicit user requests only. Scheduled reviews never call this service. */
+@Service
 public class DeepSeek {
     public record Input(String question,List<String> ids,ReviewCoach.Summary summary,String interval,Coach.Context context,
                         Personal personal) {}
@@ -78,19 +77,6 @@ public class DeepSeek {
             var response=http.send(request,HttpResponse.BodyHandlers.ofString());
             return new Reply(response.statusCode(),response.body());
         };
-    }
-
-    @PostMapping(value="/api/v1/deepseek",consumes="application/json")
-    public Answer generate(@RequestBody Input input,HttpServletRequest request) {
-        checkOrigin(request);
-        return ask(input);
-    }
-
-    static void checkOrigin(HttpServletRequest request) {
-        String host="127.0.0.1:"+request.getLocalPort();
-        if (!host.equals(request.getHeader("Host")) || !("http://"+host).equals(request.getHeader("Origin"))
-                || !"1".equals(request.getHeader("X-RiftMind-Cloud")))
-            throw new ResponseStatusException(FORBIDDEN);
     }
 
     private static Answer error(String message) { return new Answer("",0,0,false,message); }

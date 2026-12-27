@@ -9,7 +9,7 @@ import static riftmind.ReviewJobs.*;
 import static riftmind.ReviewRedis.JSON;
 
 /** One local consumer per instance. Redis grants a single renewable lease per namespace. */
-final class DistributedReviews implements AutoCloseable {
+final class DistributedReviews implements ReviewQueue {
     private final ReviewRedis redis;
     private final Runner runner;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -23,10 +23,11 @@ final class DistributedReviews implements AutoCloseable {
         this.runner=runner;
         clock.scheduleWithFixedDelay(this::tick,0,750,TimeUnit.MILLISECONDS);
     }
-    Page submit(Submit request,long deadlineMs) {
+    @Override public String mode() { return "redis"; }
+    @Override public Page submit(Submit request,long deadlineMs) {
         return page("submit",request.id(),request.query().snapshot(),JSON.writeValueAsString(request.query()),Long.toString(deadlineMs));
     }
-    Page read(Cursor cursor,boolean cancel) {
+    @Override public Page read(Cursor cursor,boolean cancel) {
         return page(cancel?"cancel":"read",cursor.id(),"",Integer.toString(cursor.after()),"");
     }
     private Page page(String op,UUID id,String token,String input,String extra) {
@@ -64,7 +65,7 @@ final class DistributedReviews implements AutoCloseable {
             work.cancel(true);
         }
     }
-    private final class Active implements ReviewAgent.Events {
+    private final class Active implements EventSink {
         final String id,token;
         volatile boolean lost,finished;
         Active(String id,String token) { this.id=id; this.token=token; }

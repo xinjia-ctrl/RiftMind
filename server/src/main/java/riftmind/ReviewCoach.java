@@ -2,13 +2,12 @@ package riftmind;
 
 import java.io.IOException;
 import java.util.*;
-import org.springframework.http.*;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 /** 只接收复盘统计。自动复盘只在本机选择练习，避免后台产生云端费用。 */
-@RestController
-@RequestMapping("/api/v1/coach")
+@Service
 public class ReviewCoach {
     public record Summary(String champion,String opponent,String role,int kills,int deaths,int assists,
                           int windowDeaths,int enemyObjectives,int drop,Integer csChange,
@@ -22,8 +21,7 @@ public class ReviewCoach {
         this.knowledge=knowledge;
     }
 
-    @PostMapping("/review")
-    public ResponseEntity<Result> review(@RequestBody Summary s) throws IOException {
+    public Result review(Summary s) throws IOException {
         if (s.champion()==null || s.role()==null || !List.of("TOP","JUNGLE","MIDDLE","BOTTOM","UTILITY","").contains(s.role())
             || s.previous()<0 || s.previous()>50 || s.previousEarly()<0 || s.previousEarly()>s.previous()
             || s.drop()<0 || s.drop()>100000 || s.windowDeaths()<0 || s.windowDeaths()>s.deaths()
@@ -58,8 +56,7 @@ public class ReviewCoach {
         if (candidates.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if (s.enemyObjectives()>0 && !safety && !farm && candidates.get(candidates.size()-1).source().kind().equals("团战"))
             Collections.rotate(candidates,1);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Result(
-            "规则复盘",Knowledge.PATCH,tools,candidates.get(0)));
+        return new Result("规则复盘",Knowledge.PATCH,tools,candidates.get(0));
     }
 
     private static void add(CoachTools scope,List<String> tools,List<Advice> choices,String kind,

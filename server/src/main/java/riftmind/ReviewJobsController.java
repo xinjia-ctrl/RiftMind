@@ -1,0 +1,38 @@
+package riftmind;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import riftmind.ReviewJobs.*;
+
+@RestController
+@RequestMapping("/api/v1/coach/agent/jobs")
+final class ReviewJobsController {
+    private final ReviewJobs jobs;
+
+    ReviewJobsController(ReviewJobs jobs) { this.jobs=jobs; }
+
+    private static ResponseEntity<Page> reply(Page page) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(page);
+    }
+    @GetMapping("/mode")
+    public ResponseEntity<Map<String,String>> mode() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("mode",jobs.mode()));
+    }
+    @PostMapping(consumes="application/json")
+    public ResponseEntity<Page> submit(@RequestBody Submit request,HttpServletRequest http) {
+        CloudAccess.checkOrigin(http);
+        return reply(jobs.enqueue(request));
+    }
+    @PostMapping(value="/read",consumes="application/json")
+    public ResponseEntity<Page> poll(@RequestBody Cursor cursor,HttpServletRequest http) {
+        CloudAccess.checkOrigin(http);
+        return reply(jobs.read(cursor,false));
+    }
+    @PostMapping(value="/cancel",consumes="application/json")
+    public ResponseEntity<Page> cancel(@RequestBody Cursor cursor,HttpServletRequest http) {
+        CloudAccess.checkOrigin(http);
+        return reply(jobs.read(cursor,true));
+    }
+}

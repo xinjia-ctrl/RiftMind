@@ -31,7 +31,7 @@ public class ReviewDialogue {
 
     @PostMapping(consumes="application/json")
     public ResponseEntity<Reply> follow(@RequestBody Query query,HttpServletRequest request) {
-        if (Boolean.TRUE.equals(query.cloud())) DeepSeek.checkOrigin(request);
+        if (Boolean.TRUE.equals(query.cloud())) CloudAccess.checkOrigin(request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(answer(query));
     }
 

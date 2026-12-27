@@ -41,7 +41,7 @@ final class CoachEvaluation {
         int routes=0,hits=0,total=0,grounded=0;
         for (var item:cases) {
             var out=new ByteArrayOutputStream();
-            coach.ask(new Coach.Question(item.question(),item.context()),true).getBody().writeTo(out);
+            coach.ask(new Coach.Question(item.question(),item.context()),true).publish(new Sse(out));
             var tools=new ArrayList<String>();
             List<Knowledge.Doc> sources=List.of();
             int answers=0;
@@ -73,7 +73,7 @@ final class CoachEvaluation {
         assertEquals(cases.size(),routes);
         assertEquals(total,hits);
         assertEquals(total,grounded);
-        var stats=coach.metrics().getBody();
+        var stats=coach.metrics();
         assertEquals(total,stats.lookups());
         assertEquals(total,stats.hits());
         assertEquals(0,stats.fallbacks());
@@ -83,11 +83,11 @@ final class CoachEvaluation {
             @Override boolean enabled() { return true; }
         };
         var fallback=new Coach(store,knowledge,stub);
-        fallback.ask(new Coach.Question("纳尔出装",null),true).getBody().writeTo(OutputStream.nullOutputStream());
-        assertEquals(1,fallback.metrics().getBody().fallbacks());
-        assertThrows(IOException.class,()->coach.ask(new Coach.Question("纳尔出装",null),true).getBody()
-            .writeTo(new OutputStream(){ public void write(int b) throws IOException {throw new IOException();} }));
-        assertEquals(1,coach.metrics().getBody().interrupted());
+        fallback.ask(new Coach.Question("纳尔出装",null),true).publish(new Sse(OutputStream.nullOutputStream()));
+        assertEquals(1,fallback.metrics().fallbacks());
+        assertThrows(IOException.class,()->coach.ask(new Coach.Question("纳尔出装",null),true)
+            .publish((type,data)->{throw new IOException();}));
+        assertEquals(1,coach.metrics().interrupted());
         var calls=new int[1];
         var simulated=new CoachModel(new DeepSeek(store,knowledge,body->{
             calls[0]++;
@@ -98,15 +98,15 @@ final class CoachEvaluation {
         }));
         var mixed=new Coach(store,knowledge,simulated);
         for (String question:List.of("纳尔出装","纳尔打阿木木三级","实时胜率"))
-            mixed.ask(new Coach.Question(question,null),true).getBody().writeTo(OutputStream.nullOutputStream());
-        var snapshot=mixed.metrics().getBody();
+            mixed.ask(new Coach.Question(question,null),true).publish(new Sse(OutputStream.nullOutputStream()));
+        var snapshot=mixed.metrics();
         assertEquals(2,snapshot.lookups());
         assertEquals(1,snapshot.hits());
         assertEquals(1,snapshot.answered());
         assertEquals(1,snapshot.modelAnswers());
         assertEquals(1,snapshot.fallbacks());
         assertEquals(2,calls[0]);
-        mixed.ask(new Coach.Question("蒙多有哪些天敌",null),false).getBody().writeTo(OutputStream.nullOutputStream());
+        mixed.ask(new Coach.Question("蒙多有哪些天敌",null),false).publish(new Sse(OutputStream.nullOutputStream()));
         assertEquals(2,calls[0]);
         String enemies=answerText(mixed,"蒙多有哪些天敌");
         assertTrue(enemies.contains("格温") && enemies.contains("剑魔"),enemies);
@@ -144,7 +144,7 @@ final class CoachEvaluation {
         }));
         var roleCoach=new Coach(store,knowledge,roleModel);
         var stream=new ByteArrayOutputStream();
-        roleCoach.ask(new Coach.Question("他们亮了蒙多",null),true).getBody().writeTo(stream);
+        roleCoach.ask(new Coach.Question("他们亮了蒙多",null),true).publish(new Sse(stream));
         var events=stream.toString(StandardCharsets.UTF_8);
         assertTrue(events.contains(JSON.writeValueAsString(opponent)) && events.contains("DeepSeek +"),events);
         assertTrue(answerText(roleCoach,"对面选蒙多").contains("\n\n"));
@@ -215,14 +215,14 @@ final class CoachEvaluation {
         });
         var coach=new Coach(store,knowledge,new CoachModel(fake));
         var question=new Coach.Question("纳尔和兰博谁更适合打团",new Coach.Context("DrMundo",null,null));
-        coach.ask(question,true,false).getBody().writeTo(OutputStream.nullOutputStream());
-        coach.ask(question,false,true).getBody().writeTo(OutputStream.nullOutputStream());
+        coach.ask(question,true,false).publish(new Sse(OutputStream.nullOutputStream()));
+        coach.ask(question,false,true).publish(new Sse(OutputStream.nullOutputStream()));
         coach.ask(new Coach.Question("蒙多打阿狸和格温谁更难打",null),true,true)
-            .getBody().writeTo(OutputStream.nullOutputStream());
+            .publish(new Sse(OutputStream.nullOutputStream()));
         assertEquals(0,calls[0]);
         for (int i=1;i<=4;i++) {
             var out=new ByteArrayOutputStream();
-            coach.ask(question,true,true).getBody().writeTo(out);
+            coach.ask(question,true,true).publish(new Sse(out));
             var stream=out.toString(StandardCharsets.UTF_8);
             assertEquals(i,calls[0]);
             assertEquals(i==1,stream.contains("event: summary"),stream);
@@ -232,7 +232,7 @@ final class CoachEvaluation {
 
     private static String turn(Coach coach,String q,Coach.Context ctx) throws IOException {
         var out=new ByteArrayOutputStream();
-        coach.ask(new Coach.Question(q,ctx),true).getBody().writeTo(out);
+        coach.ask(new Coach.Question(q,ctx),true).publish(new Sse(out));
         String stream=out.toString(StandardCharsets.UTF_8);
         assertTrue(stream.contains("event: done"),q);
         return stream;
@@ -275,7 +275,7 @@ final class CoachEvaluation {
             "DrMundo/vs/Gwen/2","DrMundo/出装","DrMundo/vs/Aatrox/");
         for (int i=0;i<questions.size();i++) {
             var out=new ByteArrayOutputStream();
-            coach.ask(new Coach.Question(questions.get(i),previous),true).getBody().writeTo(out);
+            coach.ask(new Coach.Question(questions.get(i),previous),true).publish(new Sse(out));
             String stream=out.toString(StandardCharsets.UTF_8);
             var data=stream.split("event: context\\ndata: ",2)[1].split("\\n",2)[0];
             previous=JSON.readValue(data,Coach.Context.class);
@@ -292,7 +292,7 @@ final class CoachEvaluation {
 
     private static String answerText(Coach coach,String question,Coach.Context context) throws IOException {
         var out=new ByteArrayOutputStream();
-        coach.ask(new Coach.Question(question,context),true).getBody().writeTo(out);
+        coach.ask(new Coach.Question(question,context),true).publish(new Sse(out));
         StringBuilder answer=new StringBuilder();
         for (String event:out.toString(StandardCharsets.UTF_8).split("\n\n")) {
             var parts=event.split("\ndata: ",2);

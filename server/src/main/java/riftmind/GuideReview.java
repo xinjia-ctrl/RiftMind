@@ -227,7 +227,7 @@ public class GuideReview {
     @PostMapping("/generate")
     public Match generate(@RequestBody Pair pair,HttpServletRequest req) {
         Editor.checkOrigin(req);
-        DeepSeek.checkOrigin(req);
+        CloudAccess.checkOrigin(req);
         return generate(store.current(),cloud,pair);
     }
     static Match generate(Catalog c,DeepSeek cloud,Pair pair) {

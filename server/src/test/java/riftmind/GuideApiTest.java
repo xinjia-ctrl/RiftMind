@@ -10,12 +10,28 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 public class GuideApiTest {
+    private static void verifyServiceBoundaries() {
+        var controller=org.springframework.web.bind.annotation.RestController.class;
+        for(var type:List.of(Coach.class,ReviewAgent.class,ReviewJobs.class,BackgroundReviews.class,
+                ReviewCoach.class,Knowledge.class,DeepSeek.class,BattleCards.class)) {
+            assertFalse(type.isAnnotationPresent(controller),type.getName());
+            for(var field:type.getDeclaredFields())
+                assertFalse(field.getType().isAnnotationPresent(controller),field.toString());
+            for(var method:type.getDeclaredMethods()) {
+                assertFalse(org.springframework.http.ResponseEntity.class.isAssignableFrom(method.getReturnType()),method.toString());
+                for(var parameter:method.getParameterTypes())
+                    assertFalse(jakarta.servlet.ServletRequest.class.isAssignableFrom(parameter),method.toString());
+            }
+        }
+    }
+
     @Test
     public void contract() throws Exception {
         try (var context = new org.springframework.web.context.support.AnnotationConfigWebApplicationContext()) {
             context.setServletContext(new org.springframework.mock.web.MockServletContext());
             context.register(RiftMind.class);
             context.refresh();
+            verifyServiceBoundaries();
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
             mvc.perform(get("/api/v1/capabilities")).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control","no-store"))
@@ -89,8 +105,7 @@ public class GuideApiTest {
                 {"champion":"XinZhao","opponent":"Amumu","role":"JUNGLE","kills":3,"deaths":6,"assists":2,
                  "windowDeaths":2,"enemyObjectives":1,"drop":756,"csChange":-25,"previous":0,"previousEarly":0,"early":true}
                 """;
-            var reviews=MockMvcBuilders.standaloneSetup(new ReviewCoach(context.getBean(CatalogStore.class),
-                context.getBean(Knowledge.class))).build();
+            var reviews=MockMvcBuilders.standaloneSetup(context.getBean(ReviewCoachController.class)).build();
             reviews.perform(post("/api/v1/coach/review").contentType("application/json").content(summary))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
                 .andExpect(jsonPath("$.mode").value("规则复盘"))
@@ -104,6 +119,17 @@ public class GuideApiTest {
             DeepSeekTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             mvc.perform(post("/api/v1/coach/agent").contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
+            var jobs="/api/v1/coach/agent/jobs";
+            mvc.perform(get(jobs+"/mode")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.mode").value(context.getBean(ReviewQueue.class).mode()));
+            for(String suffix:List.of("","/read","/cancel")) {
+                mvc.perform(post(jobs+suffix).contentType("application/json").content(
+                    suffix.isEmpty()?"{}":"{\"id\":null,\"after\":0}")).andExpect(status().isForbidden());
+            }
+            mvc.perform(post(jobs).contentType("application/json").content("{}")
+                .header("Host","127.0.0.1:80").header("Origin","http://127.0.0.1:80")
+                .header("X-RiftMind-Cloud","1")).andExpect(status().isBadRequest());
             ReviewJobsTest.run();
             ReviewAgentTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
             ReviewDialogueTest.run(context.getBean(CatalogStore.class),context.getBean(Knowledge.class));
@@ -135,8 +161,8 @@ public class GuideApiTest {
                     return List.of("出装","对线");
                 }
             };
-            var planned = MockMvcBuilders.standaloneSetup(new Coach(context.getBean(CatalogStore.class),
-                context.getBean(Knowledge.class),stub)).build();
+            var planned = MockMvcBuilders.standaloneSetup(new CoachController(new Coach(context.getBean(CatalogStore.class),
+                context.getBean(Knowledge.class),stub))).build();
             planned.perform(post("/api/v1/coach").header("X-RiftMind-Cloud","1")
                 .contentType("application/json").content("{\"question\":\"蒙多怕谁\"}")).andExpect(status().isForbidden());
             var phases = planned.perform(post("/api/v1/coach").header("X-RiftMind-Cloud","1")

@@ -31,6 +31,15 @@ flowchart TD
 | 运行状态 | ReviewJobs、DistributedReviews、ReviewMetrics、ReviewArchive | 本机队列默认开启。可选 Redis 负责多实例排队和回执，SQLite 保存匿名运行记录。 |
 | MCP | mcp/stdio.mjs、mcp/server.mjs | 本机标准输入输出，提供知识、战绩、单局追问三个只读工具。 |
 
+### 教练和复盘的调用边界
+
+应用仍由一个 Spring Boot 进程启动。HTTP 路由和请求体保持兼容，编排逻辑可以在没有 Servlet 请求的情况下执行。
+
+- 对线问答由 CoachController 检查云端授权，Coach 在发送响应前校验问题并准备事件流。Coach 和 ReviewAgent 通过 EventSink 发布有序事件。Sse 负责编码和刷新，任务队列负责保存可分页读取的事件。
+- ReviewJobsController 处理提交、读取、取消和模式查询。ReviewJobs 校验任务并调用 ReviewQueue。ReviewConfiguration 启动时只创建 LocalReviewQueue 或 DistributedReviews 中的一种，Spring 关闭时释放对应资源。两种队列和即时复盘共享同一个 ReviewAgent 的并发限制。
+- BackgroundReviewWorker 在应用就绪后启动轮询。BackgroundReviews 管理账号、状态、退避和任务代次，调用 ReviewCoach 在本机生成报告。BackgroundReviewStore 原子替换本地快照。停止进程会使在途结果失效，保留重启时的恢复标记。
+- Knowledge、BattleCards、DeepSeek、ReviewCoach 各有独立 HTTP 入口。服务间直接传递业务结果。GuideApiTest 检查上述服务的字段依赖、请求参数和响应类型，避免重新引入 Controller 依赖。
+
 ### 请求与缓存
 
 实际 Riot HTTP 请求共享同一把锁和限流截止时间。JSON 解析、训练逻辑和缓存命中无需等待其他请求的网络往返。对局详情按玩家与对局编号缓存，时间线按对局、玩家与对手编号缓存。两种缓存各自串行填充未命中的条目，容量各 100。只在明确选择云端解读后提交相关摘要。服务配置只表示已提供相应配置值，不能证明密钥或外部依赖可用。

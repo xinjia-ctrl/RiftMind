@@ -115,7 +115,7 @@ public class DraftBrief {
 
     @PostMapping("/analysis")
     public DeepSeek.Answer analyze(@RequestBody Input input,HttpServletRequest request) {
-        DeepSeek.checkOrigin(request);
+        CloudAccess.checkOrigin(request);
         var plan=brief(input);
         return cloud.complete("""
             你是英雄联盟赛前教练。仅根据提供的阵容与攻略，从我方第一位英雄的视角回答，对方第一位是对线对手。

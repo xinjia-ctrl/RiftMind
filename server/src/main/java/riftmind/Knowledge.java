@@ -4,13 +4,12 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
 import riftmind.Catalog.*;
 
-@RestController
-@RequestMapping("/api/v1/knowledge")
+@Service
 public class Knowledge {
     static final String PATCH = "16.24.1";
     public record Doc(String id, String kind, String hero, String other, String title, String text) {
@@ -113,11 +112,7 @@ public class Knowledge {
         for (int i=0;i<ranking.size();i++) scores.merge(ranking.get(i),1.0/(60+i+1),Double::sum);
     }
 
-    @GetMapping
-    public Result search(@RequestParam("q") String query,
-                         @RequestParam(value="patch",defaultValue=PATCH) String patch,
-                         @RequestParam(value="kind",defaultValue="") String kind,
-                         @RequestParam(value="keywordOnly",defaultValue="false") boolean keywordOnly) {
+    public Result search(String query,String patch,String kind,boolean keywordOnly) {
         if (query.length()>120 || normalize(query).isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入 1 至 120 字的检索内容");
         if (!PATCH.equals(patch)) return new Result(patch,"unavailable",0,List.of(),Map.of());

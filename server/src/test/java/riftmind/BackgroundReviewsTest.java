@@ -6,7 +6,6 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -36,19 +35,19 @@ public class BackgroundReviewsTest {
         }
     }
     private static final ReviewCoach COACH=new ReviewCoach(null,null) {
-        @Override public ResponseEntity<Result> review(Summary s) {
+        @Override public Result review(Summary s) {
             var doc=new Knowledge.Doc("a","打法","XinZhao",null,"示例","提示");
-            return ResponseEntity.ok(new Result("规则","test",List.of("打法"),new Advice("练习","动作",doc,"keyword")));
+            return new Result("规则","test",List.of("打法"),new Advice("练习","动作",doc,"keyword"));
         }
     };
     @Test public void lifecycle(@TempDir Path dir) throws Exception {
         var now=new AtomicLong(1000);
         var riot=new Fake();
         Path file=dir.resolve("status.json");
-        var service=new BackgroundReviews(riot,COACH,file,now::get);
+        var service=new BackgroundReviews(riot,COACH,new BackgroundReviewStore(file),now::get);
         service.tick();
         assertEquals(0,riot.calls);
-        var mvc=MockMvcBuilders.standaloneSetup(service).build();
+        var mvc=MockMvcBuilders.standaloneSetup(new BackgroundReviewsController(service)).build();
         String body="{\"riotId\":\"Test#JP1\",\"queue\":0}";
         mvc.perform(post("/api/v1/background/start").contentType("application/json").content(body))
             .andExpect(status().isOk()).andExpect(jsonPath("$.state.enabled").value(true));
@@ -57,8 +56,8 @@ public class BackgroundReviewsTest {
         service.tick();
         assertEquals(1,riot.calls);
         assertThrows(ResponseStatusException.class,()->service.start(new Query("Other#123",0)));
-        var restored=new BackgroundReviews(riot,COACH,file,now::get);
-        var report=restored.status().getBody().state().reports().get(0);
+        var restored=new BackgroundReviews(riot,COACH,new BackgroundReviewStore(file),now::get);
+        var report=restored.status().state().reports().get(0);
         assertEquals(756,report.stats().drop());
         assertEquals(-25,report.stats().csChange());
         assertEquals(1,report.stats().enemyObjectives());
@@ -71,20 +70,20 @@ public class BackgroundReviewsTest {
         assertEquals(1,riot.timelines);
         restored.pause(QUERY);
         now.addAndGet(180000);
-        new BackgroundReviews(riot,COACH,file,now::get).tick();
+        new BackgroundReviews(riot,COACH,new BackgroundReviewStore(file),now::get).tick();
         assertEquals(2,riot.calls);
         restored.start(QUERY);
         riot.error=429;
         restored.tick();
-        assertEquals(now.get()+240000,restored.status().getBody().state().next());
+        assertEquals(now.get()+240000,restored.status().state().next());
         now.addAndGet(240000);
         riot.error=502;
         restored.tick();
-        assertEquals(now.get()+60000,restored.status().getBody().state().next());
+        assertEquals(now.get()+60000,restored.status().state().next());
         now.addAndGet(60000);
         riot.error=503;
         restored.tick();
-        assertFalse(restored.status().getBody().state().enabled());
+        assertFalse(restored.status().state().enabled());
         restored.clear(QUERY);
         assertFalse(Files.exists(file));
     }
@@ -99,7 +98,7 @@ public class BackgroundReviewsTest {
             }
         };
         var file=dir.resolve("race.json");
-        var service=new BackgroundReviews(fake,COACH,file,System::currentTimeMillis);
+        var service=new BackgroundReviews(fake,COACH,new BackgroundReviewStore(file),System::currentTimeMillis);
         service.start(QUERY);
         var worker=new Thread(service::tick);
         worker.start();
@@ -111,13 +110,33 @@ public class BackgroundReviewsTest {
         worker.join(3000);
         assertFalse(worker.isAlive());
         assertFalse(Files.exists(file));
-        assertTrue(service.status().getBody().state().reports().isEmpty());
+        assertTrue(service.status().state().reports().isEmpty());
     }
+    @Test public void shutdownAndRecovery(@TempDir Path dir) throws Exception {
+        var file=dir.resolve("recover.json");
+        var store=new BackgroundReviewStore(file);
+        var riot=new Fake();
+        Files.writeString(file,"invalid");
+        var service=new BackgroundReviews(riot,COACH,store,()->1000);
+        assertThrows(ResponseStatusException.class,()->service.start(QUERY));
+        assertEquals("invalid",Files.readString(file));
+        service.clear(QUERY);
+        service.start(QUERY);
+        new BackgroundReviewWorker(service).destroy();
+        service.tick();
+        assertEquals(0,riot.calls);
+        var resumed=new BackgroundReviews(riot,COACH,store,()->1000);
+        resumed.tick();
+        assertEquals(1,riot.calls);
+        resumed.clear(QUERY);
+    }
+
     public static void main(String[] args) throws Exception {
         var dir=Files.createTempDirectory("rm-sync");
         var t=new BackgroundReviewsTest();
         t.lifecycle(dir);
         t.cancel(dir);
+        t.shutdownAndRecovery(dir);
         Files.delete(dir);
     }
 }

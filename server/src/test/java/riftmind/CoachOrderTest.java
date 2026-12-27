@@ -53,7 +53,7 @@ final class CoachOrderTest {
 
     private static String ask(Coach coach,String q,boolean cloud) throws IOException {
         var out=new ByteArrayOutputStream();
-        coach.ask(new Coach.Question(q,null),cloud).getBody().writeTo(out);
+        coach.ask(new Coach.Question(q,null),cloud).publish(new Sse(out));
         String stream=out.toString(StandardCharsets.UTF_8);
         assertTrue(stream.contains("event: done"),stream);
         return stream;

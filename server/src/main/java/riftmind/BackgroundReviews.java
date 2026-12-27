@@ -1,85 +1,56 @@
 package riftmind;
 
 import java.io.IOException;
-import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.*;
 import java.util.function.LongSupplier;
-import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
-import org.springframework.http.*;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.databind.json.JsonMapper;
 import riftmind.RiotHistory.*;
 
-@RestController
-@RequestMapping("/api/v1/background")
-public class BackgroundReviews implements DisposableBean {
+public class BackgroundReviews {
     public record Report(Game game, MatchReview timeline, ReviewCoach.Summary stats,
                          ReviewCoach.Result coaching, int from, int to) {}
     public record State(Query query,boolean enabled,long next,long last,int failures,String message,List<Report> reports) {}
     public record Status(State state,boolean running) {}
     private static final State EMPTY=new State(null,false,0,0,0,"尚未开启",List.of());
-    private static final JsonMapper JSON=JsonMapper.builder().build();
     private final RiotHistory riot;
     private final ReviewCoach coach;
-    private final Path file;
+    private final BackgroundReviewStore store;
     private final LongSupplier clock;
-    private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
+    private boolean stopped;
     private State state=EMPTY;
     private long generation;
     private boolean running;
     private boolean damaged;
 
-    @Autowired
-    public BackgroundReviews(RiotHistory riot,ReviewCoach coach) {
-        this(riot,coach,Path.of(".knowledge","background-v1.json"),System::currentTimeMillis);
-    }
-    BackgroundReviews(RiotHistory riot,ReviewCoach coach,Path file,LongSupplier clock) {
-        this.riot=riot; this.coach=coach; this.file=file; this.clock=clock;
-        if (Files.exists(file)) {
-            try {
-                var saved=JSON.readValue(Files.readAllBytes(file),State.class);
-                if (saved==null || saved.query()==null || saved.reports()==null) throw new IOException();
-                state=saved;
-            } catch (Exception ex) {
-                damaged=true;
-                state=new State(null,false,0,0,0,"任务文件读取失败，请备份或清除本地任务。",List.of());
-            }
+    BackgroundReviews(RiotHistory riot,ReviewCoach coach,BackgroundReviewStore store,LongSupplier clock) {
+        this.riot=riot; this.coach=coach; this.store=store; this.clock=clock;
+        try { state=store.load().orElse(EMPTY); }
+        catch (IOException | RuntimeException ex) {
+            damaged=true;
+            state=new State(null,false,0,0,0,"任务文件读取失败，请备份或清除本地任务。",List.of());
         }
     }
 
-    @EventListener(ApplicationReadyEvent.class)
-    public void startWorker() {
-        worker.scheduleWithFixedDelay(this::tick,1,2,TimeUnit.SECONDS);
-    }
-    @Override public synchronized void destroy() {
+    // Invalidate in-flight results without changing the persisted resume flag.
+    synchronized void stopWorker() {
+        stopped=true;
         generation++;
-        worker.shutdownNow();
     }
+
     private void save(State next) {
         try {
-            Files.createDirectories(file.getParent());
-            var tmp=Files.createTempFile(file.getParent(),"reviews-",".tmp");
-            try {
-                Files.write(tmp,JSON.writeValueAsBytes(next));
-                Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-            } finally { Files.deleteIfExists(tmp); }
+            store.save(next);
             state=next;
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"无法保存任务");
         }
     }
 
-    @GetMapping
-    public synchronized ResponseEntity<Status> status() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Status(state,running));
+    public synchronized Status status() {
+        return new Status(state,running);
     }
-    @PostMapping(value="/start",consumes="application/json")
-    public synchronized ResponseEntity<Status> start(@RequestBody Query requested) {
+    public synchronized Status start(Query requested) {
         String id=Objects.toString(requested.riotId(),"").strip();
         if (!id.matches("[^#]{1,64}#[^#]{1,64}") || Arrays.stream(id.split("#")).anyMatch(String::isBlank) || !Set.of(0,420,440).contains(requested.queue()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -92,8 +63,7 @@ public class BackgroundReviews implements DisposableBean {
         }
         return status();
     }
-    @PostMapping(value="/pause",consumes="application/json")
-    public synchronized ResponseEntity<Status> pause(@RequestBody Query expected) {
+    public synchronized Status pause(Query expected) {
         if (!expected.equals(state.query())) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (state.enabled()) {
             save(new State(state.query(),false,0,state.last(),0,"已暂停",state.reports()));
@@ -101,10 +71,9 @@ public class BackgroundReviews implements DisposableBean {
         }
         return status();
     }
-    @DeleteMapping(consumes="application/json")
-    public synchronized ResponseEntity<Status> clear(@RequestBody Query expected) throws IOException {
+    public synchronized Status clear(Query expected) throws IOException {
         if (!damaged && !expected.equals(state.query())) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        Files.deleteIfExists(file);
+        store.clear();
         generation++;
         damaged=false;
         state=EMPTY;
@@ -116,7 +85,7 @@ public class BackgroundReviews implements DisposableBean {
         final long token;
         final State snapshot;
         synchronized(this) {
-            if (running || !state.enabled() || state.next()>clock.getAsLong()) return;
+            if (stopped || running || !state.enabled() || state.next()>clock.getAsLong()) return;
             running=true;
             token=generation;
             snapshot=state;
@@ -205,6 +174,6 @@ public class BackgroundReviews implements DisposableBean {
         }
         var stats=new ReviewCoach.Summary(g.champion(),g.opponent(),g.role(),g.kills(),g.deaths(),g.assists(),
             deaths,objectives,drop,cs,0,0,m.deaths().stream().anyMatch(t->t<600));
-        return new Report(g,m,stats,coach.review(stats).getBody(),from,to);
+        return new Report(g,m,stats,coach.review(stats),from,to);
     }
 }

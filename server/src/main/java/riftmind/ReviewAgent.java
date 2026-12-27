@@ -1,20 +1,17 @@
 package riftmind;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Semaphore;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.*;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.json.JsonMapper;
 import riftmind.RiotHistory.Game;
 import riftmind.ReviewTeam.*;
 
 /** The planner selects read-only operations. It never supplies match IDs, URLs or player numbers. */
-@RestController
+@Service
 public class ReviewAgent {
     public record Query(String snapshot,String question,Memory memory,Boolean react,
                         ReviewMemory.Training training,ReviewMemory.Previous previous) {
@@ -44,48 +41,30 @@ public class ReviewAgent {
     private final DeepSeek model;
     private final ReviewMetrics metrics;
 
-    @PostMapping("/api/v1/coach/agent/evaluate")
-    ResponseEntity<ReviewMetrics.Snapshot> evaluate(HttpServletRequest request) {
-        String host="127.0.0.1:"+request.getLocalPort();
-        if (!host.equals(request.getHeader("Host")) || !("http://"+host).equals(request.getHeader("Origin"))
-                || !"1".equals(request.getHeader("X-RiftMind-Evaluate")))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(metrics.evaluate());
-    }
-
-    @GetMapping("/api/v1/coach/agent/metrics")
-    ResponseEntity<ReviewMetrics.Snapshot> metrics() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(metrics.snapshot());
-    }
+    ReviewMetrics.Snapshot metrics() { return metrics.snapshot(); }
+    ReviewMetrics.Snapshot evaluate() { return metrics.evaluate(); }
 
     private final Semaphore slot=new Semaphore(1);
 
     public ReviewAgent(RiotHistory riot,CatalogStore store,Knowledge knowledge,DeepSeek model) {
-        this(riot,store,knowledge,model,"");
+        this(riot,store,knowledge,model,new ReviewMetrics());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public ReviewAgent(RiotHistory riot,CatalogStore store,Knowledge knowledge,DeepSeek model,
-                       @org.springframework.beans.factory.annotation.Value("${RIFTMIND_REVIEW_DB:}") String path) {
-        metrics=new ReviewMetrics(path);
+                       ReviewMetrics metrics) {
+        this.metrics=metrics;
         this.riot=riot;
         this.store=store;
         this.knowledge=knowledge;
         this.model=model;
     }
 
-    @PostMapping(value="/api/v1/coach/agent",consumes="application/json",produces=MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<StreamingResponseBody> start(@RequestBody Query query,HttpServletRequest request) {
-        DeepSeek.checkOrigin(request);
-        validate(query);
-        return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).cacheControl(CacheControl.noStore()).body(out->{
-            if (!slot.tryAcquire()) { send(out,"error","已有复盘正在进行。"); return; }
-            try {
-                run(query,out);
-            } catch (RuntimeException ex) {
-                send(out,"error","复盘中断，已获取的证据仍可查看。");
-            } finally { slot.release(); }
-        });
+    void run(Query query,EventSink out) throws IOException {
+        if (!slot.tryAcquire()) { out.emit("error","已有复盘正在进行。"); return; }
+        try { tracked(query,out); }
+        catch (RuntimeException ex) { out.emit("error","复盘中断，已获取的证据仍可查看。"); }
+        finally { slot.release(); }
     }
 
     static void validate(Query query) {
@@ -94,21 +73,11 @@ public class ReviewAgent {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
-    interface Events {
-        void emit(String type,Object data) throws IOException;
-        default boolean interrupted() { return false; }
-    }
-
-    void queued(Query query,Events out) throws IOException {
+    void queued(Query query,EventSink out) throws IOException {
         try { slot.acquire(); }
         catch (InterruptedException ex) { throw new InterruptedIOException(); }
         try { tracked(query,out); }
         finally { slot.release(); }
-    }
-
-    private static void send(OutputStream out,String type,Object value) throws IOException {
-        out.write(("event: "+type+"\ndata: "+JSON.writeValueAsString(value)+"\n\n").getBytes(StandardCharsets.UTF_8));
-        out.flush();
     }
 
     static List<String> parsePlan(String text) {
@@ -195,7 +164,7 @@ public class ReviewAgent {
         return death+"，"+gap;
     }
 
-    private static void collect(ReviewMetrics.Run trace,ReviewTools registry,String tool,List<String> evidence,Events out) throws IOException {
+    private static void collect(ReviewMetrics.Run trace,ReviewTools registry,String tool,List<String> evidence,EventSink out) throws IOException {
         out.emit("step","执行 · "+tool);
         var facts=trace.measure(tool,false,()->registry.execute(tool));
         evidence.addAll(facts);
@@ -203,7 +172,7 @@ public class ReviewAgent {
     }
 
     private boolean investigate(ReviewMetrics.Run trace,ReviewTools registry,boolean needsTimeline,Map<String,Object> input,
-                                List<String> evidence,Events out) throws IOException {
+                                List<String> evidence,EventSink out) throws IOException {
         var completed=new ArrayList<String>();
         for (int round=1;round<=3;round++) {
             var allowed=registry.options(needsTimeline);
@@ -231,11 +200,7 @@ public class ReviewAgent {
         return true;
     }
 
-    void run(Query query,OutputStream out) throws IOException {
-        tracked(query,(type,data)->send(out,type,data));
-    }
-
-    private void tracked(Query query,Events out) throws IOException {
+    private void tracked(Query query,EventSink out) throws IOException {
         var trace=new ReviewMetrics.Run();
         try {
             execute(query,out,trace);
@@ -248,7 +213,7 @@ public class ReviewAgent {
         }
     }
 
-    private void execute(Query query,Events out,ReviewMetrics.Run trace) throws IOException {
+    private void execute(Query query,EventSink out,ReviewMetrics.Run trace) throws IOException {
         var rows=riot.snapshot(query.snapshot());
         if (rows==null) { out.emit("error","战绩快照已过期，请重新查询。"); return; }
         var catalog=store.current();

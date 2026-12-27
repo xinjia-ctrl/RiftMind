@@ -27,7 +27,7 @@ final class ReviewJobsTest {
         var calls=new AtomicInteger();
         var started=new CountDownLatch(1);
         var gate=new CountDownLatch(1);
-        var jobs=new ReviewJobs((query,out)->{
+        var jobsQueue=new LocalReviewQueue((query,out)->{
             calls.incrementAndGet();
             var facts=new ArrayList<>(List.of("第一步"));
             out.emit("facts",facts);
@@ -35,7 +35,8 @@ final class ReviewJobsTest {
             started.countDown();
             try { gate.await(); } catch(InterruptedException ex) { return; }
             out.emit("done","完成");
-        },30000);
+        });
+        var jobs=new ReviewJobs(jobsQueue,30000);
         try {
             var first=task("第一场");
             jobs.enqueue(first);
@@ -65,13 +66,14 @@ final class ReviewJobsTest {
             assertEquals(0,jobs.read(new Cursor(first.id(),rest.next()),false).events().size());
             assertEquals("cancelled",jobs.enqueue(second).state());
             assertEquals(3,calls.get());
-        } finally { jobs.destroy(); }
+        } finally { jobsQueue.close(); }
         var interrupted=new CountDownLatch(1);
-        var slow=new ReviewJobs((query,out)->{
+        var slowQueue=new LocalReviewQueue((query,out)->{
             try { new CountDownLatch(1).await(); }
             catch(InterruptedException ex) { interrupted.countDown(); }
             out.emit("done","迟到的结果");
-        },300);
+        });
+        var slow=new ReviewJobs(slowQueue,300);
         try {
             var task=task("超时");
             slow.enqueue(task);
@@ -79,12 +81,13 @@ final class ReviewJobsTest {
             assertTrue(interrupted.await(2,TimeUnit.SECONDS));
             assertEquals("error",result.events().get(0).type());
             assertEquals(result,slow.enqueue(task));
-        } finally { slow.destroy(); }
-        var broken=new ReviewJobs((query,out)->{throw new IllegalStateException("private");},30000);
+        } finally { slowQueue.close(); }
+        var brokenQueue=new LocalReviewQueue((query,out)->{throw new IllegalStateException("private");});
+        var broken=new ReviewJobs(brokenQueue,30000);
         try {
             var task=task("失败");
             broken.enqueue(task);
             assertFalse(await(broken,task,"failed").toString().contains("private"));
-        } finally { broken.destroy(); }
+        } finally { brokenQueue.close(); }
     }
 }
