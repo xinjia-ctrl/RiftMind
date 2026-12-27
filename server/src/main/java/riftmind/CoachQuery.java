@@ -12,7 +12,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
     private static final Pattern WHY=Pattern.compile("为什么.*怕|为何.*怕|为啥.*怕|怕.+的原因|怕.+什么|怕.+哪点");
     private static final Pattern COMPARE=Pattern.compile("对比|比较|哪个更|谁更|谁难打|哪个难打");
     private static final Map<String,Format> TYPES=Map.of("列举",Format.LIST,"单选",Format.SINGLE,
-        "解释",Format.EXPLAIN,"对比",Format.COMPARE);
+        "解释",Format.EXPLAIN);
     static boolean comparing(String q) { return COMPARE.matcher(q).find(); }
     static boolean explaining(String q) { return WHY.matcher(q).find(); }
     static boolean listing(String q) { return FEAR.matcher(q).find(); }
@@ -32,7 +32,6 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
                 options.add(tool+"·列举");
                 options.add(tool+"·单选");
                 if (ctx.enemy()!=null && ctx.ally()!=null) options.add(tool+"·解释");
-                if (targets.size()==2) options.add(tool+"·对比");
             } else options.add(tool);
         }
         var roles=new HashMap<String,String>();
@@ -66,7 +65,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
                 else enemy=roles.get(label);
             }
             int distinctRoles=(ally==null?0:1)+(enemy==null?0:1);
-            boolean reversed=Coach.enemyPick(q) && ctx.enemy()!=null &&
+            boolean reversed=CoachDialogue.enemyPick(q) && ctx.enemy()!=null &&
                 (ctx.enemy().equals(ally) || (enemy!=null && !enemy.equals(ctx.enemy())));
             if (roleLabels.size()!=distinctRoles || Objects.equals(ally,enemy) || reversed) {
                 formats.clear();
@@ -80,7 +79,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
             targets=targets(mentioned,ctx);
         }
         String routing=q;
-        if (explaining(q) || listing(q) || (comparing(q) && targets.size()==2 && !q.contains("反选")))
+        if (explaining(q) || listing(q))
             routing+="禁用";
         var plan=CoachPlan.build(routing,ctx,gank,List.copyOf(formats.keySet()));
         if (model!=null && model.enabled() && plan.mode().equals("规则规划"))
@@ -105,10 +104,9 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
         boolean ban=tool.equals("禁用");
         Format format=u.formats().getOrDefault(tool,Format.LIST);
         // 只报敌方选人的场景不能让上轮我方英雄把列表缩成一组对局。
-        if (counter && (Coach.enemyPick(q) || (format==Format.EXPLAIN && ctx.ally()==null)))
+        if (counter && (CoachDialogue.enemyPick(q) || (format==Format.EXPLAIN && ctx.ally()==null)))
             format=Format.LIST;
-        if (comparing(q) && u.targets().size()==2) format=Format.COMPARE;
-        else if (ban && (explaining(q) || (u.targets().size()==1 && ctx.enemy()!=null && !listing(q)))) format=Format.EXPLAIN;
+        if (ban && (explaining(q) || (u.targets().size()==1 && ctx.enemy()!=null && !listing(q)))) format=Format.EXPLAIN;
         else if (ONE.matcher(q).find()) format=Format.SINGLE;
         else if (q.contains("怕谁") || q.contains("谁克制") || q.contains("哪些")) format=Format.LIST;
         var ids=new ArrayList<>(List.of(subject));
@@ -118,10 +116,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
                 if(other!=null) ids.add(other);
                 yield ban?hero+"为什么怕"+name(c,ctx.enemy())+"，如何应对":name(c,other)+"如何克制"+hero;
             }
-            case COMPARE -> {
-                ids.addAll(u.targets());
-                yield hero+" "+tool+"对比 "+String.join("、",u.targets().stream().map(t->name(c,t)).toList());
-            }
+            case COMPARE -> throw new IllegalStateException("对比由独立检索计划处理");
             case SINGLE -> ban?hero+"优先禁用谁":"优先反选谁克制"+hero;
             case LIST -> ban?hero+"怕谁 建议禁用哪些英雄及应对方法":"谁克制"+hero+" 反选英雄及风险";
         };

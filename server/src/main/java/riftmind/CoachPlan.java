@@ -36,13 +36,13 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
             required.addAll(positions.values());
         }
         // 换对手时优先沿用我方英雄，明确询问选人、出装或阶段时保留具体意图。
-        if (!gank && ctx.enemy()!=null && Coach.opponentChange(q) && required.isEmpty()
-                && !Coach.counterRequest(q))
+        if (!gank && ctx.enemy()!=null && CoachDialogue.opponentChange(q) && required.isEmpty()
+                && !CoachDialogue.counterRequest(q))
             required.add(ctx.ally()==null ? "反选" : "对线");
-        boolean draft = Coach.enemyPick(q) && required.isEmpty()
+        boolean draft = CoachDialogue.enemyPick(q) && required.isEmpty()
             && !q.matches(".*(怎么打|对线|换血|对拼|兵线|三级|六级|我玩|我用).*");
         if (!gank && ctx.enemy()!=null && !CoachQuery.listing(q) && !CoachQuery.explaining(q)
-                && (Coach.counterRequest(q) || draft))
+                && (CoachDialogue.counterRequest(q) || draft))
             required.add("反选");
         boolean valid = !proposed.isEmpty() && proposed.size()<=LIMIT && allowed.containsAll(proposed)
             && new HashSet<>(proposed).size()==proposed.size();

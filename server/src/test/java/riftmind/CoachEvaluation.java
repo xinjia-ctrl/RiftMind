@@ -116,6 +116,8 @@ final class CoachEvaluation {
             assertTrue(answer.contains("\n\n"),answer);
             assertFalse(answerText(service,"蒙多最怕谁？").contains("\n\n"));
         }
+        compareTopics(coach);
+        checkSynthesis(store,knowledge);
         checkOpponentSwitch(coach);
         var wrongPick=new CoachModel(null) {
             @Override List<String> plan(String prompt,List<String> options) {
@@ -186,6 +188,79 @@ final class CoachEvaluation {
         for (int i=0;i<=100;i++) window.record(new CoachMetrics.Trace("t"+i,"仅提示",i,0,"规则",List.of()));
         assertEquals(100,window.snapshot().requests());
         assertEquals(95,window.snapshot().p95Ms());
+    }
+
+    private static void checkSynthesis(CatalogStore store,Knowledge knowledge) throws IOException {
+        var semantic=new CoachModel(null) {
+            @Override boolean enabled() { return true; }
+            @Override List<String> plan(String q,List<String> options) {
+                return List.of(q.contains("五人")?"对比·团战":"禁用");
+            }
+        };
+        var semanticCoach=new Coach(store,knowledge,semantic);
+        assertTrue(turn(semanticCoach,"纳尔和兰博谁更适合五人交锋",null).contains("Rumble/团战"));
+        assertTrue(turn(semanticCoach,"纳尔和兰博谁更强",null).contains("想比较"));
+        var calls=new int[1];
+        var fake=new DeepSeek(store,knowledge,body->{
+            assertTrue(body.contains("纳尔") && body.contains("兰博") && !body.contains("蒙多"));
+            String text=switch (++calls[0]) {
+                case 1 -> "需要保护时选纳尔[1]，需要分割阵型时选兰博[2]。";
+                case 2 -> "纳尔[1]，兰博[3]。";
+                case 3 -> "纳尔更好[1]。";
+                default -> "胜率80%[1][2]";
+            };
+            return new DeepSeek.Reply(200,JSON.writeValueAsString(Map.of("choices",
+                List.of(Map.of("message",Map.of("content",text))))));
+        });
+        var coach=new Coach(store,knowledge,new CoachModel(fake));
+        var question=new Coach.Question("纳尔和兰博谁更适合打团",new Coach.Context("DrMundo",null,null));
+        coach.ask(question,true,false).getBody().writeTo(OutputStream.nullOutputStream());
+        coach.ask(question,false,true).getBody().writeTo(OutputStream.nullOutputStream());
+        coach.ask(new Coach.Question("蒙多打纳尔和格温谁更难打",null),true,true)
+            .getBody().writeTo(OutputStream.nullOutputStream());
+        assertEquals(0,calls[0]);
+        for (int i=1;i<=4;i++) {
+            var out=new ByteArrayOutputStream();
+            coach.ask(question,true,true).getBody().writeTo(out);
+            var stream=out.toString(StandardCharsets.UTF_8);
+            assertEquals(i,calls[0]);
+            assertEquals(i==1,stream.contains("event: summary"),stream);
+            assertTrue(stream.contains("event: extract") && stream.contains("event: done"));
+        }
+    }
+
+    private static String turn(Coach coach,String q,Coach.Context ctx) throws IOException {
+        var out=new ByteArrayOutputStream();
+        coach.ask(new Coach.Question(q,ctx),true).getBody().writeTo(out);
+        String stream=out.toString(StandardCharsets.UTF_8);
+        assertTrue(stream.contains("event: done"),q);
+        return stream;
+    }
+
+    private static Coach.Context returnedContext(String stream) {
+        return JSON.readValue(stream.split("event: context\\ndata: ",2)[1].split("\\n",2)[0],Coach.Context.class);
+    }
+
+    private static void compareTopics(Coach coach) throws IOException {
+        String match=turn(coach,"蒙多打格温和剑魔哪个更难打？",null);
+        assertTrue(match.contains("DrMundo/ban/Gwen") && match.contains("DrMundo/ban/Aatrox"));
+        String team=turn(coach,"纳尔和兰博谁更适合打团？",returnedContext(match));
+        assertTrue(team.contains("Gnar/团战") && team.contains("Rumble/团战") && !team.contains("DrMundo"),"团战对比串入上轮英雄");
+        assertFalse(team.contains("禁用"));
+        assertTrue(match.contains("持续") && match.contains("击飞") && match.contains("[1]") && match.contains("[2]"));
+        assertTrue(team.contains("控制") && team.contains("切断"));
+        var ctx=returnedContext(team);
+        assertNull(ctx.ally());
+        assertNull(ctx.enemy());
+        String build=turn(coach,"那出装呢？",ctx);
+        assertTrue(build.contains("Gnar/出装") && build.contains("Rumble/出装"));
+        assertTrue(turn(coach,"蒙多怕谁",returnedContext(build)).contains("DrMundo/ban/"));
+        assertTrue(turn(coach,"纳尔和兰博谁更难打",null).contains("我方"));
+        var pending=returnedContext(turn(coach,"格温和剑魔谁更难打",null));
+        assertTrue(turn(coach,"我玩蒙多",pending).contains("DrMundo/ban/Gwen"));
+        String partial=turn(coach,"蒙多打格温和纳尔谁更难打",null);
+        assertTrue(partial.contains("格温") && partial.contains("缺少") && !partial.contains("更怕"));
+        assertTrue(turn(coach,"纳尔和兰博谁更适合打团",null).contains("Rumble/团战"));
     }
 
     // 像前端一样逐轮回传 SSE 上下文，不手动补齐英雄身份。
