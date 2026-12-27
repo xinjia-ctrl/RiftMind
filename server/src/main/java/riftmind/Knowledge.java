@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import riftmind.Catalog.*;
 
 @Service
-public class Knowledge {
+public class Knowledge implements AutoCloseable {
     static final String PATCH = "16.24.1";
     public record Doc(String id, String kind, String hero, String other, String title, String text) {
         String content() { return title + " " + text; }
@@ -20,12 +20,17 @@ public class Knowledge {
     private final CatalogStore store;
     private final BattleCards cards;
     private final VectorIndex vectors;
+    private final RetrievalChannels channels;
 
     public Knowledge(CatalogStore store, BattleCards cards, VectorIndex vectors) {
         this.store = store;
         this.cards = cards;
         this.vectors = vectors;
+        this.channels = new RetrievalChannels(vectors);
     }
+
+    @Override @jakarta.annotation.PreDestroy
+    public void close() { channels.close(); }
 
     @EventListener(ApplicationReadyEvent.class)
     public void warm() {
@@ -131,8 +136,10 @@ public class Knowledge {
             .filter(d -> names.isEmpty() || names.get(0).equals(d.hero()))
             .filter(d -> names.size()<2 || names.get(1).equals(d.other())).toList();
         if (corpus.isEmpty()) return new Result(PATCH,"empty",all.size(),List.of(),Map.of());
-        var lexical=GuideRanking.lexical(corpus,q);
-        List<String> semantic=keywordOnly?List.of():vectors.search(all,corpus,query);
+        var request=new RetrievalChannels.Request(all,corpus,query,q);
+        var rankings=channels.rank(request,keywordOnly || !vectors.enabled());
+        var lexical=rankings.keyword();
+        var semantic=rankings.vector();
         var scores=new HashMap<String,Double>();
         fuse(scores,lexical);
         fuse(scores,semantic);

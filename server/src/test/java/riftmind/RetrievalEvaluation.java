@@ -14,6 +14,7 @@ public class RetrievalEvaluation {
         var kb=new Knowledge(store,new BattleCards(store),new VectorIndex(env));
         checkFusion(store,env);
         checkQueryVectors();
+        checkChannels();
         int n=0,first=0,top3=0;
         double rr=0;
         for (String line:Files.readAllLines(Path.of("../knowledge/cases.tsv"))) {
@@ -75,29 +76,72 @@ public class RetrievalEvaluation {
         assertEquals(2,attempts.get());
     }
 
+    private static void checkChannels() throws Exception {
+        var request=new RetrievalChannels.Request(List.of(),List.of(),"纳尔","纳尔");
+        var local=List.of("local");
+        var remote=List.of("remote");
+        var fallback=new RetrievalChannels.Rankings(local,List.of());
+        var both=new CyclicBarrier(2);
+        try (var channels=new RetrievalChannels(r->{
+            rendezvous(both);
+            return local;
+        },r->{
+            rendezvous(both);
+            return remote;
+        },1,3000)) {
+            assertEquals(new RetrievalChannels.Rankings(local,remote),channels.rank(request,false));
+        }
+        try (var channels=new RetrievalChannels(r->local,r->{ throw new IllegalStateException(); },1,1000)) {
+            assertEquals(fallback,channels.rank(request,false));
+        }
+        var started=new CountDownLatch(1);
+        var cancelled=new CountDownLatch(1);
+        var caller=Executors.newSingleThreadExecutor();
+        try (var channels=new RetrievalChannels(r->local,r->{
+            started.countDown();
+            try { new CountDownLatch(1).await(5,TimeUnit.SECONDS); }
+            catch (InterruptedException ex) { cancelled.countDown(); Thread.currentThread().interrupt(); }
+            return remote;
+        },1,500)) {
+            var first=caller.submit(()->channels.rank(request,false));
+            assertTrue(started.await(2,TimeUnit.SECONDS));
+            assertEquals(fallback,channels.rank(request,false));
+            assertFalse(first.isDone(),"busy channel should skip without queuing");
+            assertEquals(fallback,first.get(2,TimeUnit.SECONDS));
+            assertTrue(cancelled.await(1,TimeUnit.SECONDS));
+        } finally { caller.shutdownNow(); }
+    }
+
+    private static void rendezvous(CyclicBarrier both) {
+        try { both.await(2,TimeUnit.SECONDS); }
+        catch (Exception ex) { throw new AssertionError("检索通道未并行执行",ex); }
+    }
+
     private static void checkFusion(CatalogStore store,MockEnvironment env) throws Exception {
         var calls=new AtomicInteger();
         var stub=new VectorIndex(env) {
+            @Override boolean enabled() { return true; }
             @Override List<String> search(List<Knowledge.Doc> all,List<Knowledge.Doc> allowed,String q) {
                 calls.incrementAndGet();
                 assertTrue(allowed.stream().allMatch(d->d.hero().equals("Gnar") && "Camille".equals(d.other())));
                 return List.of("Gnar/vs/Camille/0","Gnar/vs/Camille/2");
             }
         };
-        var kb=new Knowledge(store,new BattleCards(store),stub);
-        String query="纳尔打青钢影六级后";
-        var result=kb.search(query,Knowledge.PATCH,"对线",false);
-        assertEquals("hybrid",result.mode());
-        assertEquals("Gnar/vs/Camille/2",result.hits().get(0).id());
-        var rank=result.ranks().get("Gnar/vs/Camille/2");
-        assertEquals(1,rank.keyword());
-        assertEquals(2,rank.vector());
-        assertTrue(rank.reason().contains("六级"));
-        var local=kb.search(query,Knowledge.PATCH,"对线",true);
-        assertEquals("keyword",local.mode());
-        assertTrue(local.ranks().values().stream().allMatch(r->r.vector()==null));
-        assertTrue(kb.search(query,"15.1","",false).hits().isEmpty());
-        assertTrue(kb.search(query,Knowledge.PATCH,"符文",false).hits().isEmpty());
-        assertEquals(1,calls.get());
+        try (var kb=new Knowledge(store,new BattleCards(store),stub)) {
+            String query="纳尔打青钢影六级后";
+            var result=kb.search(query,Knowledge.PATCH,"对线",false);
+            assertEquals("hybrid",result.mode());
+            assertEquals("Gnar/vs/Camille/2",result.hits().get(0).id());
+            var rank=result.ranks().get("Gnar/vs/Camille/2");
+            assertEquals(1,rank.keyword());
+            assertEquals(2,rank.vector());
+            assertTrue(rank.reason().contains("六级"));
+            var local=kb.search(query,Knowledge.PATCH,"对线",true);
+            assertEquals("keyword",local.mode());
+            assertTrue(local.ranks().values().stream().allMatch(r->r.vector()==null));
+            assertTrue(kb.search(query,"15.1","",false).hits().isEmpty());
+            assertTrue(kb.search(query,Knowledge.PATCH,"符文",false).hits().isEmpty());
+            assertEquals(1,calls.get());
+        }
     }
 }
