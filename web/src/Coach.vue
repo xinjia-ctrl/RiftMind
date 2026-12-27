@@ -9,16 +9,20 @@ import {cloudTurn,type Context} from './coachContext'
 type Source = { id: string; title: string; text: string; hero: string; other: string; kind: string }
 const formats={SINGLE:'单项',LIST:'列举',COMPARE:'对比',EXPLAIN:'解释'}
 type Part = { query?:{format:keyof typeof formats;rewritten:string}; tool: string; text: string; mode: string; retrieval: string; sources: Source[] }
-type Turn = { id:number; cloud?:ReturnType<typeof cloudTurn>; trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
+type Summary = {text:string;ids:string[];inputTokens:number;outputTokens:number;ms:number}
+type Turn = { summary?:Summary; id:number; cloud?:ReturnType<typeof cloudTurn>; trace?:TraceData; plan?: { mode: string; steps: string[] }; question: string; parts: Part[]; notice: string }
 const emit = defineEmits<{ detail: [id:string,tab:number]; battle: [a:string,b:string] }>()
 const turns = ref<Turn[]>([])
 const context = ref<Context>({})
 const input = ref('')
 const busy = ref(false)
+const synthesize = ref(false)
 const log = ref<HTMLElement>()
-const examples = computed(() => context.value.enemy
+const examples = computed(() => context.value.pair?.length && !context.value.ally
+  ? ['那出装呢？','那符文呢？','那团战呢？']
+  : context.value.enemy
   ? ['三级后怎么打？','那六级后呢？','盲僧来抓怎么办？','换边看开局']
-  : ['纳尔打青钢影，三级和六级怎么换血？出装呢？','蒙多建议 Ban 谁？','兰博怎么打团？'])
+  : ['纳尔打青钢影，三级和六级怎么换血？出装呢？','蒙多建议 Ban 谁？','纳尔和兰博谁更适合打团？'])
 let turnId=0
 let pending: AbortController | undefined
 function clear() {
@@ -49,7 +53,8 @@ async function ask(text: string) {
   let finished = false
   try {
     const response = await fetch('/api/v1/coach', {
-      method:'POST', headers:{'Content-Type':'application/json',...(capabilities.value?.deepseek?{'X-RiftMind-Cloud':'1'}:{})},
+      method:'POST', headers:{'Content-Type':'application/json',...(capabilities.value?.deepseek?{'X-RiftMind-Cloud':'1'}:{}),
+        ...(capabilities.value?.deepseek && synthesize.value?{'X-RiftMind-Synthesize':'1'}:{})},
       body:JSON.stringify({ question, context: context.value }), signal:controller.signal,
     })
     if (!response.ok || !response.body) throw Error()
@@ -68,6 +73,7 @@ async function ask(text: string) {
         const data = JSON.parse(line.slice(6))
         const part = turn.parts.at(-1)
         switch(type.slice(7)) {
+          case 'summary': turn.summary=data; break
           case 'trace': turn.trace=data; break
           case 'plan': turn.plan = data; break
           case 'context': next = data; break
@@ -113,7 +119,8 @@ function open(s:Source) {
       <span v-if="context.ally">我方 · {{ hero(context.ally).name }}</span>
       <span v-if="context.enemy">对手 · {{ hero(context.enemy).name }}</span>
       <span v-if="context.jungle">敌方打野 · {{ hero(context.jungle).name }}</span>
-      <span v-if="!context.ally && !context.jungle">攻略版本 16.24.1</span>
+      <span v-if="context.pair?.length">对比 · {{ context.pair.map(id=>hero(id).name).join(' / ') }}</span>
+      <span v-if="!context.ally && !context.jungle && !context.pair?.length">攻略版本 16.24.1</span>
       <button @click="clear">新对话</button>
     </div>
     <div class="thread" ref="log">
@@ -124,17 +131,23 @@ function open(s:Source) {
       <article v-for="t in turns" :key="t.id">
         <h3>{{ t.question }}</h3>
         <small v-if="t.plan?.steps.length">{{ t.plan.mode }}　{{ t.plan.steps.join(' → ') }}</small>
+        <div v-if="t.summary" class="reply">
+          <b>DeepSeek 综合建议</b>
+          <p>{{ t.summary.text }}</p>
+          <small>{{ t.summary.ms }} ms <template v-if="t.summary.inputTokens>=0 && t.summary.outputTokens>=0"> · 输入 {{ t.summary.inputTokens }} / 输出 {{ t.summary.outputTokens }} tokens</template></small>
+        </div>
         <div class="reply" v-for="p in t.parts" :key="p.tool">
           <small>{{ p.tool }}　{{ p.mode }}{{ p.retrieval === 'hybrid' ? ' · 混合检索' : '' }}</small>
           <details v-if="p.query">
             <summary>查看问题理解 · {{formats[p.query.format]}}</summary>
             <small>检索问题　{{p.query.rewritten}}</small>
           </details>
-          <p>{{ p.text }}</p>
+          <details v-if="t.summary"><summary>查看本地回答</summary><p>{{ p.text }}</p></details>
+          <p v-else-if="p.text">{{ p.text }}</p>
           <details v-if="p.mode">
             <summary>查看检索依据（{{ p.sources.length }}）</summary>
-            <div v-for="s in p.sources" :key="s.id" class="ref">
-              <b>{{ s.title }}</b>
+            <div v-for="(s,i) in p.sources" :key="s.id" class="ref">
+              <b><template v-if="t.summary?.ids.includes(s.id)">[{{ t.summary.ids.indexOf(s.id)+1 }}] </template><template v-else-if="p.query?.format==='COMPARE'">[{{ i+1 }}] </template>{{ s.title }}</b>
               <p>{{ s.text }}</p>
               <button @click="open(s)">{{ s.kind === '对线' ? '对线原文' : '英雄攻略' }} ↗</button>
             </div>
@@ -142,12 +155,15 @@ function open(s:Source) {
         </div>
         <p v-if="t.notice">{{ t.notice }}</p>
         <Trace v-if="t.trace" :trace="t.trace" />
-        <CloudAdvice v-if="t.cloud?.ids.length" :question="t.question"
+        <CloudAdvice v-if="!t.summary && t.cloud?.ids.length" :question="t.question"
           :ids="t.cloud.ids" :context="t.cloud.context" />
       </article>
       <small v-if="busy" role="status">正在查找和整理攻略…</small>
     </div>
-    <small v-if="capabilities?.deepseek">发送问题或点击示例时，DeepSeek 会收到本轮问题与英雄视角，每轮最多调用一次，按用量计费。请勿输入密钥或个人信息。</small>
+    <template v-if="capabilities?.deepseek">
+      <label><input type="checkbox" v-model="synthesize" :disabled="busy"> 自动生成 DeepSeek 综合建议</label>
+      <small>发送问题或点击示例时，云端规划最多一次，包含本轮问题和英雄视角。开启综合建议后额外发送问题和最多四条攻略，最多再调用一次，按用量计费。请勿输入密钥或个人信息。</small>
+    </template>
     <small v-else>当前使用规则规划。运行 deepseek.command 可启用云端查询理解。</small>
     <div class="suggestions">
       <button v-for="q in examples" :key="q" :disabled="busy" @click="ask(q)">{{ q }}</button>
@@ -168,6 +184,8 @@ function open(s:Source) {
 .coach{max-width:840px;margin:auto}
 .toolbar,.suggestions,form{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 .toolbar{border-block:1px solid var(--line);padding:12px 0;font-size:14px}
+.coach>label{display:block;margin:10px 0;font-size:14px}
+.coach>label input{width:auto;vertical-align:middle}
 .toolbar button{margin-left:auto;color:var(--red)}
 .thread{max-height:48dvh;overflow:auto;padding:12px 8px 16px 0;overflow-wrap:anywhere}
 .intro{padding:7vh 0;text-align:center}

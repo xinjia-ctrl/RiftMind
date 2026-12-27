@@ -23,3 +23,9 @@ test('多条原文完整展示时带上对应依据，截断时不提交整组',
   assert.deepEqual(cloudTurn({},[{text,sources}]).ids,['开局','六级'])
   assert.deepEqual(cloudTurn({},[{text:text.slice(0,-1),sources}]).ids,[])
 })
+
+test('对比引用完整时可手动分析，缺一方时不提交',()=>{
+  const compare={query:{format:'COMPARE'},text:'分割阵型[2]，保护队友[1]',sources}
+  assert.deepEqual(cloudTurn({},[compare]).ids,['开局','六级'])
+  assert.deepEqual(cloudTurn({},[{...compare,sources:sources.slice(0,1)}]).ids,[])
+})
