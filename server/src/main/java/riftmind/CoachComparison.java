@@ -7,23 +7,26 @@ import riftmind.Knowledge.Doc;
 record CoachComparison(String dimension, String perspective, List<String> pair) {
     private static final List<String> DIMENSIONS=List.of("团战","出装","符文","加点","连招","打法");
 
+    static boolean difficulty(String q) {
+        return q.matches(".*(难打|难对付|难处理|更怕|更难受|更克制|更值得禁|更该禁|更不好打).*");
+    }
+
     static CoachComparison parse(String q,Coach.Context previous,List<String> ids) {
         if (previous!=null && previous.awaitingAlly() && previous.pair().size()==2 && ids.size()==1
                 && !previous.pair().contains(ids.get(0)) && !q.matches(".*(怕谁|出装|团战|符文|对面|怎么玩).*"))
             return new CoachComparison("对线难度",ids.get(0),previous.pair());
         String kind=DIMENSIONS.stream().filter(q::contains).findFirst().orElse(null);
         if (q.matches(".*(开团|接团|团控|团更|团厉害).*")) kind="团战";
-        boolean difficulty=q.matches(".*(难打|难对付|难处理|更怕|更难受|更克制|更值得禁|更该禁|更不好打).*");
+        boolean difficulty=difficulty(q);
         boolean follow=ids.isEmpty() && previous!=null && previous.pair().size()==2
             && (kind!=null || difficulty || CoachQuery.comparing(q));
         if (q.matches(".*(打野|来抓|防抓).*") && kind==null) return null;
-        if (!follow && (ids.size()<2 || ids.size()>3 || !(CoachQuery.comparing(q)
+        if (!follow && (ids.size()<2 || ids.size()>2 || !(CoachQuery.comparing(q)
                 || q.matches(".*(哪个|谁|哪一个).*(更|厉害|适合|强|难打|好用).*")
-                || (difficulty && ids.size()==3)
                 || (kind!=null && q.matches(".*(区别|差别|各自|分别).*"))))) return null;
-        var pair=follow?previous.pair():ids.subList(ids.size()-2,ids.size());
+        var pair=follow?previous.pair():ids;
         if (difficulty) {
-            String ally=ids.size()==3?ids.get(0):previous==null?null:previous.ally();
+            String ally=previous==null?null:previous.ally();
             if (ally!=null && pair.contains(ally)) ally=null;
             return new CoachComparison("对线难度",ally,pair);
         }

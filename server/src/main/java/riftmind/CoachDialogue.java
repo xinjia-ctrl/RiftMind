@@ -10,18 +10,37 @@ import riftmind.Coach.Context;
 record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
     private static final Pattern GANK = Pattern.compile("防抓|来抓|抓我|打野|绕后|gank");
 
+    static boolean gankQuestion(String q) { return GANK.matcher(q).find(); }
+
     static CoachDialogue parse(Catalog c,String q,Context previous) {
+        return parse(c,q,previous,CoachSemantics.roles(q,Knowledge.mentions(c,q)),null);
+    }
+
+    static void validate(Catalog c,Context previous) {
         if (previous!=null) {
             if (previous.ally()!=null) c.hero(previous.ally());
             if (previous.enemy()!=null) c.hero(previous.enemy());
             if (previous.jungle()!=null) c.hero(previous.jungle());
             previous.pair().forEach(c::hero);
         }
-        var ids=Knowledge.mentioned(c,q);
+    }
+
+    static CoachDialogue parse(Catalog c,String q,Context previous,CoachSemantics.Roles roles,CoachSemantics parsed) {
+        validate(c,previous);
+        var ids=roles.ids();
+        if (ids.size()==3) {
+            if (parsed==null) parsed=CoachSemantics.local(c,q,roles);
+            if (parsed==null || !parsed.valid(c,roles,q)) return null;
+            if (parsed.intent()==CoachSemantics.Intent.MATCHUP_COMPARISON) {
+                var comparison=new CoachComparison("对线难度",parsed.ally(),parsed.opponents());
+                return new CoachDialogue(comparison.context(),comparison,false);
+            }
+            return new CoachDialogue(new Context(parsed.ally(),parsed.enemy(),parsed.enemyJungler()),null,true);
+        }
         var comparison=CoachComparison.parse(q,previous,ids);
         if (comparison!=null) return new CoachDialogue(comparison.context(),comparison,false);
-        boolean gank=GANK.matcher(q).find();
-        return new CoachDialogue(resolve(c,q,previous,new ArrayList<>(ids),gank),null,gank);
+        boolean gank=gankQuestion(q);
+        return new CoachDialogue(resolve(c,q,previous,new ArrayList<>(ids),gank,roles),null,gank);
     }
 
     static boolean enemyPick(String q) {
@@ -37,17 +56,20 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
         return q.matches(".*(谁克制|谁好打|反选|我(该|能)?(拿|选)(谁|啥|什么)|用谁打|选一个|优先选|选谁).*");
     }
 
-    private static Context resolve(Catalog c,String q,Context previous,List<String> ids,boolean gank) {
+    private static Context resolve(Catalog c,String q,Context previous,List<String> ids,boolean gank,CoachSemantics.Roles roles) {
         String a = previous == null ? null : previous.ally();
         String b = previous == null ? null : previous.enemy();
         String j = previous == null ? null : previous.jungle();
         if (ids.size()>3) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         boolean jungleOnly = false;
         if (gank && !ids.isEmpty()) {
-            String last = ids.get(ids.size()-1);
-            if (c.hero(last).roles().contains("2") && (ids.size()!=2 || !q.contains("打") || q.contains("打野"))) {
-                j = ids.remove(ids.size()-1);
-                jungleOnly = ids.isEmpty();
+            String candidate=roles.jungle();
+            if (candidate==null && ids.size()==1 && roles.self()==null && roles.opponent()==null)
+                candidate=ids.get(0);
+            if (candidate!=null && c.hero(candidate).roles().contains("2")) {
+                j=candidate;
+                ids.remove(candidate);
+                jungleOnly=ids.isEmpty();
             }
         }
         if (!gank && ids.size()==1 && a==null && CoachQuery.explaining(q) && q.indexOf("怕")>=0
@@ -55,7 +77,8 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
             return new Context(null,ids.get(0),null);
         if (ids.size()>2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请注明敌方打野");
         if (ids.size()==2) {
-            boolean enemyFirst = q.matches("^(对面|对方|敌方|对手).*我.*");
+            boolean enemyFirst = roles.self()!=null ? roles.self().equals(ids.get(1))
+                : ids.get(0).equals(roles.opponent()) || q.matches("^(对面|对方|敌方|对手).*我.*");
             a = ids.get(enemyFirst ? 1 : 0);
             b = ids.get(enemyFirst ? 0 : 1);
             if (!gank) j = null;

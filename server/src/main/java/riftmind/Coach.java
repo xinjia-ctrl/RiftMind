@@ -43,7 +43,9 @@ public class Coach {
     }
 
     static Context resolve(Catalog c,String q,Context previous) {
-        return CoachDialogue.parse(c,q,previous).context();
+        var dialogue=CoachDialogue.parse(c,q,previous);
+        if (dialogue!=null) return dialogue.context();
+        return previous==null?new Context(null,null,null):previous;
     }
 
     private static void event(OutputStream out, String type, Object value) throws IOException {
@@ -68,14 +70,22 @@ public class Coach {
         String q = Knowledge.normalize(input.question());
         Catalog c = store.current();
         var previous=input.context();
-        var dialogue=CoachDialogue.parse(c,q,previous);
+        CoachDialogue.validate(c,previous);
+        var roles=CoachSemantics.roles(q,Knowledge.mentions(c,q));
+        if (roles.ids().size()>3) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        boolean unsupported=q.matches(".*(胜率|登场率|实时战绩|最新版本|实时排位|禁用率).*");
         return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).cacheControl(CacheControl.noStore()).body(out -> {
             var run=new CoachMetrics.Run();
             String outcome="中断";
             try {
                 try {
                     var evidence=new ArrayList<Doc>();
-                    respond(c,dialogue,previous,q,out,run,cloud ? model : null,evidence);
+                    if (unsupported) {
+                        event(out,"context",previous==null?new Context(null,null,null):previous);
+                        event(out,"notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
+                    } else {
+                        respond(c,roles,previous,q,out,run,cloud ? model : null,evidence);
+                    }
                     if (cloud && synthesize && model!=null && model.enabled() && !evidence.isEmpty()) {
                         if (evidence.size()>4 || run.steps.stream().anyMatch(step->step.hits()==0)) {
                             event(out,"notice","依据不完整或超过四条，仅展示本地结果。");
@@ -102,16 +112,32 @@ public class Coach {
         });
     }
 
-    private void respond(Catalog c, CoachDialogue dialogue, Context previous, String q, OutputStream out, CoachMetrics.Run run,CoachModel planner,List<Doc> evidence) throws IOException {
+    private void respond(Catalog c, CoachSemantics.Roles roles, Context previous, String q, OutputStream out, CoachMetrics.Run run,CoachModel planner,List<Doc> evidence) throws IOException {
 
-        Context ctx=dialogue.context();
-        if (q.matches(".*(胜率|登场率|实时战绩|最新版本|实时排位|禁用率).*")) {
-            event(out,"context",ctx);
-            event(out,"notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
+        long planStart=System.nanoTime();
+        boolean triple=roles.ids().size()==3;
+        CoachSemantics parsed=null;
+        boolean clearComparison=CoachComparison.difficulty(q) && roles.self()!=null && roles.jungle()==null;
+        boolean attempted=triple && !clearComparison && planner!=null && planner.enabled();
+        if (attempted) {
+            var heroes=new LinkedHashMap<String,String>();
+            for (String id:roles.ids()) heroes.put(id,c.hero(id).name());
+            parsed=planner.interpret(q,heroes);
+            if (parsed!=null && !parsed.valid(c,roles,q)) parsed=null;
+        }
+        var dialogue=CoachDialogue.parse(c,q,previous,roles,parsed);
+        run.planMs=CoachMetrics.elapsed(planStart);
+        String source=parsed!=null?"DeepSeek + 角色校验":attempted?"DeepSeek 未采纳 · 规则兜底":"结构化角色解析";
+        if (dialogue==null) {
+            run.planner=source;
+            event(out,"context",previous==null?new Context(null,null,null):previous);
+            event(out,"notice","请注明你玩谁、对线谁，以及敌方打野或要比较的两位对手。");
             return;
         }
+        Context ctx=dialogue.context();
         if (dialogue.comparison()!=null) {
             var comparison=dialogue.comparison().refine(q,planner,run);
+            if (triple) run.planner=source;
             event(out,"context",ctx);
             if (comparison.clarification()!=null) {
                 event(out,"notice",comparison.clarification());
@@ -137,8 +163,14 @@ public class Coach {
             event(out,"notice","请告诉我英雄名字，例如「我用纳尔打青钢影，三级怎么换血？」");
             return;
         }
-        long planStart=System.nanoTime();
-        var understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous);
+        CoachQuery.Understanding understanding;
+        if (triple) {
+            var tasks=CoachPlan.build(q,ctx,gank,List.of(),true);
+            var structured=new CoachPlan(source,tasks.steps(),tasks.skipped());
+            understanding=new CoachQuery.Understanding(structured,Map.of(),List.of(),ctx);
+        } else {
+            understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous);
+        }
         ctx=understanding.context();
         event(out,"context",ctx);
         String ally=ctx.ally(), enemy=ctx.enemy(), jungle=ctx.jungle();

@@ -14,6 +14,7 @@ final class CoachEvaluation {
         return new Case(q,null,List.of(tool),List.of(id));
     }
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
+        CoachOrderTest.run(store,knowledge);
         var offline=new CoachModel(null);
         var coach=new Coach(store,knowledge,offline);
         var context=new Coach.Context("Gnar","Camille","LeeSin");

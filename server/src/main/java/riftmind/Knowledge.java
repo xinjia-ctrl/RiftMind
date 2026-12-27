@@ -78,6 +78,11 @@ public class Knowledge {
 
     // 优先识别长别名，避免“蔚”等短名字拆散其他英雄名。
     static List<String> mentioned(Catalog c, String query) {
+        return mentions(c,query).stream().map(Mention::id).distinct().toList();
+    }
+
+    record Mention(String id,int start,int end) {}
+    static List<Mention> mentions(Catalog c,String query) {
         record Alias(String key, String id) {}
         List<Alias> aliases = new ArrayList<>();
         for (Hero h : c.snapshot().heroes()) {
@@ -86,11 +91,11 @@ public class Knowledge {
             for (String s : names) if (!s.isBlank()) aliases.add(new Alias(normalize(s),h.id()));
         }
         aliases.sort(Comparator.comparingInt((Alias a) -> a.key.length()).reversed());
-        var ids = new LinkedHashSet<String>();
+        var ids = new ArrayList<Mention>();
         for (int i=0; i<query.length(); i++) {
             for (Alias a : aliases) {
                 if (!a.key.isEmpty() && query.startsWith(a.key,i)) {
-                    ids.add(a.id);
+                    ids.add(new Mention(a.id,i,i+a.key.length()));
                     i += a.key.length()-1;
                     break;
                 }
