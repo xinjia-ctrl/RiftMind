@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+<title>RiftMind · 下一局练什么</title>
+<style>
+:root{--ink:#192e3c;--blue:#1a3d4e;--muted:#5e6d73;--paper:#f6f6f2;--line:#dce1dc;--teal:#106755;--soft:#e6f2ec;--clay:#b33f2c;--numbers:'Avenir Next',Inter,Arial,sans-serif}
+*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button,select{cursor:pointer;font:inherit;color:inherit;background:transparent;border:0;padding:0}button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #d98534;outline-offset:4px}
+button:hover,summary:hover{color:var(--clay)}
+.frame{width:min(1100px,92%);margin:auto}header{border-bottom:1px solid var(--line);background:#fff}
+.flex,.top,.brand,.tabs,.progress,.compare{display:flex;align-items:center;gap:12px}.between,.top{justify-content:space-between}.top{min-height:68px}
+.brand{gap:9px;font:italic 900 24px/1 Helvetica,Arial,sans-serif;letter-spacing:-1.2px}
+.brand:before{content:"";width:27px;height:26px;background:var(--clay);clip-path:polygon(24% 0,100% 0,90% 34%,58% 51%,83% 100%,51% 100%,32% 55%,21% 100%,0 100%,16% 35%,52% 35%,66% 22%,19% 22%)}
+.brand span{font:600 14px/1.3 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;letter-spacing:.6px;border-left:1px solid #d6d8d4;padding-left:16px;margin-left:8px}
+.top button,.small,small,footer{font-size:13px;color:var(--muted)}.top button{display:flex;align-items:center;gap:6px;min-height:40px}.top button:hover{color:var(--clay)}
+.flag{background:#f4eddd;color:#825518;font-weight:600;border-radius:4px;padding:3px 9px;font-size:12px}
+.hero{position:relative;isolation:isolate;background:#102638;border-radius:16px;overflow:hidden;margin:26px 0 20px;color:white;padding:26px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.hero>svg{position:absolute;z-index:-2;inset:0;width:100%;height:100%}.hero:after{content:"";background:linear-gradient(90deg,#0d202ff7 0%,#13283be8 28%,#1e3b4b26 66%,#0b213343);position:absolute;inset:0;z-index:-1}
+.region{font:600 12px/1.6 var(--numbers);letter-spacing:.09em;color:#ffdb99}
+h1{font-size:clamp(26px,3vw,35px);line-height:1.45;letter-spacing:-1px;margin:5px 0}h1 span{font:italic 700 .56em var(--numbers);color:#b4c6d2;letter-spacing:0;margin:0 8px}
+.hero p{color:#e2ebef;font-size:14px}.choose{border:1px solid #ffffff70;background:#112b3ee8;border-radius:7px;position:relative;display:flex;align-items:center}
+.choose select{appearance:none;width:100%;padding:11px 37px 11px 15px;font-size:14px;font-weight:600}.choose option{background:#102638}.choose:after{content:"";position:absolute;right:15px;width:7px;height:7px;border:solid white;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:20px;align-items:start}
+.panel{border-radius:15px;border:1px solid var(--line);background:#fff;min-width:0;padding:26px 28px;box-shadow:0 3px 8px #15242c03}
+.over{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;color:var(--teal);letter-spacing:.045em}
+#analysis .over{color:var(--clay)}svg{display:block}h2{font-size:clamp(20px,2.25vw,25px);line-height:1.45;letter-spacing:-.4px;margin:10px 0 6px}p{line-height:1.75}.why{color:#4d5e67}
+.plot{margin-top:23px}.plot b{font-size:15px}.tabs{background:#f1f3f3;padding:3px;gap:3px;border-radius:7px}.tabs button{border-radius:5px;color:#52656f;font-size:13px;min-height:30px;padding:4px 11px}.tabs button[aria-pressed=true]{background:white;color:var(--ink);font-weight:650;box-shadow:0 1px 4px #13283b1a}
+#chart svg{width:100%;margin:6px 0 0;overflow:visible}#chart{font-family:var(--numbers)}
+small{display:block;line-height:1.65}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{font-weight:600;font-size:14px;cursor:pointer;line-height:1.6}
+table{font:14px/1.5 var(--numbers);width:100%;border-collapse:collapse;margin-top:10px}th,td{border-bottom:1px solid #edf0ed;text-align:right;padding:6px 0}th:first-child,td:first-child{text-align:left}th{font-size:12px;color:var(--muted)}
+.hint{background:#f5f6f3;border-radius:8px;padding:14px 16px;margin:18px 0;font-size:14px;line-height:1.7}.hint b{font-size:13px;display:block;margin-bottom:4px;color:var(--muted)}
+.step{margin:22px 0 10px;padding-top:19px;border-top:1px solid var(--line)}.step .flex{font-size:14px;align-items:baseline}
+.step strong{font:700 20px var(--numbers);white-space:nowrap;color:var(--teal)}.progress{gap:6px;margin:10px 0 12px}.progress i{flex:1;height:6px;border-radius:5px;background:#e4e9e6}.progress i.full{background:var(--teal)}
+.action{width:100%;background:var(--teal);color:white;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;margin-top:18px;font-weight:600}.action:hover{background:#124f45;color:white}.action[hidden],.hide{display:none}.action span:last-child{font-size:20px;line-height:1}
+#feedback{color:var(--teal);font-weight:550;margin-top:11px}.compare{margin:14px 0;justify-content:space-between;background:var(--soft);color:var(--teal);padding:16px;border-radius:8px;font-size:13px}.compare b{display:block;font:700 24px var(--numbers);margin-top:2px}
+.notice{padding:16px 18px;background:#faf4e9;margin:23px 0;color:#754809;border-radius:7px;font-size:14px}
+footer{padding:18px 0 30px;line-height:1.65}footer span{white-space:nowrap;font-weight:650}
+@media(max-width:920px){.grid{grid-template-columns:1.36fr 1fr;gap:14px}.panel{padding:21px}.hero{padding:22px 24px}.frame{width:94%}}
+@media(max-width:755px){.grid{grid-template-columns:1fr}.frame{width:91%}.hero{margin:16px 0 14px;align-items:start;flex-direction:column;gap:13px;border-radius:12px}.hero:after{background:linear-gradient(90deg,#0d2234ef 10%,#102738aa 65%,#0b213344)}.choose select{font-size:13px;padding:8px 34px 8px 10px}.brand span{display:none}.brand{font-size:21px;gap:6px}.top{min-height:56px}.top .flex{gap:10px}.panel{border-radius:12px;padding:19px 17px}.plot{margin-top:14px}.top button{font-size:12px}.flag{font-size:11px;padding:2px 6px}.tabs button{padding:4px 9px}.step{margin-top:15px}p{font-size:14px}footer{font-size:12px}.hero p{font-size:13px}.hint{margin:12px 0 0}.over{font-size:12px}}
+@media(max-width:380px){.top button svg{display:none}.brand{font-size:19px}.frame{width:94%}.top .flex{gap:7px}.hero{padding:18px}.plot b{font-size:13px}.tabs button{font-size:12px;padding:4px 7px}}
+</style>
+</head>
+<body>
+<header><div class="frame top">
+<div class="brand">RiftMind<span>赛后复盘</span></div>
+<div class="flex"><span class="flag">模拟战绩</span><button id="reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></svg>重置当前案例</button></div>
+</div></header>
+<main class="frame">
+<section class="hero">
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid slice">
+<defs>
+<radialGradient id="sky" cx=".62" cy=".55" r=".6"><stop stop-color="#ffe7b1"/><stop offset=".32" stop-color="#568994"/><stop offset=".75" stop-color="#203950"/><stop offset="1" stop-color="#152739"/></radialGradient>
+<path id="tree" d="M0 0l-9 29 4-3-10 22 6-2-13 24h44L9 46l6 2L5 26l4 3z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h1200v420H0z"/>
+<g fill="none" stroke="#ffeac1" opacity=".6"><circle cx="760" cy="191" r="134"/><circle cx="760" cy="191" r="140"/><path d="M760 22l15 32-15 32-15-32z"/></g>
+<circle cx="760" cy="191" r="91" fill="#ffebbf"/>
+<path fill="#547884" d="M0 284L390 95l72 100 71-31 42 40 36-15 81 66 49-35 39 21 66-82 20 27 39-51 120 144 175-52v193H0"/>
+<path fill="#2c505e" d="M0 290L278 76l113 78 69-25 89 121 43-22 123 72 109-44 157-163 118 134 101-31v224H0"/>
+<path fill="#163245" d="M0 85l250 135 140-48 79 108 161 42 76 45 136-68 140-38 100-170 118 70v259H0"/>
+<g fill="#0b1e2e"><path d="M0 120l368 148 120 75 113 30 64 47H0zm1200 76-128 41-97 83-91 27-103 73h419z"/><use href="#tree" transform="translate(1040 161) scale(2)"/><use href="#tree" transform="translate(1100 40) scale(3)"/><use href="#tree" transform="translate(978 237) scale(1.5)"/><use href="#tree" x="920" y="290"/><use href="#tree" transform="translate(470 195) scale(2.2)"/><use href="#tree" x="520" y="290"/></g></svg>
+
+<div><div class="region">JP1　/　单双排　·　上路</div><h1 id="hero"></h1><p id="sub"></p></div>
+<div class="choose"><select id="pick" aria-label="切换模拟案例"><option value="0">纳尔 · 首次复盘</option><option value="1">兰博 · 已有三场</option><option value="2">青钢影 · 时间线缺失</option></select></div>
+</section>
+<div class="grid">
+<section class="panel" id="analysis">
+<div class="over"><svg width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg><span id="label"></span></div>
+<h2 id="fact"></h2><p class="why" id="reason"></p>
+<div id="plot" class="plot">
+<div class="flex between"><b>前 10 分钟对位差值</b><div class="tabs" role="group" aria-label="图表指标"><button id="gold" aria-pressed="true">经济差</button><button id="cs" aria-pressed="false">补刀差</button></div></div>
+<div id="chart"></div><small id="caution"></small>
+<details id="source"><summary>核对时间线采样</summary><div id="values"></div></details>
+</div>
+<div id="missing" class="notice hide">本场只有结算数据。暂时无法核对首次阵亡、10 分钟对位差或资源事件，本场没有计入训练。</div>
+</section>
+<section class="panel" id="training">
+<div class="over"><svg width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M5 22V3c4-3 10 3 14 0v11c-5 3-9-3-14 0"/></svg>下局只练一件事</div>
+<h2 id="tip"></h2><p class="why" id="instruction"></p>
+<div class="hint" id="guide"></div>
+<div id="progress"></div>
+<button class="action" id="act"><span id="buttonText"></span><span aria-hidden="true">→</span></button>
+<small id="feedback" role="status" aria-live="polite"></small>
+</section>
+</div>
+<footer><span>交互原型</span>　对局和后续表现均为模拟数据，攻略来自项目内置版本 16.24.1。切换案例可分别体验，刷新后清空进度。不会读取账号、写入画像或调用云端。</footer>
+</main>
+<script>
+// 内嵌 web/src/plan.ts、timeline.ts 的 6.0 规则快照，无外部依赖。
+var Rules = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // <stdin>
+  var stdin_exports = {};
+  __export(stdin_exports, {
+    average: () => average,
+    clock: () => clock,
+    counted: () => counted,
+    deathReview: () => deathReview,
+    formatMetric: () => formatMetric,
+    groups: () => groups,
+    metricNames: () => metricNames,
+    recommend: () => recommend,
+    track: () => track
+  });
+
+  // web/src/plan.ts
+  var positions = {
+    TOP: "上路",
+    JUNGLE: "打野",
+    MIDDLE: "中路",
+    BOTTOM: "下路",
+    UTILITY: "辅助"
+  };
+  var metricNames = {
+    safe: "前 10 分钟零阵亡",
+    gold: "10 分钟对位经济差",
+    cs: "10 分钟对位补刀差",
+    kp: "参团率",
+    ready: "资源争夺前 60 秒零阵亡"
+  };
+  var counted = (metric) => metric === "safe" || metric === "ready";
+  function formatMetric(metric, n) {
+    if (counted(metric)) return n + "/3 场";
+    if (metric === "kp") return n + "%";
+    return (n > 0 ? "+" : "") + n + (metric === "gold" ? " 金" : " 刀");
+  }
+  function valueOfGame(g, m) {
+    if (!g.hasTen && g.gap == null) return null;
+    if (m === "safe") return Number(!g.early);
+    if (m === "ready") return (g.objectives ?? 0) > 0 && typeof g.exposed === "boolean" ? Number(!g.exposed) : null;
+    const n = m === "kp" ? g.kp : m === "cs" ? g.csDiff : g.gap;
+    return n != null && Number.isInteger(n) && (m !== "kp" || n >= 0 && n <= 100) ? n : null;
+  }
+  function average(m, values) {
+    const total = values.reduce((a, b) => a + b, 0);
+    return counted(m) ? total : Math.round(total / values.length);
+  }
+  function groups(rows, champion = "") {
+    const byRole = /* @__PURE__ */ new Map();
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of [...rows].sort((a, b) => b.started - a.started)) {
+      if (champion && row.champion !== champion || !Object.hasOwn(positions, row.role) || row.started <= 0 || seen.has(row.id) || row.gap == null && !row.hasTen) continue;
+      seen.add(row.id);
+      const key = row.champion + "/" + row.role;
+      const group = byRole.get(key) ?? { champion: row.champion, role: row.role, games: [] };
+      group.games.push(row);
+      byRole.set(key, group);
+    }
+    return [...byRole.values()].sort((a, b) => b.games.length - a.games.length);
+  }
+  function baselineFor(group, metric) {
+    const { champion, role } = group;
+    if (role === "UTILITY" && (metric === "cs" || metric === "gold")) return null;
+    const recent = group.games.slice(0, 3).map((g) => valueOfGame(g, metric));
+    if (recent.length < 3 || recent.some((n) => n == null)) return null;
+    return { champion, role, metric, baseline: average(metric, recent) };
+  }
+  function recommend(group) {
+    const safe = baselineFor(group, "safe");
+    if (!safe || safe.baseline < 2) return safe;
+    const ready = baselineFor(group, "ready");
+    if (ready && ready.baseline < 2) return ready;
+    const cs = baselineFor(group, "cs");
+    if (cs && cs.baseline <= -8) return cs;
+    const gold = baselineFor(group, "gold");
+    if (gold && gold.baseline < 0) return gold;
+    const kp = baselineFor(group, "kp");
+    if (kp && kp.baseline < 40) return kp;
+    return safe;
+  }
+  function track(plan, game) {
+    if (plan.results.length >= 3 || game.champion !== plan.champion || game.role !== plan.role || plan.queue && game.queue !== plan.queue || game.started <= plan.start || plan.results.some((r) => r.id === game.id)) return plan;
+    const value = valueOfGame(game, plan.metric);
+    if (value == null) return plan;
+    return { ...plan, results: [...plan.results, { id: game.id, started: game.started, value }].sort((a, b) => a.started - b.started) };
+  }
+  var week = 7 * 24 * 60 * 60 * 1e3;
+
+  // web/src/timeline.ts
+  var clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  function side(e, player, roster) {
+    const team = e.team || roster[e.killer]?.team;
+    const own = roster[player]?.team;
+    return !team || !own ? "归属未知" : team === own ? "我方" : "敌方";
+  }
+  function afterDeath(events, player, roster) {
+    let death = -1;
+    return events.flatMap((e, i) => {
+      if (e.kind === "DEATH") {
+        death = i;
+        return [];
+      }
+      if (death < 0 || side(e, player, roster) !== "敌方") return [];
+      const delay = e.seconds - events[death].seconds;
+      return delay > 0 && delay <= 60 ? [{ death, objective: i, delay }] : [];
+    });
+  }
+  function enemyParticipants(event, player, roster) {
+    const own = roster[player]?.team;
+    return [.../* @__PURE__ */ new Set([event.killer, ...event.assists])].filter((id) => own && roster[id]?.team && roster[id].team !== own);
+  }
+  function deathReview(report, game) {
+    const { events } = report;
+    const count = events.filter((e) => e.kind === "DEATH").length;
+    const complete = count === game.deaths && count === report.deaths.length;
+    const links = complete ? afterDeath(events, game.player, game.roster) : [];
+    const points = report.trend?.length ? report.trend : report.points;
+    const deaths = events.flatMap((event, index) => {
+      if (event.kind !== "DEATH") return [];
+      const enemies = enemyParticipants(event, game.player, game.roster);
+      const objectives = links.filter((link) => link.death === index);
+      const time = event.seconds;
+      const before = points.filter((p) => p.seconds < time && time - p.seconds <= 60).at(-1);
+      const after = points.find((p) => p.seconds > time && p.seconds - time <= 60);
+      const delta = before?.goldDiff != null && after?.goldDiff != null && Math.floor(after.seconds / 60) === Math.floor(before.seconds / 60) + 1 ? after.goldDiff - before.goldDiff : null;
+      const early = time < 600;
+      const advice = objectives.length ? "争夺资源前先确认视野和队友支援距离，落单时保留撤退路线。" : enemies.length >= 2 ? "接战前标记视野外的敌人，确认队友能否跟上，再决定是否交位移。" : early ? game.role === "JUNGLE" ? "进河道或反野前检查相邻两路线权，提前选好撤退方向。" : "换血前检查兵线、双方等级和敌方打野最后出现的位置。" : "进场前确认关键控制技能和自己的退出路线，结束后回看一次进场时机。";
+      return [{ index, time, start: Math.max(0, time - 30), enemies, objectives, before, after, delta, early, advice }];
+    });
+    const priority = deaths.find((d) => d.objectives.length) ?? deaths.find((d) => d.early && d.enemies.length >= 2) ?? deaths[0];
+    return { deaths, complete, priority };
+  }
+  return __toCommonJS(stdin_exports);
+})();
+
+// 仅使用内置的模拟对局。计分与事件定位来自 RiftMind 6.0。
+const {groups,recommend,track,average,formatMetric,metricNames,deathReview,clock,counted} = Rules
+const all = [
+  {id:'Gnar',hero:'纳尔',enemy:'青钢影',initial:1,deaths:[402,970,1527],score:'4 / 3 / 8',duration:'28:14',stage:1,
+   gold:[0,0,5,35,40,55,70,-110,-195,-205,-280],cs:[0,0,0,1,2,3,4,-1,-4,-5,-8],
+   tip:'过河道前，把 E 留给撤退',instruction:'下次准备压线过河道，先找敌方打野的位置。看不到他，就留着 E，别跳上去换血。',
+   base:[true,false,true],next:[false,true,false]},
+  {id:'Rumble',hero:'兰博',enemy:'剑魔',initial:3,deaths:[1016,1473],score:'6 / 2 / 4',duration:'31:28',stage:0,
+   gold:[0,0,15,30,5,-70,-90,-140,-180,-215,-265],cs:[0,0,0,1,0,-3,-4,-7,-10,-12,-14],
+   tip:'回城前，先看下一波兵线',instruction:'计划回城前，先判断兵线会停在哪里。能安全推完再回城，血量危险时优先撤退。',
+   base:[-10,-12,-14],next:[-4,-7,-1]},
+  {id:'Camille',hero:'青钢影',enemy:'贾克斯',initial:3,deaths:[506,765,1101,1434],score:'3 / 4 / 5',duration:'26:45',stage:1,
+   gold:[0,0,20,-10,30,65,30,10,-10,-225,-250],cs:[0,0,1,0,1,3,2,2,1,-2,-4],
+   tip:'对手开反击风暴时，先拉开',instruction:'下一次贾克斯开 E，先找能用钩索离开的墙。回看时检查自己有没有留撤退路线。',
+   base:[true,false,true],next:[true,true,false],missing:true}
+]
+const guides = ["看见钩索挂墙先横走，等她二段起飞再跳兵，落地回头叠三环。","斜着喷火清线，让小兵挡住锁链方向，第一剑出手就侧走。","借兵启动 Q 靠近试探。他开 E 就钩墙拉走，下一轮等他反击风暴没好再换。"]
+const $ = id => document.getElementById(id)
+const signed = n => (n>0?'+':'')+n
+const time = s => clock(s).padStart(5,'0')
+const normal = (d,i,v) => ({id:'demo-'+d.id+'-'+i,started:i,champion:d.id,role:'TOP',queue:420,hasTen:true,
+  early:typeof v==='boolean' ? v : false,csDiff:typeof v==='number' ? v : null,gap:null,multi:0})
+function initialState(d){
+  return {blocked:!!d.missing,saved:false,archive:false,plan:null,notice:'',metric:d.id==='Rumble'?'cs':'gold',
+    rows:d.base.slice(0,d.missing?2:d.initial).map((x,i)=>normal(d,i+1,x))}
+}
+const states=all.map(initialState)
+let at=0
+function suggestion(s){return s.rows.length===3?recommend(groups(s.rows)[0]):null}
+function choose(d,s) {
+  if(s.blocked)return '模拟重新读取时间线'
+  if(s.archive)return '从头体验本案例'
+  if(s.plan?.results.length===3)return '归档本轮'
+  if(s.plan)return '模拟第 '+(s.plan.results.length+1)+' 场训练'
+  if(suggestion(s))return '开始三场训练'
+  return s.saved?'模拟下一场同英雄对局':'保存为下局提醒'
+}
+function advance(d,s){
+  if(s.blocked) {
+    s.blocked=false
+    s.rows=d.base.map((x,i)=>normal(d,i+1,x))
+    s.notice='时间线已补齐。本场和此前两场均可用于计算训练起点。'
+  } else if(s.plan) {
+    if(s.plan.results.length===3) {
+      s.archive=true
+      s.notice='本轮已归档到当前演示。样本仅有两组三场，不能据此判断长期水平。'
+    } else {
+      const i=s.plan.results.length
+      s.plan=track(s.plan,normal(d,5+i,d.next[i]))
+      s.notice=i===2?'三场已记满。只比较这两组三场，不能据此判断长期水平。':'已录入第 '+(i+1)+' 场，等三场打完再比较。'
+    }
+  } else if(s.rows.length===3) {
+    s.plan={...suggestion(s),start:4,queue:420,results:[]}
+    s.notice='起点已锁定。只记录开始后新开的同英雄、同位置单双排。'
+  } else if(!s.saved) {
+    s.saved=true
+    s.notice='提醒已保留在本次演示。下一场先把这一个动作做好。'
+  } else {
+    const i=s.rows.length
+    s.rows.push(normal(d,i+1,d.base[i]))
+    s.notice='第 '+(i+1)+' 场已加入。'+(d.base[i]?'前 10 分钟有阵亡。':'前 10 分钟零阵亡。')
+  }
+}
+const table = (headers,rows)=>`<table><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')}</tbody></table>`
+function eventFor(d) {
+  if(d.deaths[0]>=600)return
+  const events=d.deaths.map((seconds,i)=>({kind:'DEATH',seconds,killer:6,assists:i===0&&d.id==='Gnar'?[7]:[]}))
+  const points=d.gold.map((goldDiff,i)=>({seconds:i*60,goldDiff}))
+  return deathReview({deaths:d.deaths,events,points},{deaths:Number(d.score.split('/')[1]),role:'TOP',player:1,roster:{1:{team:100},6:{team:200},7:{team:200}}}).priority
+}
+function chart(d,metric) {
+  const v=d[metric],isGold=metric==='gold',unit=isGold?'金':'刀'
+  const top=isGold?100:5,bottom=isGold?-300:-15,stride=isGold?100:5
+  const width=Math.max(285,Math.floor($('chart').clientWidth||500)),r=width-22
+  const x=i=>43+i*(r-43)/10,y=t=>32+144*(top-t)/(top-bottom)
+  const path=v.map((val,i)=>(i?'L':'M')+x(i)+' '+y(val)).join(' ')
+  const color=isGold?'#126b66':'#365e92'
+  let html=`<svg role="img" aria-label="对位${isGold?'经济差':'补刀差'}，十分钟时${signed(v[10])}${unit}，下方可展开每分钟采样" viewBox="0 0 ${width} 206"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".15"/><stop offset="1" stop-color="${color}" stop-opacity=".02"/></linearGradient></defs>`
+  for(let tick=bottom;tick<=top;tick+=stride)
+    html+=`<text x="34" y="${y(tick)+4}" text-anchor="end" font-size="11" fill="#566a72">${signed(tick)}</text><path d="M43 ${y(tick)} H${r}" stroke="${tick?'#e2e8e6':'#b0bfbe'}" stroke-dasharray="${tick?'3 4':'none'}"/>`
+  for(let i=0;i<=10;i+=2)html+=`<text x="${x(i)}" y="198" text-anchor="middle" font-size="11" fill="#566a72">${time(i*60)}</text>`
+  html+=`<path d="${path} L${r} 176 H43 Z" fill="url(#shade)"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`
+  v.forEach((n,i)=>{html+=`<circle cx="${x(i)}" cy="${y(n)}" r="${i===10?4.8:3.1}" fill="${color}" stroke="#fff" stroke-width="1.4"/>`})
+  const death=eventFor(d)?.time, pos=death?x(death/60):x(10),tx=Math.min(pos,r-32)
+  const label=death?time(death)+' 阵亡':'10:00 采样'
+  html+=`<path d="M${pos} 23 V176" stroke="#ae432d" stroke-dasharray="4 3"/><text x="${tx}" y="15" text-anchor="middle" font-size="12" font-weight="600" fill="#a73625">${label}</text><text x="${r-7}" y="${y(v[10])-10}" text-anchor="end" font-size="12" font-weight="700" fill="${color}">${signed(v[10])} ${unit}</text></svg>`
+  $('chart').innerHTML=html
+  for(const kind of ['gold','cs'])$(kind).setAttribute('aria-pressed',String(metric===kind))
+}
+function report(d,s){
+  $('hero').innerHTML=`${d.hero} <span>vs</span> ${d.enemy}`
+  $('sub').textContent=`击杀 / 阵亡 / 助攻　${d.score}　 ·　时长 ${d.duration}`
+  $('plot').classList.toggle('hide',s.blocked)
+  $('missing').classList.toggle('hide',!s.blocked)
+  if(s.blocked){
+    $('label').textContent='结算可用 · 时间线缺失'
+    $('fact').textContent='这局还不能定位失误'
+    $('reason').textContent='结算显示你阵亡了 4 次，缺少事件时间，无法判断是否发生在前 10 分钟。'
+    $('chart').innerHTML=''
+    $('values').innerHTML=''
+    return
+  }
+  const e=eventFor(d)
+  $('label').textContent=e?`优先回看　${time(e.start)} – ${time(e.time)}`:'优先回看　05:00 – 10:00'
+  $('fact').textContent=e?`${time(e.time)} 阵亡，${e.enemies.length} 名敌方英雄参与`:`10 分钟时，对位少了 ${Math.abs(d.cs[10])} 刀`
+  $('reason').textContent=e?`${time(e.before.seconds)} 的对位经济差为 ${signed(e.before.goldDiff)} 金，${time(e.after.seconds)} 为 ${signed(e.after.goldDiff)} 金。回看阵亡前 30 秒，检查当时有没有安全的退路。`:
+    `5 分钟时落后 ${Math.abs(d.cs[5])} 刀，随后 5 分钟差距扩大了 ${Math.abs(d.cs[10]-d.cs[5])} 刀。请在录像里核对这段时间回城和支援时的兵线。`
+  chart(d,s.metric)
+  $('caution').textContent='差值按本人减敌方同位置玩家计算。'+(e?'两次采样之间的变化还受其他事件影响，不能全部归因于这次阵亡。':'补刀包含野怪。仅凭差值无法断定漏刀是回城造成的。')
+  $('values').innerHTML=table(['示例采样','对位经济差','对位补刀差'],d.cs.map((n,i)=>[time(i*60),signed(d.gold[i])+' 金',signed(n)+' 刀']))
+}
+function progressHTML(d,s) {
+  if(s.blocked)return '<div class="step"><b>训练进度保持不变</b><small>重试成功后再核对本场。已有两场可用记录。</small></div>'
+  const p=s.plan,base=suggestion(s),n=p?p.results.length:s.rows.length
+  const metric=p?.metric||base?.metric||'safe'
+  const display=x=>counted(metric)?(x?'零阵亡':'有阵亡'):formatMetric(metric,x)
+  const label=p?(s.archive?'本轮已归档':n===3?'训练完成':'三场训练'):base?'已建立训练起点':'同英雄、同位置样本'
+  let body=`<div class="step"><div class="flex between"><b>${label}</b><strong>${n} / 3</strong></div><div class="progress">${[0,1,2].map(i=>`<i class="${i<n?'full':''}"></i>`).join('')}</div>`
+  if(!base) return body+`<small>这局可以先练。再积累 ${3-n} 场同英雄、同位置的单双排，就能建立训练起点。</small></div>`
+  const baseline=formatMetric(metric,base.baseline)
+  body+=`<b>${metricNames[metric]}</b>`
+  if(p&&n===3) {
+    const value=average(metric,p.results.map(r=>r.value))
+    const delta=value-base.baseline,summary=delta===0?'两组三场结果持平。下一轮先检查动作有没有做到。':
+      counted(metric)?`前 10 分钟零阵亡的对局${delta>0?'多':'少'}了 ${Math.abs(delta)} 场。`:`10 分钟平均补刀差${delta>0?'改善':'下降'}了 ${Math.abs(delta)} 刀。`
+    body+=`<div class="compare"><div>训练前<b>${baseline}</b></div>→<div>训练后<b>${formatMetric(metric,value)}</b></div></div><p>${summary}</p>`
+  } else {
+    body+=`<small>训练前 · ${baseline}　${!p?'接下来只看新开的三场。':'本轮只计入新对局。'}</small>`
+  }
+  body+=table(['场次','训练前','训练后'],s.rows.map((row,i)=>['第 '+(i+1)+' 场',display(counted(metric)?Number(!row.early):row.csDiff),p?.results[i]?display(p.results[i].value):'—']))
+  return body+'</div>'
+}
+function update(){
+  const d=all[at],s=states[at]
+  $('tip').textContent=s.blocked?'先看对线备忘':d.tip
+  $('instruction').textContent=s.blocked?'在时间线恢复前，先参考同一对位的攻略。这条建议没有用到本局经过。':d.instruction
+  $('guide').innerHTML=`<b>对线攻略　·　${d.stage?'三级后':'开局'}　·　16.24.1</b>${guides[at]}`
+  $('progress').innerHTML=progressHTML(d,s)
+  $('buttonText').textContent=choose(d,s)
+  $('feedback').textContent=s.notice
+}
+function render(){
+  $('source').open=false
+  report(all[at],states[at])
+  update()
+}
+$('pick').onchange=()=>{at=Number($('pick').value);render()}
+$('reset').onclick=()=>{states[at]=initialState(all[at]);render()}
+$('act').onclick=()=>{
+  if(states[at].archive){$('reset').onclick();return}
+  const s=states[at],reload=s.blocked
+  advance(all[at],s)
+  if(reload)report(all[at],s)
+  update()
+}
+for(const m of ['cs','gold'])$(m).onclick=()=>{states[at].metric=m;chart(all[at],m)}
+window.addEventListener('resize',()=>{if(!states[at].blocked)chart(all[at],states[at].metric)})
+$('pick').value='0'
+render()
+
+</script>
+</body></html>
