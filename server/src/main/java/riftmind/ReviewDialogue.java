@@ -68,7 +68,7 @@ public class ReviewDialogue {
         var match=MATCH.matcher(q);
         while (match.find()) if (number(match.group(1))!=query.number()) return stop("请先切换到要追问的场次。");
         var catalog=store.current();
-        var hero=catalog.snapshot().heroes().stream().filter(h->h.id().equals(ReviewAgent.id(game))).findFirst().orElse(null);
+        var hero=catalog.snapshot().heroes().stream().filter(h->h.id().equals(ReviewSelection.id(game))).findFirst().orElse(null);
         if (hero==null) return stop("图鉴中没有这位英雄。");
         MatchReview review;
         try { review=riot.review(new RiotHistory.ReviewQuery(game.id(),game.player(),game.rival())); }

@@ -46,8 +46,8 @@ final class ReviewAgentTest {
         return new Game(id,100,1500,420,champion,"","JUNGLE",win,2,1,3,180,1,6,11,Map.of());
     }
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
-        assertTrue(ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
-        assertEquals(List.of("时间线"),ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
+        assertTrue(ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
+        assertEquals(List.of("时间线"),ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
         archive();
         var suite=ReviewEvaluation.checks();
         assertEquals(12,suite.size());
@@ -72,6 +72,13 @@ final class ReviewAgentTest {
                     List.of(new MatchReview.Point(600,3000,60,50,-350,null)),List.of(331),List.of());
             }
         };
+        var selectionEvents=new ArrayList<String>();
+        var rejected=ReviewSelection.select(new ReviewAgent.Query("secret","纳尔为什么输"),
+            riot,store,(type,data)->selectionEvents.add(type));
+        assertTrue(rejected.isEmpty());
+        assertEquals(List.of("step","facts","error"),selectionEvents);
+        assertEquals(0,reads.get());
+
         var calls=new AtomicInteger();
         var cloud=new DeepSeek(store,knowledge,body->{
             assertFalse(body.contains("JP1_") || body.contains("secret") || (calls.get()<2 && body.contains("纳尔")));
@@ -84,6 +91,7 @@ final class ReviewAgentTest {
         });
         var agent=new ReviewAgent(riot,store,knowledge,cloud);
         var out=new ByteArrayOutputStream();
+        new ReviewAgent(riot,store,knowledge,cloud).run(new ReviewAgent.Query("secret","纳尔为什么输"),new Sse(out));
         agent.run(new ReviewAgent.Query("expired","为什么输"),new Sse(out));
         agent.run(new ReviewAgent.Query("secret","兰博怎么输的"),new Sse(out));
         assertEquals(0,calls.get());
@@ -123,8 +131,8 @@ final class ReviewAgentTest {
     }
 
     private static void lossCoverage(CatalogStore store,Knowledge knowledge) throws Exception {
-        assertFalse(ReviewAgent.lossQuestion("我为什么输出这么低"));
-        assertFalse(ReviewAgent.lossQuestion("胜负对比，负局有何区别"));
+        assertFalse(ReviewSelection.lossQuestion("我为什么输出这么低"));
+        assertFalse(ReviewSelection.lossQuestion("胜负对比，负局有何区别"));
         var reads=new ArrayList<String>();
         var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) {
@@ -257,7 +265,7 @@ final class ReviewAgentTest {
             new MatchReview.Event(660,"DRAGON",1,0,List.of(),null,null),
             new MatchReview.Event(915,"RIFTHERALD",6,200,List.of(),null,null),
             new MatchReview.Event(990,"HORDE",0,0,List.of(),null,null)));
-        assertEquals(new ReviewAgent.Observation(false,100,0,-8,2,1,true),ReviewAgent.observe(g,evidence));
+        assertEquals(new ReviewAgent.Observation(false,100,0,-8,2,1,true),ReviewEvidence.observe(g,evidence));
         assertTrue(new ReviewMemory.Training("Gnar","TOP","cs",-8,3,0).valid());
         assertTrue(new ReviewMemory.Training("Gnar","TOP","ready",1,3,3).valid());
         assertFalse(new ReviewMemory.Training("Gnar","TOP","kp",101,3,100).valid());
@@ -265,9 +273,9 @@ final class ReviewAgentTest {
         var win=sample("JP1_2",true,0);
         var loss=sample("JP1_3",false,6);
         var other=sample("JP1_4",true,3);
-        assertEquals(List.of(loss,win),ReviewAgent.focus(List.of(loss,sample("JP1_5",false,4),win),true));
+        assertEquals(List.of(loss,win),ReviewSelection.focus(List.of(loss,sample("JP1_5",false,4),win),true));
         for (var invalid:List.of("仅第3场有记录","{\"choice\":-1}","{\"choice\":3}","{\"choice\":1.2}","{\"choice\":\"1\"}"))
-            assertEquals(0,ReviewAgent.choice(invalid,2));
+            assertEquals(0,ReviewTraining.choice(invalid,2));
         var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) {
                 return List.of(game("JP1_1","LeeSin",false),win,loss,other);
@@ -304,9 +312,9 @@ final class ReviewAgentTest {
         assertEquals(new ReviewAgent.Observation(false,411,0,null,0,0,false),report.rows().get(0).sample());
         assertEquals(new ReviewAgent.Observation(true,-390,0,null,0,0,false),report.rows().get(1).sample());
         assertNull(report.rows().get(2).sample());
-        assertNull(ReviewAgent.observe(loss,new MatchReview(
+        assertNull(ReviewEvidence.observe(loss,new MatchReview(
             List.of(new MatchReview.Point(600,3000,60,50,-390,null)),List.of(),List.of())));
-        assertNull(ReviewAgent.observe(win,new MatchReview(List.of(),List.of(),List.of())));
+        assertNull(ReviewEvidence.observe(win,new MatchReview(List.of(),List.of(),List.of())));
         var agent=new ReviewAgent(riot,store,knowledge,cloud);
         for (var invalid:List.of(new ReviewAgent.Memory("Gnar","TOP",3,2,3,-100),
                 new ReviewAgent.Memory("XinZhao","TOP",3,2,3,-100),

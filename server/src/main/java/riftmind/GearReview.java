@@ -39,7 +39,7 @@ record GearReview(String lineup,String inventory,String overlap,String pressure,
         String inventory=held.stream().map(i->item(catalog,i)).collect(Collectors.joining("、"));
         if (inventory.isEmpty()) inventory=missing?"数据缺失":"六格均为空";
         else if (missing) inventory+="（部分槽位缺失）";
-        var build=catalog.hero(ReviewAgent.id(game)).build();
+        var build=catalog.hero(ReviewSelection.id(game)).build();
         String overlap="";
         if (build!=null && !held.isEmpty()) {
             var shared=build.items().stream().distinct().filter(held::contains)

@@ -20,15 +20,15 @@ final class ReviewEvaluation {
     }
     private void run() {
         var allowed=List.of("时间线","胜负对比");
-        check("工具规划","保留顺序并去重",()->ReviewAgent.parsePlan("{\"tools\":[\"时间线\",\"时间线\",\"英雄攻略\"]}")
+        check("工具规划","保留顺序并去重",()->ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"时间线\",\"英雄攻略\"]}")
             .equals(List.of("时间线","英雄攻略")));
-        check("工具规划","拒绝未注册工具",()->ReviewAgent.parsePlan("{\"tools\":[\"写入\"]}").isEmpty());
+        check("工具规划","拒绝未注册工具",()->ReviewPlanner.parsePlan("{\"tools\":[\"写入\"]}").isEmpty());
         check("工具规划","允许当前动作",()->ReviewTools.decision("{\"action\":\"时间线\"}",allowed).equals("时间线"));
         check("工具规划","拒绝提前结束",()->ReviewTools.decision("{\"action\":\"结束\"}",allowed).isEmpty());
         check("工具规划","拒绝附加参数",()->ReviewTools.decision("{\"action\":\"时间线\",\"id\":1}",allowed).isEmpty());
-        check("练习选择","接受最后一项",()->ReviewAgent.choice("{\"choice\":3}",3)==3);
-        check("练习选择","越界时回退",()->ReviewAgent.choice("{\"choice\":4}",3)==0);
-        check("练习选择","文本编号回退",()->ReviewAgent.choice("{\"choice\":\"2\"}",3)==0);
+        check("练习选择","接受最后一项",()->ReviewTraining.choice("{\"choice\":3}",3)==3);
+        check("练习选择","越界时回退",()->ReviewTraining.choice("{\"choice\":4}",3)==0);
+        check("练习选择","文本编号回退",()->ReviewTraining.choice("{\"choice\":\"2\"}",3)==0);
 
         var game=new RiotHistory.Game("fixture",1,1500,420,"XinZhao","","JUNGLE",false,2,0,1,150,1,6,11,Map.of());
         var first=new MatchReview.Event(430,"DRAGON",1,100,List.of(),null,null);

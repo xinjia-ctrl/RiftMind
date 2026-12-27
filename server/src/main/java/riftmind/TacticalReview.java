@@ -71,7 +71,7 @@ final class TacticalReview {
 
     static Card retrieve(CoachTools tools,Catalog catalog,Game game,int number,MatchReview review,
                          String question,ReviewAgent.Memory memory) {
-        String id=ReviewAgent.id(game);
+        String id=ReviewSelection.id(game);
         String hero=catalog.hero(id).name();
         String q=Knowledge.normalize(question);
         String loss=review==null?"":drop(review);
@@ -114,7 +114,7 @@ final class TacticalReview {
             default -> useMemory?"下局前 10 分钟每次过河前检查退路，记录能否零阵亡。":
                 "下局选一次交手，核对是否执行了攻略里的核心动作。";
         };
-        if (ReviewAgent.lossQuestion(question) && !gearQuestion && !useMemory && !"连招".equals(kind)) {
+        if (ReviewSelection.lossQuestion(question) && !gearQuestion && !useMemory && !"连招".equals(kind)) {
             if (!resource.isEmpty()) task="下局前两次争夺中立资源时，若队友未到就不单独进河道。记录独自先手次数，目标 0 次。";
             else if (!loss.isEmpty()) task="下局前两次离开当前发育区域支援时，各记录一次出发和返回时的补刀差，比较哪次损失更大。";
             else if (died) task="下局前两次主动接战前数双方能到场的人，己方少人就后撤。复盘时统计少打多先手次数，目标 0 次。";
