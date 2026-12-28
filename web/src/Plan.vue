@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,trainingActionsFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
@@ -18,6 +18,7 @@ const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
 const profile=computed(()=>performance(group.value?.games??[]))
 const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
+const trainingProfile=computed(()=>group.value?trainingProfileFor(props.history,group.value.champion,group.value.role):[])
 const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(props.history,group.value.champion,group.value.role):[])
 const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
 const focusDecision=computed(()=>group.value?trainingFocus(group.value,props.history):undefined)
@@ -121,9 +122,20 @@ defineExpose({selectRole})
     <p v-else>还需加入 {{3-(group?.games.length??0)}} 场{{group?label(group):'同英雄、同位置'}}且有 10 分钟数据的对局，才能生成计划。</p>
     <details v-if="history.length">
       <summary>已完成的训练 · {{history.length}} 轮</summary>
+      <div v-if="trainingProfile.length" class="longitudinal">
+        <b>{{selectedLabel}} · 长期训练画像</b>
+        <small>只分析已完成的三场训练。至少积累三轮才判断趋势；每项指标独立比较，不混合不同单位。结论描述训练前后变化，不代表训练导致变化。</small>
+        <div v-for="item in trainingProfile" :key="item.metric" class="trend-row">
+          <span>{{metricNames[item.metric]}}</span>
+          <strong>{{item.status==='needs_attention'?'反复下降':item.status==='improving'?'近期改善':item.status==='stable'?'近期稳定':item.status==='fluctuating'?'表现波动':'继续积累数据'}}</strong>
+          <small>{{item.rounds}} 轮 · 改善 {{item.improved}} · 持平 {{item.unchanged}} · 下降 {{item.declined}}</small>
+          <small v-if="item.rounds>=3">最近三轮平均变化 {{formatMetric(item.metric,item.recentDelta)}} · 全部轮次平均变化 {{formatMetric(item.metric,item.averageDelta)}}</small>
+          <small v-else>还需 {{3-item.rounds}} 轮完整训练，才显示趋势判断。</small>
+        </div>
+      </div>
       <div v-if="trend.length" class="longitudinal">
         <b>{{selectedLabel}} · 跨轮表现</b>
-        <small>只合并同英雄、同位置、同指标且完整完成的三场计划。每轮等权统计；改善表示指标数值向好，不代表训练造成了变化。</small>
+        <small>只合并当前保留历史中同英雄、同位置、同指标且完整完成的三场计划。每轮等权统计；改善表示指标数值向好，不代表训练造成了变化。</small>
         <div v-for="item in trend" :key="item.metric" class="trend-row">
           <span>{{metricNames[item.metric]}}</span>
           <strong v-if="counted(item.metric)">{{item.before.toFixed(1)}}/3 → {{item.after.toFixed(1)}}/3</strong>
