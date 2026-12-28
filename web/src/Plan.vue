@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,recommend,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
@@ -18,6 +18,7 @@ const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
 const profile=computed(()=>performance(group.value?.games??[]))
 const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
+const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(props.history,group.value.champion,group.value.role):[])
 const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
 const suggestion=computed(()=>group.value && recommend(group.value))
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
@@ -111,6 +112,22 @@ defineExpose({selectRole})
         </div>
       </div>
       <p v-else>当前英雄与位置还没有完成过训练计划。</p>
+      <div v-if="recommendationOutcomes.length" class="longitudinal">
+        <b>复盘建议效果记录</b>
+        <small>只统计关联了复盘建议且完成三场的训练轮次；按建议主题和指标分别汇总。改善次数是训练前后观察结果，不代表建议造成了变化。</small>
+        <div v-for="item in recommendationOutcomes" :key="item.topic+'/'+item.metric" class="trend-row">
+          <span>{{item.topic}} · {{metricNames[item.metric]}}</span>
+          <strong>{{item.improved}} 改善 / {{item.unchanged}} 持平 / {{item.declined}} 下降</strong>
+          <small>{{item.rounds}} 轮 · 平均变化 {{formatMetric(item.metric,item.averageDelta)}}</small>
+          <small v-if="item.recommendations">
+            {{item.feedbackRecommendations}} / {{item.recommendations}} 条建议有自评快照 ·
+            {{item.executionRate==null?'暂无执行率':'自评执行率 '+item.executionRate+'%'}}
+            （{{item.executed}} / {{item.attempts}} 次）
+          </small>
+          <small v-else>尚无可用的执行反馈快照</small>
+          <small v-if="item.rounds<3">样本较少，仅供个人回顾，不作建议优劣判断。</small>
+        </div>
+      </div>
       <details>
         <summary>查看每轮记录</summary>
         <div v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start" class="history-row">
