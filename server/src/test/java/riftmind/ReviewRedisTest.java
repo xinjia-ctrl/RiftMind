@@ -83,6 +83,18 @@ public class ReviewRedisTest {
             assertEquals("cancelled",result.state());
             assertEquals(1,result.next());
         }
+        var heartbeat=task("续期阈值");
+        String id=heartbeat.id().toString();
+        a.transition("submit",id,"snapshot",ReviewRedis.JSON.writeValueAsString(heartbeat.query()),"30000");
+        assertEquals(id,a.transition("claim","","holder","10000","").get(0));
+        assertEquals(List.of("ok"),a.transition("renew",id,"holder","10000",""));
+        assertTrue(b.transition("renew",id,"other","10000","").isEmpty());
+        // A longer requested lease puts the current TTL below threshold without sleeping.
+        assertEquals(List.of("extended"),a.transition("renew",id,"holder","20000",""));
+        assertEquals(List.of("ok"),a.transition("renew",id,"holder","20000",""));
+        b.transition("cancel",id,"","0","");
+        assertTrue(a.transition("renew",id,"holder","20000","").isEmpty());
+
         var pending=task("重启前排队");
         var abandoned=task("执行节点失联");
         for(var task:List.of(abandoned,pending))

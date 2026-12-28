@@ -18,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class ReviewRedis implements DisposableBean {
     static final JsonMapper JSON=JsonMapper.builder().build();
     private final String script=new ClassPathResource("review-jobs.lua").getContentAsString(StandardCharsets.UTF_8);
+    private final String digest;
     private final RedisClient client;
     private final StatefulRedisConnection<String,String> connection;
     private final String prefix;
@@ -31,11 +32,21 @@ final class ReviewRedis implements DisposableBean {
         if (!password.isBlank()) uri.withPassword(password.toCharArray());
         client=RedisClient.create(uri.build());
         client.setOptions(ClientOptions.builder().disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS).build());
-        try { connection=client.connect(); }
+        try {
+            connection=client.connect();
+            digest=connection.sync().digest(script);
+        }
         catch (RuntimeException e) { client.shutdown(); throw e; }
     }
     List<String> transition(String op,String id,String token,String input,String extra) {
-        return connection.sync().eval(script,ScriptOutputType.MULTI,new String[]{prefix},op,id,token,input,extra);
+        var commands=connection.sync();
+        String[] keys={prefix}, args={op,id,token,input,extra};
+        try {
+            return commands.evalsha(digest,ScriptOutputType.MULTI,keys,args);
+        } catch (RedisNoScriptException missing) {
+            // Only NOSCRIPT guarantees the transition has not run. Never replay a timeout.
+            return commands.eval(script,ScriptOutputType.MULTI,keys,args);
+        }
     }
     void cache(String id,List<RiotHistory.Game> games) {
         connection.sync().setex(prefix+"snapshot:"+id,600,JSON.writeValueAsString(games));

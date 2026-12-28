@@ -40,7 +40,12 @@ local k=key(id)
 local s=state(id)
 if op=='renew' or op=='emit' then
   if s~='running' or redis.call('GET',lease)~=token or redis.call('HGET',k,'owner')~=token then return {} end
-  if op=='renew' then redis.call('PEXPIRE',lease,input)
+  if op=='renew' then
+    -- Poll cancellation frequently, but only extend after 30% of the lease has elapsed.
+    if redis.call('PTTL',lease) <= tonumber(input)*0.7 then
+      redis.call('PEXPIRE',lease,input)
+      return {'extended'}
+    end
   else append(id,extra,input) end
   return {'ok'}
 end

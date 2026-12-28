@@ -23,7 +23,66 @@ final class ReviewJobsTest {
     private static void status(int status,Runnable call) {
         assertEquals(status,assertThrows(ResponseStatusException.class,call::run).getStatusCode().value());
     }
+    private static void lostLease(boolean disconnected) throws Exception {
+        var entered=new CountDownLatch(1);
+        var interrupted=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var lateWriteRejected=new CountDownLatch(1);
+        var next=new CountDownLatch(1);
+        var claims=new AtomicInteger();
+        var renewals=new AtomicInteger();
+        var writes=new AtomicInteger();
+        var query=ReviewRedis.JSON.writeValueAsString(task("慢请求").query());
+        DistributedReviews.Transitions redis=(op,id,token,input,extra)->switch(op) {
+            case "claim" -> List.of("job-"+claims.incrementAndGet(),query);
+            case "renew" -> {
+                renewals.incrementAndGet();
+                if (disconnected) throw new IllegalStateException("连接中断");
+                yield List.of();
+            }
+            case "emit" -> { writes.incrementAndGet(); yield List.of("ok"); }
+            default -> throw new AssertionError(op);
+        };
+        try (var queue=new DistributedReviews(redis,(request,out)->{
+            if (entered.getCount()==0) {
+                out.emit("done","第二个任务");
+                next.countDown();
+                return;
+            }
+            entered.countDown();
+            try { release.await(); }
+            catch (InterruptedException slowClient) {
+                interrupted.countDown();
+                try { release.await(5,TimeUnit.SECONDS); }
+                catch (InterruptedException shutdown) { return; }
+            }
+            assertThrows(java.io.InterruptedIOException.class,()->out.emit("done","过期结果"));
+            lateWriteRejected.countDown();
+        })) {
+            queue.tick();
+            assertTrue(entered.await(2,TimeUnit.SECONDS));
+            queue.tick();
+            assertTrue(interrupted.await(2,TimeUnit.SECONDS));
+            queue.tick();
+            assertEquals(1,claims.get(),"旧线程未退出时不应领取新任务");
+            assertEquals(1,renewals.get(),"失效任务不能再次续期");
+            release.countDown();
+            assertTrue(lateWriteRejected.await(2,TimeUnit.SECONDS));
+            assertEquals(0,writes.get());
+            long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+            while (claims.get()==1 && System.nanoTime()<end) {
+                queue.tick();
+                Thread.sleep(2);
+            }
+            assertTrue(next.await(2,TimeUnit.SECONDS));
+            assertEquals(2,claims.get());
+            assertEquals(1,writes.get());
+        } finally { release.countDown(); }
+    }
+
     static void run() throws Exception {
+        lostLease(false);
+        lostLease(true);
         var calls=new AtomicInteger();
         var started=new CountDownLatch(1);
         var gate=new CountDownLatch(1);

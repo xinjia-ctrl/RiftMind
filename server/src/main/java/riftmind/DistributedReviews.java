@@ -10,7 +10,11 @@ import static riftmind.ReviewRedis.JSON;
 
 /** One local consumer per instance. Redis grants a single renewable lease per namespace. */
 final class DistributedReviews implements ReviewQueue {
-    private final ReviewRedis redis;
+    @FunctionalInterface
+    interface Transitions {
+        List<String> transition(String op,String id,String token,String input,String extra);
+    }
+    private final Transitions redis;
     private final Runner runner;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService clock=Executors.newSingleThreadScheduledExecutor();
@@ -19,9 +23,13 @@ final class DistributedReviews implements ReviewQueue {
     private Future<?> work;
 
     DistributedReviews(ReviewRedis redis,Runner runner) {
+        this(redis::transition,runner);
+        clock.scheduleWithFixedDelay(this::tick,0,750,TimeUnit.MILLISECONDS);
+    }
+
+    DistributedReviews(Transitions redis,Runner runner) {
         this.redis=redis;
         this.runner=runner;
-        clock.scheduleWithFixedDelay(this::tick,0,750,TimeUnit.MILLISECONDS);
     }
     @Override public String mode() { return "redis"; }
     @Override public Page submit(Submit request,long deadlineMs) {
@@ -41,11 +49,11 @@ final class DistributedReviews implements ReviewQueue {
         } catch (ResponseStatusException e) { throw e; }
         catch (RuntimeException e) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE); }
     }
-    private synchronized void tick() {
+    synchronized void tick() {
         if (clock.isShutdown()) return;
         try {
             if (work!=null && !work.isDone()) {
-                if (!active.finished && redis.transition("renew",active.id,active.token,LEASE,"").isEmpty()) interrupt();
+                if (!active.finished && !active.lost && redis.transition("renew",active.id,active.token,LEASE,"").isEmpty()) interrupt();
                 return;
             }
             var token=UUID.randomUUID().toString();
@@ -61,13 +69,20 @@ final class DistributedReviews implements ReviewQueue {
     }
     private void interrupt() {
         if (work!=null && !work.isDone() && !active.finished) {
-            active.lost=true;
-            work.cancel(true);
+            // Future.cancel reports done even if the model client ignores interruption.
+            // Keep the Future live until the worker has actually left the task.
+            active.stop();
         }
     }
     private final class Active implements EventSink {
         final String id,token;
         volatile boolean lost,finished;
+        private Thread executing;
+
+        synchronized void stop() {
+            lost=true;
+            if (executing!=null) executing.interrupt();
+        }
         Active(String id,String token) { this.id=id; this.token=token; }
         public boolean interrupted() { return lost; }
         public void emit(String type,Object data) throws IOException {
@@ -83,9 +98,14 @@ final class DistributedReviews implements ReviewQueue {
             throw new InterruptedIOException();
         }
         void run(String query) {
+            synchronized (this) {
+                if (lost) return;
+                executing=Thread.currentThread();
+            }
             try { runner.run(JSON.readValue(query,ReviewAgent.Query.class),this); }
             catch (IOException | RuntimeException ignored) { /* no exception details in shared results */ }
             finally {
+                synchronized (this) { executing=null; }
                 if (!finished && !lost) {
                     try { emit("error","复盘中断，未自动重试模型请求。"); }
                     catch (IOException ignored) { /* lease expiry resolves the receipt */ }
