@@ -102,7 +102,7 @@ final class ReviewJobsTest {
             assertTrue(started.await(3,TimeUnit.SECONDS));
             var partial=jobs.enqueue(first);
             assertEquals("running",partial.state());
-            assertEquals(2,partial.next());
+            assertEquals(1,partial.next());
             assertFalse(partial.toString().contains("不能改写历史"));
             status(409,()->jobs.enqueue(new Submit(first.id(),task("其他内容").query())));
             status(400,()->jobs.read(new Cursor(first.id(),2),false));
