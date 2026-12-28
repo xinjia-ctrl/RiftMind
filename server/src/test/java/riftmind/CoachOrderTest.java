@@ -50,6 +50,14 @@ final class CoachOrderTest {
         assertEquals(byAlly.values().stream().filter(set->set.size()>=2).count(),prefix.ok);assertEquals(prefix.ok,suffix.ok);
         checkStream(store,knowledge);
         checkEvidence(store,knowledge);
+        var coach=new Coach(store,knowledge,null);
+        var cases=java.nio.file.Files.readAllLines(java.nio.file.Path.of("../knowledge/evidence.tsv"));
+        for (String row:cases) {
+            var pair=row.split("\t");
+            ask(coach,pair[0],false);
+            assertEquals(pair[1],coach.metrics().recent().get(0).outcome(),pair[0]);
+        }
+        System.out.println("证据分类通过 "+cases.size()+" 条");
     }
 
     private static void checkEvidence(CatalogStore store,Knowledge knowledge) throws IOException {

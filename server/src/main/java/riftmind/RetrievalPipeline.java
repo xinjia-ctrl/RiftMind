@@ -39,7 +39,15 @@ final class RetrievalPipeline {
     static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount,GuideReranker reranker) {
         var run=new RetrievalPipeline(candidates,rankings,normalizedQuery,heroCount);
         for (var step:STEPS) step.apply(run);
-        if (reranker!=null) run.candidates=reranker.rank(normalizedQuery,run.candidates);
+        if (reranker!=null) {
+            // Keep explicit stage and topic matches above generic fallback guides.
+            var ordered=reranker.rank(normalizedQuery,run.candidates);
+            if (!ordered.equals(run.candidates)) {
+                run.candidates=ordered.stream()
+                    .sorted(Comparator.comparingDouble((Doc d)->GuideRanking.boost(d,normalizedQuery,heroCount>=2).weight()).reversed())
+                    .toList();
+            }
+        }
         run.candidates=run.candidates.stream().limit(6).toList();
         return run.explain();
     }

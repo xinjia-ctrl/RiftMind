@@ -4,7 +4,11 @@ cd "$(dirname "$0")"
 root="$PWD"
 cache="$root/.knowledge"
 mkdir -p "$cache/model"
-if [[ -z "${RIFTMIND_PG_URL:-}" ]]; then
+if [[ "${1:-}" == --rerank ]]; then
+  shift
+  unset RIFTMIND_PG_URL
+  export RIFTMIND_RERANK_PORT=18166
+elif [[ -z "${RIFTMIND_PG_URL:-}" ]]; then
   if ! docker info >/dev/null 2>&1; then
     echo '请启动 Docker Desktop，或用 start.command 进行关键词检索。'
     exit 1
