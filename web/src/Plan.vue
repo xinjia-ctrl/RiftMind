@@ -5,8 +5,9 @@ import {hero} from './data'
 import {groups,positions,recommend,actionFor,formatMetric,metricNames,
   baselineFor,performance,startPlan,average,completedTrend,counted,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
+import type {Goal} from './training'
 
-const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number}>()
+const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number;goals:Goal[]}>()
 const emit=defineEmits<{start:[request:Plan];end:[expected:Plan]}>()
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
@@ -26,7 +27,11 @@ const compare=(p:Plan)=>after(p)>p.baseline?'提高':after(p)===p.baseline?'持�
 function start() {
   if(!current.value || !group.value || props.plan) return
   const next=startPlan(group.value,current.value.metric,props.queue,Date.now())
-  if(next) emit('start',next)
+  if(next) {
+    const linked=props.goals.find(g=>g.source==='review' && !g.done &&
+      g.ally===next.champion && g.role===next.role && g.metric===next.metric)
+    emit('start',{...next,...(linked?{recommendation:{id:linked.id,topic:linked.topic,text:linked.text}}:{})})
+  }
 }
 function end() {
   const p=props.plan
@@ -74,6 +79,10 @@ defineExpose({selectRole})
       <small>{{plan?(plan.results.length===3?'本轮已完成':'训练进行中'):custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
       <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
       <p>{{actionFor(current.metric,current.role)}}</p>
+      <div v-if="current.recommendation" class="linked-recommendation">
+        <small>本轮关联复盘建议 · {{current.recommendation.topic}}</small>
+        <p>{{current.recommendation.text}}</p>
+      </div>
       <template v-if="plan">
         <TrainingComparison :plan="plan"/>
         <small v-if="plan.results.length<3">只计入计划开始后新开的同英雄、同位置、符合计划模式且指标有效的对局。打完后更新战绩，再将新对局加入画像。</small>
@@ -102,7 +111,10 @@ defineExpose({selectRole})
       <p v-else>当前英雄与位置还没有完成过训练计划。</p>
       <details>
         <summary>查看每轮记录</summary>
-        <p v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start">{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+        <div v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start" class="history-row">
+          <p>{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+          <small v-if="h.recommendation">关联建议 · {{h.recommendation.topic}}：{{h.recommendation.text}}</small>
+        </div>
       </details>
     </details>
   </section>
@@ -125,5 +137,9 @@ summary{cursor:pointer;color:var(--red)}
 .trend-row strong{font-variant-numeric:tabular-nums}
 .trend-row small{grid-column:1/-1}
 .practice button{margin:8px 12px 6px 0}
+.linked-recommendation{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
+.linked-recommendation p{margin:4px 0}
+.history-row{padding:8px 0;border-top:1px solid var(--line)}
+.history-row p{margin:2px 0}
 @media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles>*{padding:8px}}
 </style>
