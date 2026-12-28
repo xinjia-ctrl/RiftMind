@@ -179,6 +179,48 @@ export function completedTrend(history:Plan[],champion:string,role:string):Train
   }).sort((a,b)=>b.rounds-a.rounds)
 }
 
+
+export type RecommendationOutcome = {
+  topic:string; metric:Metric; rounds:number; improved:number; unchanged:number; declined:number;
+  averageDelta:number; recommendations:number; feedbackRecommendations:number;
+  attempts:number; executed:number; executionRate:number|null
+}
+
+/** Descriptive outcomes for recommendation-linked rounds, scoped to one champion and role. */
+export function recommendationOutcomesFor(history:Plan[],champion:string,role:string):RecommendationOutcome[] {
+  const grouped=new Map<string,{topic:string;metric:Metric;deltas:number[];latestFeedback:Map<string,{attempts:number;executed:number;capturedAt:number}>}>()
+  for(const plan of history){
+    const recommendation=plan.recommendation
+    if(plan.champion!==champion || plan.role!==role || plan.results.length!==3 || !recommendation) continue
+    const key=recommendation.topic+'/'+plan.metric
+    const row=grouped.get(key)??{topic:recommendation.topic,metric:plan.metric,deltas:[],latestFeedback:new Map()}
+    const after=average(plan.metric,plan.results.map(result=>result.value))
+    row.deltas.push(after-plan.baseline)
+    const feedback=recommendation.feedback
+    if(feedback){
+      const previous=row.latestFeedback.get(recommendation.id)
+      if(!previous || feedback.capturedAt>previous.capturedAt)
+        row.latestFeedback.set(recommendation.id,feedback)
+    }
+    grouped.set(key,row)
+  }
+  return [...grouped.values()].map(row=>{
+    const feedback=[...row.latestFeedback.values()]
+    const attempts=feedback.reduce((sum,item)=>sum+item.attempts,0)
+    const executed=feedback.reduce((sum,item)=>sum+item.executed,0)
+    return {
+      topic:row.topic,metric:row.metric,rounds:row.deltas.length,
+      improved:row.deltas.filter(delta=>delta>0).length,
+      unchanged:row.deltas.filter(delta=>delta===0).length,
+      declined:row.deltas.filter(delta=>delta<0).length,
+      averageDelta:row.deltas.reduce((sum,delta)=>sum+delta,0)/row.deltas.length,
+      recommendations:row.latestFeedback.size,
+      feedbackRecommendations:feedback.filter(item=>item.attempts>0).length,
+      attempts,executed,executionRate:attempts?Math.round(100*executed/attempts):null
+    }
+  }).sort((a,b)=>b.rounds-a.rounds || a.topic.localeCompare(b.topic,'zh-CN'))
+}
+
 const week=7*24*60*60*1000
 function period(games:Sample[]) {
   const safe=games.filter(g=>!g.early).length
