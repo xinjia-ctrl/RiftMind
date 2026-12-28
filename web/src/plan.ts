@@ -95,6 +95,36 @@ export function recommend(group:Group){
   return safe
 }
 
+
+export type FocusDecision = {
+  plan:Plan|null
+  previous?:{metric:Metric;delta:number}
+  decision:'initial'|'continue'|'switch'
+  reason:string
+}
+
+/** Explain how the current data-driven focus relates to the latest completed training round. */
+export function trainingFocus(group:Group,history:Plan[]):FocusDecision {
+  const plan=recommend(group)
+  const latest=history
+    .filter(item=>item.champion===group.champion && item.role===group.role && item.results.length===3)
+    .sort((a,b)=>b.start-a.start)[0]
+  if(!latest || !plan) return {
+    plan,decision:'initial',
+    reason:plan?'根据最近三场有效对局和既定阈值确定当前训练重点。':'当前数据没有达到生成训练目标所需的条件。'
+  }
+  const delta=average(latest.metric,latest.results.map(result=>result.value))-latest.baseline
+  if(latest.metric!==plan.metric) return {
+    plan,previous:{metric:latest.metric,delta},decision:'switch',
+    reason:'上一轮训练的是'+metricNames[latest.metric]+'；当前三场数据中它已不再优先触发训练阈值，训练重点调整为'+metricNames[plan.metric]+'。'
+  }
+  const outcome=delta>0?'有所改善':delta<0?'有所下降':'暂时持平'
+  return {
+    plan,previous:{metric:latest.metric,delta},decision:'continue',
+    reason:'上一轮'+metricNames[latest.metric]+outcome+'，但当前三场数据仍触发该项训练阈值，建议继续巩固。'
+  }
+}
+
 export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
   if (plan.results.some(r=>r.id===game.id)) return '已计入本轮'
   if (plan.results.length>=3) return '本轮已满'
