@@ -3,6 +3,7 @@ import Practice from './Practice.vue'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero } from './data'
 import { goals, reminders, topics, unsaved } from './training'
+import { feedbackSummary } from './practice'
 const props = defineProps<{ ally?:string; enemy?:string }>()
 const own = ref('')
 const vs = ref('')
@@ -13,6 +14,7 @@ const history = ref(false)
 const roster = computed(() => [...catalog.value.heroes].sort((a,b) => a.name.localeCompare(b.name,'zh-CN')))
 const pending = computed(() => goals.value.filter(g => !g.done))
 const visible = computed(() => history.value ? goals.value : pending.value)
+const feedback = computed(() => feedbackSummary(goals.value))
 const frequent = computed(() => {
   const counts = new Map<string,number>()
   for (const g of pending.value) {
@@ -43,7 +45,7 @@ function save() {
     }
     Object.assign(row,fields)
   }
-  else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
+  else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false,source:'manual',attempts:[]})
   reset()
 }
 function remove(id:string) {
@@ -74,6 +76,19 @@ function remove(id:string) {
         <small>仅在当前浏览器保存，刷新后保留。</small>
       </div>
       <p v-if="frequent">{{ own ? hero(own).name : '全部英雄' }} · 有 {{ frequent[1] }} 项「{{ frequent[0] }}」待练，下局可以先练这一项。</p>
+      <section v-if="feedback.recommendations" class="feedback">
+        <strong>复盘建议反馈 · {{ feedback.recommendations }} 条</strong>
+        <small>只统计从单局复盘加入的建议。反馈覆盖率 = 至少记录过一次后续自评的建议 / 全部复盘建议；执行率 = 自评执行次数 / 已记录自评次数。未记录不等于未执行。</small>
+        <div class="feedback-metrics">
+          <div>反馈覆盖率 <b>{{ feedback.feedbackCoverage }}%</b><small>{{ feedback.withFeedback }}/{{ feedback.recommendations }} 条有自评</small></div>
+          <div>自评执行率 <b>{{ feedback.executionRate==null?'暂无数据':feedback.executionRate+'%' }}</b><small>{{ feedback.executed }}/{{ feedback.attempts }} 次记录为执行</small></div>
+          <div>标记完成 <b>{{ feedback.completed }}/{{ feedback.recommendations }}</b><small>手动标记，不代表指标改善</small></div>
+        </div>
+        <div v-for="item in feedback.topics" :key="item.topic" class="topic-feedback">
+          <span>{{ item.topic }}</span>
+          <span>{{ item.recommendations }} 条建议 · {{ item.withFeedback }} 条有反馈 · 执行 {{ item.executionRate==null?'暂无':item.executionRate+'%' }}</span>
+        </div>
+      </section>
       <label><input type="checkbox" v-model="history" /> 包含已完成</label>
       <div class="goal" v-for="g in visible" :key="g.id">
         <small>{{ g.date }} · {{ hero(g.ally).name }} {{ g.enemy ? '对 '+hero(g.enemy).name : '通用' }} · {{ g.topic }}</small>
@@ -98,6 +113,14 @@ input{width:auto}
 label,small{color:var(--quiet)}
 label{display:block;margin:12px 0}
 .goal{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.feedback{margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.feedback>strong{display:block}
+.feedback-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.feedback-metrics>div{padding:9px;background:var(--paper);font-size:13px}
+.feedback-metrics b{display:block;font-size:20px;margin:3px 0}
+.topic-feedback{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.topic-feedback span:last-child{color:var(--quiet);text-align:right}
+@media(max-width:560px){.feedback-metrics{grid-template-columns:1fr}.topic-feedback{display:block}.topic-feedback span{display:block}.topic-feedback span:last-child{text-align:left}}
 .goal button{margin-right:18px}
 .done{text-decoration:line-through}
 </style>
