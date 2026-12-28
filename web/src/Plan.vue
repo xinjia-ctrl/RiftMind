@@ -2,7 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
-import {groups,positions,recommend,actionFor,formatMetric,metricNames,
+import {groups,positions,actionFor,formatMetric,metricNames,
   baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
