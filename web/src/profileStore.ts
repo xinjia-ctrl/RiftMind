@@ -141,11 +141,13 @@ export function useProfile(account:string){
       if(plan)return {...s,plan:{...plan,recommendation:request.recommendation}}
     })
   }
-  function end(expected:Plan){
+  function end(expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}){
     return change(s=>{
       const p=s.plan
       if(!p || JSON.stringify(p)!==JSON.stringify(expected))return
-      const history=p.results.length===3?[p,...s.history.filter(h=>h.start!==p.start)].slice(0,12):s.history
+      const archived=p.results.length===3 && feedback && p.recommendation
+        ? {...p,recommendation:{...p.recommendation,feedback}} : p
+      const history=p.results.length===3?[archived,...s.history.filter(h=>h.start!==p.start)].slice(0,12):s.history
       return {...s,history,plan:undefined}
     })
   }
