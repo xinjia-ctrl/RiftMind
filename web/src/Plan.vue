@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,recommend,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,counted,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 
 const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number}>()
@@ -16,6 +16,7 @@ const label=(g:{champion:string;role:string})=>(hero(g.champion)?.name || g.cham
 const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式'
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
 const profile=computed(()=>performance(group.value?.games??[]))
+const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
 const suggestion=computed(()=>group.value && recommend(group.value))
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
 const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
@@ -87,7 +88,21 @@ defineExpose({selectRole})
     <p v-else>还需加入 {{3-(group?.games.length??0)}} 场{{group?label(group):'同英雄、同位置'}}且有 10 分钟数据的对局，才能生成计划。</p>
     <details v-if="history.length">
       <summary>已完成的训练 · {{history.length}} 轮</summary>
-      <p v-for="h in history" :key="h.start">{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+      <div v-if="trend.length" class="longitudinal">
+        <b>{{label(group!)}} · 跨轮表现</b>
+        <small>只合并同英雄、同位置、同指标且完整完成的三场计划。每轮等权统计；改善表示指标数值向好，不代表训练造成了变化。</small>
+        <div v-for="item in trend" :key="item.metric" class="trend-row">
+          <span>{{metricNames[item.metric]}}</span>
+          <strong v-if="counted(item.metric)">{{item.before.toFixed(1)}}/3 → {{item.after.toFixed(1)}}/3</strong>
+          <strong v-else>{{formatMetric(item.metric,item.before)}} → {{formatMetric(item.metric,item.after)}}</strong>
+          <small>{{item.rounds}} 轮 · 改善 {{item.improved}} · 持平 {{item.unchanged}} · 下降 {{item.declined}} · 最近一轮 {{item.lastDelta>0?'改善':item.lastDelta<0?'下降':'持平'}}</small>
+        </div>
+      </div>
+      <p v-else>当前英雄与位置还没有完成过训练计划。</p>
+      <details>
+        <summary>查看每轮记录</summary>
+        <p v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start">{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+      </details>
     </details>
   </section>
 </template>
@@ -104,6 +119,10 @@ select{max-width:100%;background:white;padding:5px}
 small{display:block;color:var(--quiet)}
 summary{cursor:pointer;color:var(--red)}
 .practice{padding:14px 16px;margin:12px 0;background:var(--paper);border-left:3px solid #225d56}
+.longitudinal{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:6px}
+.trend-row{display:grid;grid-template-columns:minmax(130px,1fr) auto;gap:4px 12px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.trend-row strong{font-variant-numeric:tabular-nums}
+.trend-row small{grid-column:1/-1}
 .practice button{margin:8px 12px 6px 0}
 @media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles>*{padding:8px}}
 </style>
