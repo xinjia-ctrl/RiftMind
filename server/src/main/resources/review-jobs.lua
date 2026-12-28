@@ -65,8 +65,8 @@ if op=='submit' then
     if redis.call('LLEN',queue)>=4 or redis.call('ZCARD',slots)>=100 then return {'429'} end
     redis.call('HSET',k,'state','queued','query',input,'deadline',now+tonumber(extra),'n',0)
     redis.call('PEXPIRE',k,RETENTION)
-    redis.call('ZADD',slots,now+RETENTION,id)
-    redis.call('PEXPIRE',slots,RETENTION)
+    redis.call('ZADD',slots,now+600000,id)
+    redis.call('PEXPIRE',slots,600000)
     redis.call('RPUSH',queue,id)
     redis.call('PEXPIRE',queue,RETENTION)
     redis.call('PEXPIRE',p..'snapshot:'..token,600000)
