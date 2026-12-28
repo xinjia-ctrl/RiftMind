@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus,trainingActionsFor} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -206,4 +206,37 @@ test('训练计划只接受当前指标对应的自评动作 ID，并兼容旧�
   assert.ok(!validPlan({...base,checkedActions:['not-a-real-action']}))
   assert.ok(!validPlan({...base,checkedActions:['safe-route','safe-route']}))
   assert.ok(!validPlan({...base,checkedActions:'safe-route'}))
+})
+
+
+test('长期训练画像按英雄位置和指标独立分析，三轮后才判断趋势',()=>{
+  const make=(metric,delta,start,champion='XinZhao',role='JUNGLE')=>({
+    champion,role,metric,baseline:metric==='gold'?0:2,start,
+    results:[0,1,2].map(i=>({id:metric+'-'+start+'-'+i,started:start+i,value:(metric==='gold'?0:2)+delta}))
+  })
+  const history=[
+    make('gold',-100,10),make('gold',-80,20),make('gold',-60,30),
+    make('cs',100,40),make('cs',100,50),make('cs',100,60),
+    make('safe',0,70),make('safe',0,80),
+    make('gold',500,90,'Gnar','TOP')
+  ]
+  const profile=trainingProfileFor(history,'XinZhao','JUNGLE')
+  const gold=profile.find(item=>item.metric==='gold')
+  const cs=profile.find(item=>item.metric==='cs')
+  const safe=profile.find(item=>item.metric==='safe')
+  assert.equal(gold.status,'needs_attention')
+  assert.equal(gold.rounds,3)
+  assert.equal(gold.declined,3)
+  assert.equal(cs.status,'improving')
+  assert.equal(cs.improved,3)
+  assert.equal(safe.status,'accumulating')
+  assert.equal(safe.rounds,2)
+  assert.equal(profile[0].metric,'gold')
+})
+
+test('长期训练画像忽略未完成计划和其他英雄位置',()=>{
+  const complete={champion:'XinZhao',role:'JUNGLE',metric:'gold',baseline:0,start:1,
+    results:[1,2,3].map(id=>({id:String(id),started:id,value:-100}))}
+  const partial={...complete,start:2,results:complete.results.slice(0,2)}
+  assert.deepEqual(trainingProfileFor([partial,{...complete,champion:'Gnar'},complete],'XinZhao','JUNGLE').map(x=>x.rounds),[1])
 })
