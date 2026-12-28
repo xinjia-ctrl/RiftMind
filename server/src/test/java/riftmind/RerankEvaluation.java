@@ -25,6 +25,22 @@ public class RerankEvaluation {
             Collections.frequency(ranks,1),ranks.stream().filter(r->r>0 && r<=3).count(),mrr);
     }
 
+
+    private static String intent(String target) {
+        if (target.contains("/vs/")) return "对线";
+        if (target.contains("/ban/")) return "禁用";
+        if (target.contains("/pick/")) return "反选";
+        return target.substring(target.lastIndexOf('/')+1);
+    }
+
+    private static void reportByIntent(String label,List<String> intents,List<Integer> ranks) {
+        var grouped=new TreeMap<String,List<Integer>>();
+        for (int i=0;i<ranks.size();i++)
+            grouped.computeIfAbsent(intents.get(i),key->new ArrayList<>()).add(ranks.get(i));
+        for (var entry:grouped.entrySet())
+            report(label+" / "+entry.getKey(),entry.getValue());
+    }
+
     private static double[] vector(String text,BufferedWriter writer,BufferedReader reader) throws Exception {
         writer.write(JSON.writeValueAsString(text));
         writer.newLine();
@@ -68,6 +84,7 @@ public class RerankEvaluation {
                 String label=(hybrid?"hybrid ":"lexical ")+set;
                 var before=new ArrayList<Integer>();
                 var after=new ArrayList<Integer>();
+                var intents=new ArrayList<String>();
                 for (String row:Files.readAllLines(Path.of("../knowledge/"+set+".tsv"))) {
                     var pair=row.split("\t");
                     var q=Knowledge.normalize(pair[0]);
@@ -91,9 +108,12 @@ public class RerankEvaluation {
                     int b=position(RetrievalPipeline.process(docs,ranks,q,ids.size(),bge),pair[1]);
                     if (a!=b) System.out.println(pair[0]+" "+a+" -> "+b);
                     before.add(a); after.add(b);
+                    intents.add(intent(pair[1]));
                 }
                 report(label+" baseline",before);
                 report(label+" BGE",after);
+                reportByIntent(label+" baseline",intents,before);
+                reportByIntent(label+" BGE",intents,after);
             }
             Collections.sort(times);
             if (times.isEmpty()) throw new AssertionError("未调用重排序模型");
