@@ -8,7 +8,7 @@ import type {Sample} from './timeline'
 import type {Goal} from './training'
 
 const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number;goals:Goal[]}>()
-const emit=defineEmits<{start:[request:Plan];end:[expected:Plan]}>()
+const emit=defineEmits<{start:[request:Plan];end:[expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}]}>()
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
 const custom=ref<Metric>()
@@ -36,7 +36,13 @@ function end() {
   const p=props.plan
   if(!p || (p.results.length!==3 && !confirm('清除本轮计划和进度？已加入画像的对局会保留。')))return
   custom.value=undefined
-  emit('end',p)
+  const goal=p.recommendation && props.goals.find(g=>g.id===p.recommendation?.id)
+  const feedback=p.results.length===3 && goal ? {
+    attempts:goal.attempts.length,
+    executed:goal.attempts.filter(a=>a.success).length,
+    capturedAt:Date.now()
+  } : undefined
+  emit('end',p,feedback)
 }
 function selectRole(champion:string,role:string){
   selected.value=groupId({champion,role})
@@ -113,6 +119,12 @@ defineExpose({selectRole})
         <div v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start" class="history-row">
           <p>{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
           <small v-if="h.recommendation">关联建议 · {{h.recommendation.topic}}：{{h.recommendation.text}}</small>
+          <small v-if="h.recommendation?.feedback">
+            归档时自评执行 {{h.recommendation.feedback.executed}} / {{h.recommendation.feedback.attempts}} 次
+            <template v-if="h.recommendation.feedback.attempts">（{{Math.round(100*h.recommendation.feedback.executed/h.recommendation.feedback.attempts)}}%）</template>
+            · {{new Date(h.recommendation.feedback.capturedAt).toLocaleDateString()}} 截止
+          </small>
+          <small v-else-if="h.recommendation">归档时没有可用的自评记录快照</small>
         </div>
       </details>
     </details>
