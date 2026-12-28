@@ -30,21 +30,23 @@ final class ReviewAgentTest {
         assertEquals(1,metrics.snapshot().missing());
         assertFalse(metrics.snapshot().recent().get(0).steps().get(0).ok());
 
+        events.clear();
+        var cancelledEvents=new ArrayList<String>();
         var cancelled=new EventSink() {
-            boolean stopped;
-            public boolean interrupted() { return stopped; }
-            public void emit(String type,Object data) { stopped=true; }
+            public boolean interrupted() { return cancelledEvents.contains("step"); }
+            public void emit(String type,Object data) { cancelledEvents.add(type); }
         };
         assertThrows(InterruptedIOException.class,()->execution.queued(query,cancelled,session->{
             session.emit("step","准备调用");
             session.model("规划工具",()->fail("已取消的请求不能调用模型"));
         }));
+        assertEquals(List.of("trace","step"),cancelledEvents);
         assertEquals(1,metrics.snapshot().interrupted());
         assertEquals(1,metrics.snapshot().models());
 
         execution.direct(query,sink,session->{ throw new IllegalStateException("private"); });
         execution.queued(query,sink,session->session.complete("完成"));
-        assertEquals(List.of("trace","error","trace","trace","error","trace","done"),events);
+        assertEquals(List.of("trace","error","trace","done"),events);
         assertEquals(4,metrics.snapshot().requests());
         assertEquals(1,metrics.snapshot().completed());
     }
@@ -158,10 +160,15 @@ final class ReviewAgentTest {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(payload.contains("训练规划") && payload.contains("checks"));
         assertFalse(payload.contains("secret") || payload.contains("JP1_") || payload.contains("赵信"));
-        assertThrows(IOException.class,()->agent.run(new ReviewAgent.Query("expired","问题"),new Sse(new OutputStream(){
-            public void write(int b) throws IOException { throw new IOException(); }
-        })));
-        assertEquals(1,agent.metrics().interrupted());
+        try {
+            assertThrows(IOException.class,()->agent.run(new ReviewAgent.Query("expired","问题"),new Sse(new OutputStream(){
+                public void write(int b) throws IOException { throw new IOException(); }
+            })));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(1,agent.metrics().interrupted());
+        } finally {
+            Thread.interrupted(); // This test reuses the same thread for the next request.
+        }
         out.reset();
         agent.run(new ReviewAgent.Query("secret","我最近为什么输？下一场优先练什么？"),new Sse(out));
         assertTrue(out.toString().contains("回退"));
