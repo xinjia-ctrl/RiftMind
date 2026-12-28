@@ -1,10 +1,11 @@
 import { ref, watch } from 'vue'
 import { readAttempts, type Attempt } from './practice'
 import { hero } from './data'
+import type { Metric } from './plan'
 
 export const topics = ['换血', '兵线', '防抓', '团战', '出装', '其他']
 export type Goal = {
-  id: string; ally: string; enemy: string; topic: string; text: string; date: string; done: boolean; attempts: Attempt[]; source?:'review'|'manual'
+  id: string; ally: string; enemy: string; topic: string; text: string; date: string; done: boolean; attempts: Attempt[]; source?:'review'|'manual'; role?:string; metric?:Metric
 }
 const key = 'rm.training.v1'
 export const goals = ref<Goal[]>([])
