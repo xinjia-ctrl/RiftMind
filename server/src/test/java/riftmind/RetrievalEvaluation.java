@@ -2,6 +2,9 @@ package riftmind;
 
 import java.nio.file.*;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.ArrayList;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,6 +22,8 @@ public class RetrievalEvaluation {
         checkRerank();
         int n=0,first=0,top3=0;
         double rr=0;
+        var byIntent=new TreeMap<String,List<Integer>>();
+        var catalogDocs=kb.docs(store.current());
         for (String line:Files.readAllLines(Path.of("../knowledge/cases.tsv"))) {
             var parts=line.split("\t");
             var hits=kb.search(parts[0],Knowledge.PATCH,"",true).hits();
@@ -35,8 +40,26 @@ public class RetrievalEvaluation {
             if (rank==1) first++;
             else System.out.println(parts[0]+" rank="+rank+" "+hits.stream().map(Knowledge.Doc::id).limit(3).toList());
             if (rank>0 && rank<=3) top3++;
+            String target=parts[1];
+            String intent=target.contains("/vs/")?"对线":target.contains("/ban/")?"禁用":
+                target.contains("/pick/")?"反选":catalogDocs.stream()
+                    .filter(doc->target.endsWith("/")?doc.id().startsWith(target):doc.id().equals(target))
+                    .map(Knowledge.Doc::kind).findFirst().orElse("其他");
+            byIntent.computeIfAbsent(intent,key->new ArrayList<>()).add(rank);
         }
-        System.out.printf("keyword n=%d top1=%d top3=%d MRR@6=%.4f%n",n,first,top3,rr/n);
+        System.out.printf("keyword n=%d top1=%d top3=%d Recall@6=%d/%d MRR@6=%.4f%n",n,first,top3,
+            byIntent.values().stream().mapToInt(rows->(int)rows.stream().filter(rank->rank>0).count()).sum(),n,rr/n);
+        double macro=0;
+        for (var entry:byIntent.entrySet()) {
+            var ranks=entry.getValue();
+            long groupTop1=ranks.stream().filter(rank->rank==1).count();
+            long groupTop3=ranks.stream().filter(rank->rank>0 && rank<=3).count();
+            double groupMrr=ranks.stream().mapToDouble(rank->rank==0?0:1.0/rank).average().orElseThrow();
+            macro+=groupMrr;
+            System.out.printf("  %s n=%d Top1=%d Top3=%d Recall@6=%d MRR@6=%.4f%n",
+                entry.getKey(),ranks.size(),groupTop1,groupTop3,ranks.stream().filter(rank->rank>0).count(),groupMrr);
+        }
+        System.out.printf("  意图宏平均 MRR@6=%.4f%n",macro/byIntent.size());
         assertTrue(n>=32 && first>=30 && top3==n);
     }
 
