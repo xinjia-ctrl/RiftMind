@@ -16,7 +16,9 @@ final class TrainingBackup {
         try (var db = DriverManager.getConnection(url); var schema = db.createStatement()) {
             schema.execute("CREATE TABLE IF NOT EXISTS training_backup (" +
                 "account TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT)");
-            if (expected == null) return read(db, account);
+            schema.execute("PRAGMA foreign_keys=ON");
+            TrainingRecords.schema(schema);
+            if (expected == null) return Jdbc.transaction(db, () -> read(db, account));
             return Jdbc.transaction(db, () -> {
                 // Write first so two concurrent clients cannot both pass a read/check/write.
                 try (var seed = db.prepareStatement(
@@ -25,13 +27,13 @@ final class TrainingBackup {
                     seed.executeUpdate();
                 }
                 var current = read(db, account);
-                if (java.util.Objects.equals(payload, current.payload())) return current;
+                if (TrainingRecords.same(payload, current.payload())) return current;
                 if (!expected.equals(current.version())) return null;
                 var next = new Snapshot(UUID.randomUUID().toString(), payload);
                 try (var update = db.prepareStatement(
                         "UPDATE training_backup SET version=?,payload=? WHERE account=? AND version=?")) {
                     update.setString(1, next.version());
-                    update.setString(2, payload);
+                    update.setString(2, TrainingRecords.replace(db, account, payload));
                     update.setString(3, account);
                     update.setString(4, expected);
                     if (update.executeUpdate() != 1) throw new SQLException("Stale training backup");
@@ -45,7 +47,7 @@ final class TrainingBackup {
         try (var query = db.prepareStatement("SELECT version,payload FROM training_backup WHERE account=?")) {
             query.setString(1, account);
             try (var rows = query.executeQuery()) {
-                return rows.next() ? new Snapshot(rows.getString(1), rows.getString(2)) : new Snapshot("0", null);
+                return rows.next() ? new Snapshot(rows.getString(1), TrainingRecords.assemble(db,account,rows.getString(2))) : new Snapshot("0", null);
             }
         }
     }

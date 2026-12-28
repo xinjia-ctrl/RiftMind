@@ -51,6 +51,7 @@ final class TrainingBackupController {
             var state = JsonMapper.builder().build().readTree(payload);
             return state.path("rows").isArray() && state.path("rows").size() <= 50
                 && state.path("history").isArray() && state.path("history").size() <= 50
+                && TrainingRecords.valid(state)
                 && (!state.has("plan") || state.path("plan").isObject());
         } catch (RuntimeException invalid) {
             return false;

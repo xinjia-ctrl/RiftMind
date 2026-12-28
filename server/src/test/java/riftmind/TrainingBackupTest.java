@@ -8,16 +8,20 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class TrainingBackupTest {
+    private static String snapshot(String id) {
+        return "{\"rows\":[{\"id\":\""+id+"\"}],\"history\":[]}";
+    }
+
     @Test void roundTrip() throws Exception {
         var path = Files.createTempFile("training-", ".sqlite");
         var pool = Executors.newFixedThreadPool(2);
         try {
             var store = new TrainingBackup(path.toString());
-            var first = store.access("a", "0", "first");
-            assertEquals(first, store.access("a", "0", "first"));
+            var first = store.access("a", "0", snapshot("first"));
+            assertEquals(first, store.access("a", "0", snapshot("first")));
             assertNull(store.access("b", null, null).payload());
-            var a = pool.submit(() -> store.access("a", first.version(), "second"));
-            var b = pool.submit(() -> store.access("a", first.version(), "third"));
+            var a = pool.submit(() -> store.access("a", first.version(), snapshot("second")));
+            var b = pool.submit(() -> store.access("a", first.version(), snapshot("third")));
             var left = a.get();
             var right = b.get();
             assertTrue((left == null) != (right == null));
@@ -25,9 +29,42 @@ final class TrainingBackupTest {
             assertEquals(left == null ? right : left, latest);
             assertNull(store.access("a", first.version(), null));
             assertNull(store.access("a", latest.version(), null).payload());
-            assertNull(store.access("a", "0", "first"));
+            assertNull(store.access("a", "0", snapshot("first")));
         } finally {
             pool.shutdownNow();
+            Files.deleteIfExists(path);
+        }
+    }
+
+    @Test void migrateAndRollback() throws Exception {
+        var path=Files.createTempFile("training-legacy-", ".sqlite");
+        try (var db=java.sql.DriverManager.getConnection("jdbc:sqlite:"+path);
+             var sql=db.createStatement()) {
+            sql.execute("CREATE TABLE training_backup(account TEXT PRIMARY KEY,version TEXT NOT NULL,payload TEXT)");
+            sql.execute("INSERT INTO training_backup VALUES('a','old','"+snapshot("legacy")+"')");
+            var store=new TrainingBackup(path.toString());
+            assertEquals(snapshot("legacy"),store.access("a",null,null).payload());
+            var payload="""
+                {"rows":[{"id":"b"},{"id":"a"}],"plan":{"start":8},"history":[{"start":4,"champion":"Gnar","role":"TOP","metric":"safe","results":[{},{},{}]}]}
+                """.strip();
+            var saved=store.access("a","old",payload);
+            assertEquals(saved,store.access("a",null,null));
+            assertEquals(saved,store.access("a","old",payload));
+            assertEquals(saved,store.access("a","old","  "+payload));
+            try (var result=sql.executeQuery("SELECT champion,metric FROM training_round WHERE account='a'")) {
+                assertTrue(result.next());
+                assertEquals("Gnar",result.getString(1));
+                assertEquals("safe",result.getString(2));
+            }
+            sql.execute("CREATE TRIGGER prevent_insert BEFORE INSERT ON training_round BEGIN SELECT RAISE(ABORT,'test'); END");
+            assertThrows(java.sql.SQLException.class,()->store.access("a",saved.version(),payload.replace("Gnar","Rumble")));
+            assertEquals(saved,store.access("a",null,null));
+            store.access("a",saved.version(),null);
+            try (var result=sql.executeQuery("SELECT (SELECT count(*) FROM training_sample)+(SELECT count(*) FROM training_round)")) {
+                assertTrue(result.next());
+                assertEquals(0,result.getInt(1));
+            }
+        } finally {
             Files.deleteIfExists(path);
         }
     }
@@ -48,6 +85,10 @@ final class TrainingBackupTest {
             var invalid = new TrainingBackupController.Request("player#jp1","0","{}","save");
             assertEquals(400,assertThrows(ResponseStatusException.class,
                 () -> api.backup(request,invalid)).getStatusCode().value());
+            var duplicate = new TrainingBackupController.Request("player#jp1","0",
+                "{\"rows\":[{\"id\":\"one\"},{\"id\":\"one\"}],\"history\":[]}","save");
+            assertEquals(400,assertThrows(ResponseStatusException.class,
+                () -> api.backup(request,duplicate)).getStatusCode().value());
             var save = new TrainingBackupController.Request(" Player#JP1 ","0",
                 "{\"rows\":[],\"history\":[]}","save");
             var result = api.backup(request,save).getBody();
@@ -67,5 +108,6 @@ final class TrainingBackupTest {
     public static void main(String[] args) throws Exception {
         new TrainingBackupTest().roundTrip();
         new TrainingBackupTest().localOnly();
+        new TrainingBackupTest().migrateAndRollback();
     }
 }
