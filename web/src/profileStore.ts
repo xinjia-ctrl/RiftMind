@@ -151,6 +151,13 @@ export function useProfile(account:string){
       return {...s,history,plan:undefined}
     })
   }
+  function updateActions(expected:Plan,checked:string[]){
+    return change(s=>{
+      const p=s.plan
+      if(!p || JSON.stringify(p)!==JSON.stringify(expected))return
+      return {...s,plan:{...p,checkedActions:checked}}
+    })
+  }
   function dismiss(id:string){
     return change(s=>({...s,rows:s.rows.map(r=>r.id===id?{...r,reminder:undefined,reminderMetric:undefined}:r)}))
   }
