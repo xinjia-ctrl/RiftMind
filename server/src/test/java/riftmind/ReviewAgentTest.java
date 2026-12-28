@@ -25,7 +25,7 @@ final class ReviewAgentTest {
             } finally { Thread.interrupted(); }
             assertTrue(session.model("规划工具",()->new DeepSeek.Answer("",0,0,false,"繁忙")).isEmpty());
         });
-        assertEquals(List.of("error","error"),events);
+        assertEquals(List.of("trace","error","error"),events);
         assertEquals(1,metrics.snapshot().requests());
         assertEquals(1,metrics.snapshot().missing());
         assertFalse(metrics.snapshot().recent().get(0).steps().get(0).ok());
@@ -44,7 +44,7 @@ final class ReviewAgentTest {
 
         execution.direct(query,sink,session->{ throw new IllegalStateException("private"); });
         execution.queued(query,sink,session->session.complete("完成"));
-        assertEquals(List.of("error","error","error","done"),events);
+        assertEquals(List.of("trace","error","trace","trace","error","trace","done"),events);
         assertEquals(4,metrics.snapshot().requests());
         assertEquals(1,metrics.snapshot().completed());
     }
