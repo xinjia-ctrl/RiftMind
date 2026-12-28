@@ -97,7 +97,7 @@ export function recommend(group:Group){
 
 
 export type FocusDecision = {
-  plan:Plan|null
+  plan:ReturnType<typeof recommend>
   previous?:{metric:Metric;delta:number}
   decision:'initial'|'continue'|'switch'
   reason:string
