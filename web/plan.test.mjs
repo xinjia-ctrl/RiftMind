@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -94,4 +94,20 @@ test('linked recommendation metadata is retained and validated on plans',()=>{
   assert.ok(!validPlan({...base,recommendation:{id:'',topic:'防抓',text:'建议'}}))
   assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:''}}))
   assert.ok(validPlan(base),'legacy plans without recommendation metadata remain readable')
+})
+
+
+test('只把同英雄、同位置、同指标的未完成复盘建议关联到训练计划',()=>{
+  const plan={champion:'XinZhao',role:'JUNGLE',metric:'gold',baseline:-200,start:100,results:[]}
+  const goals=[
+    {id:'done',source:'review',done:true,ally:'XinZhao',role:'JUNGLE',metric:'gold',topic:'防抓',text:'已完成'},
+    {id:'manual',source:'manual',done:false,ally:'XinZhao',role:'JUNGLE',metric:'gold',topic:'其他',text:'手动目标'},
+    {id:'role',source:'review',done:false,ally:'XinZhao',role:'TOP',metric:'gold',topic:'兵线',text:'其他位置'},
+    {id:'metric',source:'review',done:false,ally:'XinZhao',role:'JUNGLE',metric:'safe',topic:'防抓',text:'其他指标'},
+    {id:'match',source:'review',done:false,ally:'XinZhao',role:'JUNGLE',metric:'gold',topic:'防抓',text:'进河道前确认两路线权。'}
+  ]
+  assert.deepEqual(recommendationFor(goals,plan),{
+    id:'match',topic:'防抓',text:'进河道前确认两路线权。'
+  })
+  assert.equal(recommendationFor(goals.slice(0,4),plan),undefined)
 })
