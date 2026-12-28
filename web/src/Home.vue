@@ -4,14 +4,14 @@ import {hero,icon,standalone,capabilities} from './data'
 import {examples} from './demo'
 import {pool} from './pool'
 import {goals} from './training'
-import {positions,groups,recommend,metricNames,actionFor,formatMetric,average,type Plan} from './plan'
+import {positions,groups,trainingFocus,historyForQueue,metricNames,actionFor,formatMetric,average,type Plan} from './plan'
 import type {Sample} from './timeline'
 import {totals,type Overview} from './home'
 
 const account=defineModel<string>({required:true})
 const queue=defineModel<number>('queue',{required:true})
 const offline=computed(()=>standalone || capabilities.value?.riot===false)
-const props=defineProps<{summary?:Overview;busy:boolean;error:string;rows:Sample[];plan?:Plan;
+const props=defineProps<{summary?:Overview;busy:boolean;error:string;rows:Sample[];history:Plan[];plan?:Plan;
   modes:Record<number,string>;canReview:boolean}>()
 const emit=defineEmits<{navigate:[view:number];demo:[index:number];search:[];jump:[target:'training'|'review']}>()
 const stats=computed(()=>totals(props.summary?.games ?? []))
@@ -19,7 +19,7 @@ const scoped=computed(()=>props.rows.filter(g=>!queue.value || g.queue===queue.v
 const reminder=computed(()=>scoped.value.find(g=>g.reminder))
 const focus=computed(()=>{
   const group=groups(scoped.value)[0]
-  return props.plan ?? (group && recommend(group))
+  return props.plan ?? (group && trainingFocus(group,historyForQueue(props.history,queue.value)).plan)
 })
 const pending=computed(()=>goals.value.filter(g=>!g.done))
 const name=(id:string)=>hero(id)?.name ?? id
@@ -47,7 +47,7 @@ const name=(id:string)=>hero(id)?.name ?? id
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
     </section>
-    <section v-if="!summary" class="cases">
+    <section v-if="!summary && !focus" class="cases">
       <div class="title"><h2>用模拟战绩试一试</h2><small>无需登录 · 不写入个人记录</small></div>
       <div class="examples">
         <button v-for="(item,i) in examples" :key="item.champion" @click="emit('demo',i)">
@@ -79,6 +79,7 @@ const name=(id:string)=>hero(id)?.name ?? id
             <small>{{ new Date(g.started).toLocaleDateString('zh-CN') }}</small>
           </div>
         </template>
+        <p v-else-if="!summary">正在使用 {{account}} 的本机画像，尚未读取近期战绩。</p>
         <p v-else>当前模式没有可展示的日服对局。</p>
         <div class="coach">
           <h3>智能复盘</h3>

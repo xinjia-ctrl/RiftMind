@@ -12,11 +12,12 @@ const emit=defineEmits<{locate:[index:number]}>()
 const review=computed(()=>deathReview(props.report,props.game))
 const active=computed(()=>review.value.deaths.find(d=>d.index===props.selected))
 const signed=(v:number)=>(v>0?'+':'')+v
-const saved=computed(()=>goals.value.some(g=>!g.done && g.ally===props.game.champion && g.text===active.value?.advice))
+const saved=computed(()=>goals.value.some(g=>!g.done && g.source==='review' && g.role===props.game.role && g.ally===props.game.champion && g.text===active.value?.advice))
 function train() {
   const d=active.value
   if (!d || saved.value || !review.value.complete || !hero(props.game.champion)) return
   goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',
+    source:'review',role:props.game.role,metric:d.objectives.length?'ready':d.early?'safe':undefined,
     topic:d.objectives.length?'团战':d.early?'防抓':'其他',text:d.advice,
     date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
 }

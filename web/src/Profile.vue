@@ -7,11 +7,12 @@ import PersonalCoach from './PersonalCoach.vue'
 import Plan from './Plan.vue'
 import {metricNames,positions} from './plan'
 import {goals} from './training'
-import {hero} from './data'
+import {hero,standalone} from './data'
 const props=defineProps<{account:string;queue:number}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
 const plan=ref<InstanceType<typeof Plan>>()
-const {state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {enabled,busy:syncing,status:syncStatus}=auto
 const rows=computed(()=>state.value.rows)
 const filter=ref('')
 const scoped=computed(()=>rows.value.filter(r=>!props.queue || r.queue===props.queue))
@@ -28,10 +29,10 @@ function showMatch(champion:string,role:string){
   filter.value=champion
   plan.value?.selectRole(champion,role)
 }
-defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
+defineExpose({add,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
 </script>
 <template>
-  <aside v-if="rows.length || error">
+  <aside v-if="rows.length || state.plan || state.history.length || error">
     <strong>我的复盘画像</strong>
     <select v-model="filter" aria-label="按英雄查看画像">
       <option value="">全部英雄</option>
@@ -67,6 +68,19 @@ defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
     <p>在赛后复盘中保存一条下局提醒，或批量加入最近的峡谷对局。积累三场同英雄、同位置的有效记录后，就能开始训练。</p>
     <small>请选有 10 分钟采样、位置明确且阵亡记录完整的对局。加入画像只保存在本机，点击云端分析才会发送摘要。</small>
   </aside>
+  <details v-if="!standalone">
+    <summary>本机服务备份与恢复 · {{enabled?'自动保存已开启':'手动模式'}} {{syncStatus}}</summary>
+    <p>仅限 127.0.0.1 本机服务。按账号备份全部模式的画像、当前计划和历史，不含独立待练清单。清除浏览器数据不会删除备份。</p>
+    <button v-if="enabled" :disabled="syncing" @click="auto.stop()">关闭自动保存</button>
+    <button v-else :disabled="backingUp || syncing || error" @click="backupStatus='';auto.enable()">开启自动保存</button>
+    <small v-if="enabled">本账号修改会自动写入本机服务。先关闭自动保存，再手动恢复或删除。</small>
+    <template v-else>
+    <button :disabled="backingUp || syncing || error" @click="backup('save')">备份画像</button>
+    <button :disabled="backingUp || syncing || error" @click="backup('restore')">恢复到空画像</button>
+    <button :disabled="backingUp || syncing" @click="backup('delete')">删除服务备份</button>
+    </template>
+    <p role="status">{{backingUp?'正在访问本机服务…':backupStatus}}</p>
+  </details>
 </template>
 <style scoped>
 summary{cursor:pointer;color:var(--red);margin-top:16px}

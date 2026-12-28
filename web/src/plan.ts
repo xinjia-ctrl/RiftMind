@@ -111,48 +111,113 @@ export function baselineFor(group:Group,metric:Metric) {
   if(recent.length<3 || recent.some(n=>n==null)) return null
   return {champion,role,metric,baseline:average(metric,recent as number[])}
 }
-export function recommend(group:Group){
-  const safe=baselineFor(group,'safe')
-  if(!safe || safe.baseline<2) return safe
-  const ready=baselineFor(group,'ready')
-  if(ready && ready.baseline<2) return ready
-  const cs=baselineFor(group,'cs')
-  if(cs && cs.baseline<=-8) return cs
-  const gold=baselineFor(group,'gold')
-  if(gold && gold.baseline<0) return gold
-  const kp=baselineFor(group,'kp')
-  if(kp && kp.baseline<40) return kp
-  return safe
+export function historyForQueue(history:Plan[],queue:number) {
+  return history.filter(p=>!queue || p.queue===queue)
 }
 
+export function formatDelta(metric:Metric,value:number) {
+  const n=Number(value.toFixed(1))
+  const unit=counted(metric)?' 场':metric==='kp'?' 个百分点':metric==='cs'?' 刀':' 金'
+  return (n>0?'+':'')+n+unit
+}
+
+function priorities(group:Group){
+  const safe=baselineFor(group,'safe')
+  if(!safe) return []
+  if(safe.baseline<2) return [safe]
+  const ready=baselineFor(group,'ready')
+  if(ready && ready.baseline<2) return [ready]
+  const cs=baselineFor(group,'cs')
+  const gold=baselineFor(group,'gold')
+  const kp=baselineFor(group,'kp')
+  const candidates=[]
+  if(cs && cs.baseline<=-8) candidates.push(cs)
+  if(gold && gold.baseline<0) candidates.push(gold)
+  if(kp && kp.baseline<40) candidates.push(kp)
+  return candidates.length?candidates:[safe]
+}
+
+export function recommend(group:Group){
+  return priorities(group)[0] ?? null
+}
+
+
+const dayMs=86_400_000
+const halfLifeDays=30
+const maxAgeDays=90
+
+// A reused game is not independent evidence, even in a different archived round.
+function recentRounds(group:Group,history:Plan[],now:number) {
+  const seen=new Set<string>()
+  const starts=new Set<number>()
+  return history.filter(p=>validPlan(p) && p.champion===group.champion && p.role===group.role &&
+      p.results.length===3 && p.start>0 && p.results.every(r=>r.id.trim() && r.started<=now))
+    .map(plan=>{
+      const finished=Math.max(...plan.results.map(r=>r.started))
+      const days=(now-finished)/dayMs
+      const delta=average(plan.metric,plan.results.map(r=>r.value))-plan.baseline
+      return {plan,finished,days,delta,weight:2**(-days/halfLifeDays)}
+    })
+    .filter(r=>r.days<=maxAgeDays)
+    .sort((a,b)=>b.finished-a.finished || b.plan.start-a.plan.start)
+    .filter(({plan})=>{
+      if(starts.has(plan.start) || plan.results.some(r=>seen.has(r.id)))return false
+      starts.add(plan.start)
+      for(const r of plan.results)seen.add(r.id)
+      return true
+    })
+}
+
+function memoryFor(metric:Metric,rounds:ReturnType<typeof recentRounds>){
+  const recent=rounds.filter(r=>r.plan.metric===metric).slice(0,3)
+  const losses=recent.filter(r=>r.delta<0)
+  const mass=recent.reduce((s,r)=>s+r.weight,0)
+  const decline=losses.reduce((s,r)=>s+r.weight,0)
+  // Do not compare gold, CS and participation in their native units.
+  const eligible=recent.length===3 && mass>=1.5 && losses.length>=2 && decline>mass/2
+  return {metric,rounds:recent.length,declined:losses.length,mass,eligible,
+    score:eligible?decline:0}
+}
 
 export type FocusDecision = {
   plan:ReturnType<typeof recommend>
   previous?:{metric:Metric;delta:number}
   decision:'initial'|'continue'|'switch'
   reason:string
+  memory:ReturnType<typeof memoryFor>[]
+  baselineMetric?:Metric
+  followUp?:string
 }
 
-/** Explain how the current data-driven focus relates to the latest completed training round. */
-export function trainingFocus(group:Group,history:Plan[]):FocusDecision {
-  const plan=recommend(group)
-  const latest=history
-    .filter(item=>item.champion===group.champion && item.role===group.role && item.results.length===3)
-    .sort((a,b)=>b.start-a.start)[0]
+export function trainingFocus(group:Group,history:Plan[],now=Date.now()):FocusDecision {
+  const candidates=priorities(group)
+  const baseline=candidates[0] ?? null
+  const rounds=recentRounds(group,history,now)
+  const latest=rounds[0]
+  const memory=candidates.length>1?candidates.map(c=>memoryFor(c.metric,rounds)):[]
+  const best=memory.filter(m=>m.eligible).sort((a,b)=>b.score-a.score)[0]
+  const plan=candidates.find(c=>c.metric===best?.metric) ?? baseline
   if(!latest || !plan) return {
-    plan,decision:'initial',
+    plan,memory,decision:'initial',baselineMetric:baseline?.metric,
     reason:plan?'根据最近三场有效对局和既定阈值确定当前训练重点。':'当前数据没有达到生成训练目标所需的条件。'
   }
-  const delta=average(latest.metric,latest.results.map(result=>result.value))-latest.baseline
-  if(latest.metric!==plan.metric) return {
-    plan,previous:{metric:latest.metric,delta},decision:'switch',
-    reason:'上一轮训练的是'+metricNames[latest.metric]+'；当前三场数据中它已不再优先触发训练阈值，训练重点调整为'+metricNames[plan.metric]+'。'
+  const previous={metric:latest.plan.metric,delta:latest.delta}
+  const same=previous.metric===plan.metric
+  const outcome=previous.delta>0?'有所改善':previous.delta<0?'有所下降':'暂时持平'
+  const reason=best
+    ? metricNames[plan.metric]+'在最近三轮训练中至少两轮下降，近期下降的权重较高，建议优先练习。'
+    : same?'上一轮'+metricNames[plan.metric]+outcome+'，根据最近三场表现，建议继续巩固。'
+    :'上一轮训练的是'+metricNames[previous.metric]+'，根据最近三场表现，训练重点调整为'+metricNames[plan.metric]+'。'
+
+  // Self-reported checks can suggest a practice action, never alter the measured result.
+  const last=rounds.find(r=>r.plan.metric===plan.metric)
+  let followUp:string|undefined
+  if(last && last.days<=halfLifeDays && last.delta<=0 && last.plan.checkedActions?.length){
+    const action=trainingActionsFor(plan.metric,plan.role).find(a=>!last.plan.checkedActions?.includes(a.id))
+    followUp=action?'上次练习这项指标时还有动作未勾选。这次可以先试试「'+action.title+'」。'
+      :'上次已勾选全部动作，指标仍未提高。建议回看一场录像，核对动作时机。'
   }
-  const outcome=delta>0?'有所改善':delta<0?'有所下降':'暂时持平'
-  return {
-    plan,previous:{metric:latest.metric,delta},decision:'continue',
-    reason:'上一轮'+metricNames[latest.metric]+outcome+'，但当前三场数据仍触发该项训练阈值，建议继续巩固。'
-  }
+  return {plan,memory,baselineMetric:baseline?.metric,previous,decision:same?'continue':'switch',reason,followUp}
 }
 
 export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
@@ -214,6 +279,44 @@ export function eligibleSample(row:Sample|undefined, saved:Sample[], now:number)
 export type TrainingTrend = {
   metric:Metric; rounds:number; improved:number; unchanged:number; declined:number;
   before:number; after:number; delta:number; lastDelta:number
+}
+
+
+export type TrainingProfileItem = {
+  metric:Metric; rounds:number; improved:number; unchanged:number; declined:number;
+  averageDelta:number; recentDelta:number; status:'accumulating'|'needs_attention'|'improving'|'stable'|'fluctuating'
+}
+
+/**
+ * Longitudinal signals from completed rounds only. Three rounds are required
+ * before assigning a direction; recent deltas are compared only within a metric.
+ */
+export function trainingProfileFor(history:Plan[],champion:string,role:string):TrainingProfileItem[] {
+  const completed=history.filter(plan=>plan.champion===champion && plan.role===role && plan.results.length===3)
+  const byMetric=new Map<Metric,{delta:number;start:number}[]>()
+  for(const plan of completed){
+    const rows=byMetric.get(plan.metric)??[]
+    rows.push({delta:average(plan.metric,plan.results.map(result=>result.value))-plan.baseline,start:plan.start})
+    byMetric.set(plan.metric,rows)
+  }
+  const statusRank={needs_attention:0,fluctuating:1,accumulating:2,improving:3,stable:4}
+  return [...byMetric].map(([metric,rows])=>{
+    rows.sort((a,b)=>b.start-a.start)
+    const recent=rows.slice(0,3)
+    const declined=rows.filter(row=>row.delta<0).length
+    const improved=rows.filter(row=>row.delta>0).length
+    let status:TrainingProfileItem['status']='accumulating'
+    if(rows.length>=3){
+      const down=recent.filter(row=>row.delta<0).length
+      const up=recent.filter(row=>row.delta>0).length
+      status=down>=2?'needs_attention':up>=2?'improving':recent.every(row=>row.delta>=0)?'stable':'fluctuating'
+    }
+    return {
+      metric,rounds:rows.length,improved,unchanged:rows.length-improved-declined,declined,
+      averageDelta:rows.reduce((sum,row)=>sum+row.delta,0)/rows.length,
+      recentDelta:recent.reduce((sum,row)=>sum+row.delta,0)/recent.length,status
+    }
+  }).sort((a,b)=>statusRank[a.status]-statusRank[b.status] || b.rounds-a.rounds)
 }
 
 /** Compare completed three-game plans for the same champion, role and metric. */

@@ -378,3 +378,180 @@ for(const cloud of [false,true]){
     assert.match(ui.view(),/敌方拿下/)
   })
 }
+
+test('account switches isolate pending goals, attempts and legacy guest records',async t=>{
+  const db=storage()
+  const key='rm.training.v1'
+  const a=key+'.account.a#jp1', b=key+'.account.b#jp1'
+  const seed=(k,note)=>db.setItem(k,JSON.stringify([{id:'shared-id',ally:'Gnar',enemy:'',
+    topic:'防抓',source:'review',text:note,date:'2026-12-28',done:false,attempts:[]}]))
+  seed(key,'访客旧目标')
+  seed(a,'甲的任务')
+  seed(b,'乙的任务')
+  const ui=await mount(t,'file:',()=>assert.fail('offline'),db)
+  await ui.click('训练中心')
+  assert.match(ui.view(),/访客旧目标/)
+  await ui.enter(' A#JP1 ')
+  assert.match(ui.view(),/甲的任务/)
+  assert.doesNotMatch(ui.view(),/访客旧目标|乙的任务/)
+  await ui.click('本局执行了')
+  await ui.enter('B#jp1')
+  assert.match(ui.view(),/乙的任务/)
+  assert.doesNotMatch(ui.view(),/甲的任务|访客旧目标/)
+  assert.equal(JSON.parse(db.getItem(a))[0].attempts.length,1)
+  assert.deepEqual(JSON.parse(db.getItem(b))[0].attempts,[])
+  await ui.enter('')
+  assert.match(ui.view(),/访客旧目标/)
+  assert.deepEqual(JSON.parse(db.getItem(key))[0].attempts,[])
+})
+
+test('training backup round trip never replaces a non-empty local profile',async t=>{
+  const db=storage(), key='rm.profile.v1.test#jp1'
+  const rows=[{id:'JP1_1',started:1,champion:'Gnar',role:'TOP',multi:0,early:false,gap:-100}]
+  let snapshot={version:'0',payload:null}
+  const ui=await mount(t,'http:',async(url,init)=>{
+    if(url.endsWith('/training/backup')){
+      assert.equal(init.headers['X-RiftMind-Training'],'1')
+      const req=JSON.parse(init.body)
+      assert.equal(req.account,'test#jp1')
+      if(req.operation==='save'){
+        assert.equal(req.expected,'0')
+        snapshot={version:'1',payload:req.payload}
+      }else assert.equal(req.operation,'read')
+      return Response.json(snapshot)
+    }
+    return Response.json({riot:false,deepseek:false,vector:false})
+  },db)
+  await ui.click('训练中心')
+  await ui.enter('Test#JP1')
+  db.setItem(key,JSON.stringify(rows))
+  await ui.click('读取本机画像')
+  await ui.click('备份画像')
+  assert.deepEqual(JSON.parse(snapshot.payload).rows,rows)
+  await ui.click('恢复到空画像')
+  assert.match(ui.view(),/只能恢复到空画像/)
+  db.removeItem(key)
+  await ui.click('恢复到空画像')
+  assert.deepEqual(JSON.parse(db.getItem(key)),rows)
+})
+
+async function syncFixture(t,respond){
+  const db=storage(), events=Object.assign(new EventTarget(),{scrollTo(){}})
+  const key='rm.profile.v1.a#jp1'
+  const row={id:'JP1_1',started:1,champion:'Gnar',role:'TOP',multi:0,early:false,gap:-100,reminder:'看小地图'}
+  db.setItem(key,JSON.stringify([row]))
+  const calls=[]
+  const ui=await mount(t,'http:',async(url,init)=>{
+    if(url.endsWith('/training/backup')){
+      const req=JSON.parse(init.body)
+      calls.push(req)
+      return respond(req,init.signal)
+    }
+    return Response.json({riot:false,deepseek:false,vector:false})
+  },db,events)
+  await ui.click('训练中心')
+  await ui.enter('A#JP1')
+  await ui.click('读取本机画像')
+  assert.equal(calls.length,0)
+  return {db,ui,key,events,calls}
+}
+
+async function until(condition){
+  for(let n=0;n<150 && !condition();n++)await new Promise(resolve=>setTimeout(resolve,15))
+  assert.ok(condition(),'expected sync state')
+}
+
+test('automatic persistence retries offline edits with the same revision and stops on conflict',async t=>{
+  let attempts=0
+  const {db,ui,key,events,calls}=await syncFixture(t,req=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(++attempts===1)throw Error('offline')
+    if(attempts===2)return Response.json({version:'v1',payload:req.payload})
+    return new Response(null,{status:409})
+  })
+  await ui.click('开启自动保存')
+  await until(()=>ui.view().includes('秒后重试'))
+  events.dispatchEvent(new Event('online'))
+  await until(()=>ui.view().includes('已自动保存到本机服务'))
+  assert.deepEqual(calls[1],calls[2])
+  await ui.click('移除提醒')
+  await until(()=>ui.view().includes('版本冲突'))
+  assert.equal(calls[3].expected,'v1')
+  assert.equal(JSON.parse(calls[3].payload).rows[0].reminder,undefined)
+  assert.equal(JSON.parse(db.getItem(key))[0].reminder,undefined)
+  events.dispatchEvent(new Event('online'))
+  await settle()
+  assert.equal(calls.length,4)
+  assert.equal(db.getItem('rm.training-sync.v1.a#jp1'),null)
+})
+
+test('account change cancels a pending automatic save and resumes only for the original account',async t=>{
+  let inflight
+  const {ui,calls}=await syncFixture(t,(req,signal)=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(inflight)return Response.json({version:'v1',payload:req.payload})
+    inflight=signal
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))))
+  })
+  await ui.click('开启自动保存')
+  await until(()=>inflight)
+  await ui.enter('B#JP1')
+  await ui.click('读取本机画像')
+  assert.ok(inflight.aborted)
+  await ui.enter('A#JP1')
+  await ui.click('读取本机画像')
+  await until(()=>ui.view().includes('已自动保存到本机服务'))
+  assert.deepEqual(calls.map(c=>c.account),Array(3).fill('a#jp1'))
+  assert.deepEqual(calls[1],calls[2])
+})
+
+test('enabling auto save cannot silently replace a different backup',async t=>{
+  const {ui,calls}=await syncFixture(t,()=>Response.json({version:'1',payload:'{"rows":[],"history":[]}'}))
+  await ui.click('开启自动保存')
+  assert.match(ui.view(),/已有不同的服务备份/)
+  assert.deepEqual(calls.map(c=>c.operation),['read'])
+})
+
+test('an edit during an active save gets the acknowledged version on the next write',async t=>{
+  let release
+  const {ui,calls}=await syncFixture(t,req=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(req.expected==='0')return new Promise(resolve=>{
+      release=()=>resolve(Response.json({version:'1',payload:req.payload}))
+    })
+    return Response.json({version:'2',payload:req.payload})
+  })
+  await ui.click('开启自动保存')
+  await until(()=>release)
+  await ui.click('移除提醒')
+  release()
+  await until(()=>calls.length===3)
+  assert.equal(calls[2].expected,'1')
+  assert.equal(JSON.parse(calls[1].payload).rows[0].reminder,'看小地图')
+  assert.equal(JSON.parse(calls[2].payload).rows[0].reminder,undefined)
+})
+
+test('home and training agree on the memory-adjusted focus without changing a saved plan',async t=>{
+  const db=storage(),now=Date.now()
+  const scope={champion:'Gnar',role:'TOP',queue:420}
+  const rows=[1,2,3].map(i=>({...scope,id:'JP1_'+i,started:now-i,early:false,gap:-240,csDiff:-12,multi:0}))
+  const history=[1,2,3].map(i=>({...scope,metric:'gold',baseline:0,start:now-i*86400000,
+    results:[1,2,3].map(n=>({id:'old-'+i+'-'+n,started:now-i*86400000+n,value:-200}))}))
+  db.setItem('rm.profile.v1.test#jp1',JSON.stringify(rows))
+  db.setItem('rm.plan.v1.test#jp1.history',JSON.stringify(history))
+  const ui=await mount(t,'file:',()=>assert.fail('local only'),db)
+  await ui.click('训练中心')
+  await ui.enter('Test#JP1')
+  await ui.click('读取本机画像')
+  const chosen=/10 分钟对位经济差 · 训练前 -240 金/
+  assert.match(ui.view(),chosen)
+  assert.match(ui.view(),/仅看近期三场会推荐10 分钟对位补刀差/)
+  await ui.click('个人首页')
+  assert.match(ui.view(),chosen)
+  await ui.click('训练中心')
+  await ui.click('开始三场训练')
+  const saved=JSON.parse(db.getItem('rm.plan.v1.test#jp1'))
+  assert.equal(saved.metric,'gold')
+  assert.deepEqual(saved.results,[])
+  assert.deepEqual(JSON.parse(db.getItem('rm.plan.v1.test#jp1.history')),history)
+})
