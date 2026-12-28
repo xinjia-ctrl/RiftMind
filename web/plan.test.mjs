@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -110,4 +110,25 @@ test('只把同英雄、同位置、同指标的未完成复盘建议关联到�
     id:'match',topic:'防抓',text:'进河道前确认两路线权。'
   })
   assert.equal(recommendationFor(goals.slice(0,4),plan),undefined)
+})
+
+
+test('归档时只快照与训练建议 ID 对应的自评执行情况',()=>{
+  const goal={id:'goal-1',attempts:[{at:1,success:true},{at:2,success:false},{at:3,success:true}]}
+  assert.deepEqual(recommendationFeedbackSnapshot(goal,'goal-1',100),{
+    attempts:3,executed:2,capturedAt:100
+  })
+  assert.equal(recommendationFeedbackSnapshot(goal,'other-goal',100),undefined)
+  assert.equal(recommendationFeedbackSnapshot(undefined,'goal-1',100),undefined)
+  assert.equal(recommendationFeedbackSnapshot(goal,undefined,100),undefined)
+})
+
+test('训练建议反馈快照校验执行次数、总次数和时间',()=>{
+  const base={champion:'XinZhao',role:'JUNGLE',metric:'gold',baseline:-300,start:10,queue:420,
+    before:[-300,-300,-300],results:[11,12,13].map((started,i)=>({id:'g'+i,started:started+10,value:-200}))}
+  const feedback={attempts:3,executed:2,capturedAt:100}
+  assert.ok(validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'进河道前确认视野',feedback}}))
+  assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,executed:4}}}))
+  assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,attempts:51}}}))
+  assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,capturedAt:0}}}))
 })
