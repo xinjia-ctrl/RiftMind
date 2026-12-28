@@ -60,7 +60,7 @@ public class DraftBrief {
         var player=c.hero(input.ally());
         var enemy=c.hero(input.enemy());
         String jungle=j.isEmpty()?"未知":c.hero(j).name()+(Boolean.TRUE.equals(input.inferred())?"（推测）":"");
-        boolean supported=!j.isEmpty() && c.hero(j).roles().contains("2") && cards.gank(j)!=null;
+        boolean supported=!j.isEmpty() && c.hero(j).canJungle() && cards.gank(j)!=null;
         var card=cards.build(c,player.id(),enemy.id(),supported?j:"");
         var us=Lineup.profile(ours);
         var them=Lineup.profile(theirs);

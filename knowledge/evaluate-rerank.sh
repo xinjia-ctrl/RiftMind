@@ -10,6 +10,8 @@ fi
 out=$(mktemp -d "${TMPDIR:-/tmp}/riftmind-eval.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp=$(sed "s#^#$HOME/.m2/repository/#" tests.classpath | paste -sd ':' -)
-javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" src/main/java/riftmind/*.java src/main/java/riftmind/training/*.java src/test/java/riftmind/RerankEvaluation.java
+src=(src/test/java/riftmind/RerankEvaluation.java)
+while IFS= read -r -d '' file; do src+=("$file"); done < <(find src/main/java -type f -name '*.java' -print0)
+javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" "${src[@]}"
 java -cp "$out:src/main/resources:$cp" riftmind.RerankEvaluation "$python" "$model" "$out/observations.json"
 "$python" ../knowledge/ablation.py "$out/observations.json" --output ../.knowledge/ablation.json "$@"

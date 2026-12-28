@@ -2,7 +2,7 @@ name: RiftMind verification
 
 on:
   push:
-    branches: [main, "upgrade/**"]
+    branches: [main, "upgrade/**", "codex/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:

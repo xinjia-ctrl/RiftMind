@@ -576,6 +576,11 @@ for(const backend of ['locks','indexedDB','fallback'])test('two tabs retain both
   assert.deepEqual(attempts(),[false,true])
   await a.click('撤销最近一次')
   assert.deepEqual(attempts(),[false,true])
+  // Re-serializing identical data must not invalidate the current tab's undo.
+  const [row]=JSON.parse(db.getItem(key))
+  const reorder=value=>Object.fromEntries(Object.entries(value).reverse())
+  row.attempts=row.attempts.map(reorder)
+  db.setItem(key,JSON.stringify([reorder(row)]))
   await b.click('撤销最近一次')
   assert.deepEqual(attempts(),[true])
 })
