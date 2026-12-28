@@ -35,8 +35,18 @@ export type Plan = {
   queue?:number; before?:number[];
   champion:string; role:string; metric:Metric; baseline:number; start:number
   results:{id:string;started:number;value:number}[]
+  recommendation?:{id:string;topic:string;text:string}
 }
 type Group = {champion:string;role:string;games:Sample[]}
+
+export type RecommendationCandidate = {
+  id:string; source?:string; done:boolean; ally:string; role?:string; metric?:Metric; topic:string; text:string
+}
+export function recommendationFor(goals:RecommendationCandidate[],plan:Plan) {
+  const goal=goals.find(g=>g.source==='review' && !g.done &&
+    g.ally===plan.champion && g.role===plan.role && g.metric===plan.metric)
+  return goal?{id:goal.id,topic:goal.topic,text:goal.text}:undefined
+}
 
 export const validStart=(started:number,now:number)=>Number.isFinite(started) && started>0 && started<=now
 
@@ -111,6 +121,10 @@ export function validPlan(p:any):p is Plan {
     p.metric==='kp'?n>=0 && n<=100:Math.abs(n)<=(p.metric==='gold'?100000:2000))
   if(p.before!==undefined && (!Array.isArray(p.before) || p.before.length!==3 ||
     !p.before.every((n:number)=>valid(n)) || average(p.metric,p.before)!==p.baseline)) return false
+  const recommendation=p.recommendation
+  if(recommendation!==undefined && (!recommendation || typeof recommendation.id!=='string' ||
+    typeof recommendation.topic!=='string' || typeof recommendation.text!=='string' ||
+    !recommendation.id || !recommendation.text)) return false
   return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
     valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
     new Set(p.results.map((r:any)=>r.id)).size===p.results.length

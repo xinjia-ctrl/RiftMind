@@ -6,6 +6,7 @@ import Weekly from './Weekly.vue'
 import PersonalCoach from './PersonalCoach.vue'
 import Plan from './Plan.vue'
 import {metricNames,positions} from './plan'
+import {goals} from './training'
 import {hero} from './data'
 const props=defineProps<{account:string;queue:number}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
@@ -54,7 +55,7 @@ defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
         </div>
       </details>
     </div>
-    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" @start="start" @end="end" />
+    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" :goals="goals" @start="start" @end="end" />
     <details v-if="!error">
       <summary>训练周报与长期表现</summary>
       <Weekly :rows="scoped" :filter="filter" />
