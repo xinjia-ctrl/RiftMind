@@ -72,7 +72,8 @@ async function inspect(){
 }
 defineExpose({prepare,inspect,sample,gameId:computed(()=>props.game.id),report,loading,error,openAt})
 const focus=computed(()=>sample.value && report.value && focusFor(props.game,report.value))
-const added=computed(()=>goals.value.some(g=>!g.done && g.ally===props.game.champion && g.text===focus.value?.action))
+const added=computed(()=>goals.value.some(g=>!g.done && g.source==='review' &&
+  g.ally===props.game.champion && g.role===props.game.role && g.metric===focus.value?.metric && g.text===focus.value?.action))
 function save() {
   if (!focus.value?.action || added.value) return
   goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:focus.value.metric,

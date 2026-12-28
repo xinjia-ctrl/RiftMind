@@ -2,7 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
-import {groups,positions,actionFor,formatMetric,metricNames,
+import {historyForQueue,formatDelta,groups,positions,actionFor,formatMetric,metricNames,
   baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
@@ -17,11 +17,14 @@ const label=(g:{champion:string;role:string})=>(hero(g.champion)?.name || g.cham
 const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式'
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
 const profile=computed(()=>performance(group.value?.games??[]))
-const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
-const trainingProfile=computed(()=>group.value?trainingProfileFor(props.history,group.value.champion,group.value.role):[])
-const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(props.history,group.value.champion,group.value.role):[])
+const visibleHistory=computed(()=>historyForQueue(props.history,props.queue).filter(h=>
+  group.value ? h.champion===group.value.champion && h.role===group.value.role :
+    !props.filter || h.champion===props.filter))
+const trend=computed(()=>group.value?completedTrend(visibleHistory.value,group.value.champion,group.value.role):[])
+const trainingProfile=computed(()=>group.value?trainingProfileFor(visibleHistory.value,group.value.champion,group.value.role):[])
+const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(visibleHistory.value,group.value.champion,group.value.role):[])
 const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
-const focusDecision=computed(()=>group.value?trainingFocus(group.value,props.history):undefined)
+const focusDecision=computed(()=>group.value?trainingFocus(group.value,visibleHistory.value):undefined)
 const suggestion=computed(()=>focusDecision.value?.plan)
 const actions=computed(()=>current.value?trainingActionsFor(current.value.metric,current.value.role):[])
 const checkedActions=computed(()=>new Set(props.plan?.checkedActions??[]))
@@ -113,15 +116,27 @@ defineExpose({selectRole})
         <button class="btn" @click="end">{{plan.results.length===3?'归档本轮并查看新建议':'取消计划'}}</button>
       </template>
       <template v-else>
-        <small v-if="!custom && focusDecision" class="focus-reason">{{focusDecision.reason}}</small>
+        <template v-if="!custom && focusDecision">
+          <small class="focus-reason">{{focusDecision.reason}}</small>
+          <small v-if="focusDecision.followUp">{{focusDecision.followUp}}</small>
+          <details v-if="focusDecision.memory.some(m=>m.rounds)">
+            <summary>历史记录如何影响推荐？</summary>
+            <small v-if="focusDecision.baselineMetric">仅看近期三场会推荐{{metricNames[focusDecision.baselineMetric]}}。</small>
+            <small v-for="m in focusDecision.memory" :key="m.metric">
+              {{metricNames[m.metric]}} · {{m.rounds}} 轮中 {{m.declined}} 轮下降 ·
+              {{m.eligible?'参与优先级排序':'沿用近期表现'}}
+            </small>
+            <small>每项最多看 90 天内最近三轮，每过 30 天权重减半。三轮总权重至少为 1.5，且至少两轮下降、下降轮次权重过半时，才提高优先级。自评只用于提示练习动作。</small>
+          </details>
+        </template>
         <button class="btn primary" @click="start">开始三场训练</button>
         <button v-if="custom" @click="custom=undefined">恢复推荐</button>
         <small>可以点击上方有三场完整数据的个人指标更换目标。</small>
       </template>
     </div>
     <p v-else>还需加入 {{3-(group?.games.length??0)}} 场{{group?label(group):'同英雄、同位置'}}且有 10 分钟数据的对局，才能生成计划。</p>
-    <details v-if="history.length">
-      <summary>已完成的训练 · {{history.length}} 轮</summary>
+    <details v-if="visibleHistory.length">
+      <summary>已完成的训练 · {{visibleHistory.length}} 轮 · {{mode(queue)}}</summary>
       <div v-if="trainingProfile.length" class="longitudinal">
         <b>{{selectedLabel}} · 长期训练画像</b>
         <small>只分析已完成的三场训练。至少积累三轮才判断趋势；每项指标独立比较，不混合不同单位。结论描述训练前后变化，不代表训练导致变化。</small>
@@ -129,7 +144,7 @@ defineExpose({selectRole})
           <span>{{metricNames[item.metric]}}</span>
           <strong>{{item.status==='needs_attention'?'反复下降':item.status==='improving'?'近期改善':item.status==='stable'?'近期稳定':item.status==='fluctuating'?'表现波动':'继续积累数据'}}</strong>
           <small>{{item.rounds}} 轮 · 改善 {{item.improved}} · 持平 {{item.unchanged}} · 下降 {{item.declined}}</small>
-          <small v-if="item.rounds>=3">最近三轮平均变化 {{formatMetric(item.metric,item.recentDelta)}} · 全部轮次平均变化 {{formatMetric(item.metric,item.averageDelta)}}</small>
+          <small v-if="item.rounds>=3">最近三轮平均变化 {{formatDelta(item.metric,item.recentDelta)}} · 全部轮次平均变化 {{formatDelta(item.metric,item.averageDelta)}}</small>
           <small v-else>还需 {{3-item.rounds}} 轮完整训练，才显示趋势判断。</small>
         </div>
       </div>
@@ -150,10 +165,10 @@ defineExpose({selectRole})
         <div v-for="item in recommendationOutcomes" :key="item.topic+'/'+item.metric" class="trend-row">
           <span>{{item.topic}} · {{metricNames[item.metric]}}</span>
           <strong>{{item.improved}} 改善 / {{item.unchanged}} 持平 / {{item.declined}} 下降</strong>
-          <small>{{item.rounds}} 轮 · 平均变化 {{formatMetric(item.metric,item.averageDelta)}}</small>
+          <small>{{item.rounds}} 轮 · 平均变化 {{formatDelta(item.metric,item.averageDelta)}}</small>
           <small v-if="item.recommendations">
-            {{item.feedbackRecommendations}} / {{item.recommendations}} 条建议有自评快照 ·
-            {{item.executionRate==null?'暂无执行率':'自评执行率 '+item.executionRate+'%'}}
+            {{item.feedbackRecommendations}} / {{item.recommendations}} 条建议有自评记录（每条取最近一次归档快照） ·
+            {{item.executionRate==null?'暂无执行率':'建议累计自评执行率 '+item.executionRate+'%'}}
             （{{item.executed}} / {{item.attempts}} 次）
           </small>
           <small v-else>尚无可用的执行反馈快照</small>
@@ -162,7 +177,7 @@ defineExpose({selectRole})
       </div>
       <details>
         <summary>查看每轮记录</summary>
-        <div v-for="h in history.filter(h=>!group || (h.champion===group.champion && h.role===group.role))" :key="h.start" class="history-row">
+        <div v-for="h in visibleHistory" :key="h.start" class="history-row">
           <p>{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
           <small v-if="h.recommendation">关联建议 · {{h.recommendation.topic}}：{{h.recommendation.text}}</small>
           <small v-if="h.recommendation?.feedback">

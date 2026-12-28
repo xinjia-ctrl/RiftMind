@@ -7,6 +7,7 @@ import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Conversation} from './conversations'
 import type {Sample} from './timeline'
 import {sampleFor,isRift,latestRift,type Game} from './focus'
+import {selectTrainingAccount,trainingAccount} from './training'
 import Training from './Training.vue'
 import MatchFocus from './MatchFocus.vue'
 import Background from './Background.vue'
@@ -113,6 +114,7 @@ function clear() {
   try { sessionStorage.removeItem(key) } catch {}
   error.value=last.value=''
 }
+watch(riotId,selectTrainingAccount,{immediate:true,flush:'sync'})
 watch([riotId,queue],clear,{flush:'sync'})
 async function importRow(row:Sample|undefined,log:(text:string)=>void){
   if(!profile.value) return false
@@ -247,7 +249,7 @@ async function search() {
 
 <template>
   <Home v-if="home" @demo="emit('demo',$event)" v-model="riotId" :summary="summary" :busy="busy" :error="error"
-    :rows="profile?.rows ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
+    :rows="profile?.rows ?? []" :history="profile?.history ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
     :can-review="canAsk"
     @search="search" @navigate="emit('navigate',$event)" @jump="jump" />
   <div class="running" v-if="auto || background">
@@ -291,8 +293,8 @@ async function search() {
       <ul v-if="logs.length" class="logs"><li v-for="(line,i) in logs" :key="i">{{line}}</li></ul>
       <Profile v-if="summary || localOnly" :key="riotId.trim().toLowerCase()" ref="profile" :queue="queue" :account="riotId" />
       <details class="drawer">
-        <summary>通用待练目标与手动打卡 · 本浏览器各账号共用</summary>
-        <Training v-if="training" />
+        <summary>待练目标与手动打卡 · {{trainingAccount || '访客（含旧版共用记录）'}}</summary>
+        <Training :key="trainingAccount" v-if="training" />
       </details>
     </div>
     <div v-show="visible">

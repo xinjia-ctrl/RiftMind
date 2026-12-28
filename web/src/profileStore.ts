@@ -1,4 +1,5 @@
 import {onScopeDispose,ref,shallowRef} from 'vue'
+import {useProfileSync} from './profileSync'
 import {mergeSamples,type Sample} from './timeline'
 import {importIssue} from './focus'
 import {exclusion,groups,metricNames,startPlan,track,validPlan,type Plan} from './plan'
@@ -7,14 +8,17 @@ type State={rows:Sample[];plan?:Plan;history:Plan[]}
 
 function read([profile,active,archive]:string[]):State{
   const rows=JSON.parse(localStorage.getItem(profile)??'[]')
+  const raw=localStorage.getItem(active)
+  return validated({rows,plan:raw===null?undefined:JSON.parse(raw),
+    history:JSON.parse(localStorage.getItem(archive)??'[]')})
+}
+
+function validated({rows,plan,history}:State):State{
   if (!Array.isArray(rows) || rows.some(r=>!r || typeof r.champion!=='string' || (r.reminder!==undefined && typeof r.reminder!=='string') ||
     (r.reminderMetric!==undefined && !Object.hasOwn(metricNames,r.reminderMetric)) ||
     (r.hasTen!==undefined && typeof r.hasTen!=='boolean') || typeof r.id!=='string' || typeof r.early!=='boolean' || !Number.isFinite(r.started) ||
     !Number.isInteger(r.multi) || !(r.gap===null || Number.isFinite(r.gap)))) throw Error()
-  const raw=localStorage.getItem(active)
-  const plan=raw===null?undefined:JSON.parse(raw)
-  const history=JSON.parse(localStorage.getItem(archive)??'[]')
-  if ((raw!==null && !validPlan(plan)) || !Array.isArray(history) ||
+  if ((plan!==undefined && !validPlan(plan)) || !Array.isArray(history) ||
       history.some(p=>!validPlan(p)||p.results.length!==3)) throw Error()
   return {rows,plan,history}
 }
@@ -70,6 +74,10 @@ export function useProfile(account:string){
   const keys=[key,active,active+'.history']
   const state=shallowRef<State>({rows:[],history:[]})
   const error=ref(false)
+  const auto=useProfileSync(account,()=>{
+    const latest=read(keys)
+    if(latest.rows.length || latest.plan || latest.history.length)return JSON.stringify(latest)
+  })
   let disposed=false
   function refresh(){
     try{state.value=read(keys);error.value=false}
@@ -90,13 +98,17 @@ export function useProfile(account:string){
       if(!update){
         const empty={rows:[],history:[]}
         commit(keys,undefined,empty)
+        if(auto.enabled.value)auto.stop('已清空本机画像，自动保存已关闭，服务备份保留')
         state.value=empty
         error.value=false
         return true
       }
       const latest=read(keys)
       const next=update(latest)
-      if(next)commit(keys,latest,next)
+      if(next){
+        commit(keys,latest,next)
+        auto.schedule()
+      }
       state.value=next??latest
       error.value=false
       return !!next
@@ -164,5 +176,44 @@ export function useProfile(account:string){
   function clear(){
     return change()
   }
-  return {state,error,add,start,end,updateActions,dismiss,clear,refresh}
+  const backupStatus=ref('')
+  const backingUp=ref(false)
+  async function backup(operation:'save'|'restore'|'delete'){
+    if(disposed || backingUp.value || auto.enabled.value || auto.busy.value)return
+    backingUp.value=true
+    backupStatus.value=''
+    const request=auto.request
+    auto.status.value=''
+    try{
+      const saved=await request('read')
+      if(disposed)return
+      if(operation==='restore'){
+        if(!saved.payload){backupStatus.value='此账号暂无备份';return}
+        const restored=validated(JSON.parse(saved.payload))
+        const ok=await change(s=>s.rows.length || s.plan || s.history.length ? undefined : restored)
+        backupStatus.value=ok?'已恢复训练画像':error.value?'本机写入失败':'为避免覆盖，只能恢复到空画像'
+        return
+      }
+      if(operation==='delete'){
+        if(!saved.payload){backupStatus.value='此账号暂无备份';return}
+        if(!confirm('删除 '+account+' 的本机服务备份？浏览器数据会保留。'))return
+        await request('delete',saved.version)
+        backupStatus.value='已删除备份'
+        return
+      }
+      const latest=read(keys)
+      if(!latest.rows.length && !latest.history.length && !latest.plan){backupStatus.value='暂无可备份的训练记录';return}
+      const payload=JSON.stringify(latest)
+      if(saved.payload===payload){backupStatus.value='备份与当前画像一致';return}
+      if(saved.payload){
+        const old=validated(JSON.parse(saved.payload))
+        if(!confirm('覆盖 '+account+' 的已有备份（'+old.rows.length+' 场、'+old.history.length+' 轮）？'))return
+      }
+      await request('save',saved.version,payload)
+      backupStatus.value='已备份 '+latest.rows.length+' 场、'+latest.history.length+' 轮'
+    }catch(e){
+      backupStatus.value=e instanceof Error && e.message==='conflict'?'备份已被其他页面修改，请重新核对':'操作失败，请检查本机服务与备份数据'
+    }finally{backingUp.value=false}
+  }
+  return {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear,refresh}
 }

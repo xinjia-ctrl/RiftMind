@@ -27,7 +27,11 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
     static CoachPlan build(String q,Coach.Context ctx,boolean gank,List<String> proposed,boolean laning) {
         var allowed = options(ctx);
         var required = new LinkedHashSet<String>();
-        var stages = STAGES.stream().filter(q::contains).sorted(Comparator.comparingInt(q::indexOf)).toList();
+        // Resolve only unambiguous level timings, preserving the user's order.
+        String timing = q.replace("抢三","三级").replace("抢六","六级")
+            .replace("升到六","六级").replace("升到三","三级")
+            .replace("什么时候该退","撤退").replace("什么时候该撤","撤退");
+        var stages = STAGES.stream().filter(timing::contains).sorted(Comparator.comparingInt(timing::indexOf)).toList();
         if (ctx.ally()!=null && (laning || !stages.isEmpty() || q.contains("对线") ||
             (ctx.enemy()!=null && q.matches(".*(换血|对拼|兵线|怎么打).*")))) required.add("对线");
         if (gank && ctx.jungle()!=null) required.add("防抓");

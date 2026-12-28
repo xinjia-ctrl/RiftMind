@@ -43,6 +43,10 @@ function save() {
       if (!confirm('修改目标会清空这项目标的自评，继续吗？')) return
       row.attempts = []
     }
+    if (changed && row.source === 'review') {
+      // A rewritten goal must not feed back into a previously linked recommendation.
+      Object.assign(row,{id:crypto.randomUUID(),source:'manual',role:undefined,metric:undefined})
+    }
     Object.assign(row,fields)
   }
   else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false,source:'manual',attempts:[]})
