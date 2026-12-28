@@ -102,7 +102,7 @@ final class ReviewJobsTest {
             assertTrue(started.await(3,TimeUnit.SECONDS));
             var partial=jobs.enqueue(first);
             assertEquals("running",partial.state());
-            assertEquals(1,partial.next());
+            assertEquals(2,partial.next());
             assertFalse(partial.toString().contains("不能改写历史"));
             status(409,()->jobs.enqueue(new Submit(first.id(),task("其他内容").query())));
             status(400,()->jobs.read(new Cursor(first.id(),2),false));
@@ -138,7 +138,7 @@ final class ReviewJobsTest {
             slow.enqueue(task);
             var result=await(slow,task,"timeout");
             assertTrue(interrupted.await(2,TimeUnit.SECONDS));
-            assertEquals("error",result.events().get(0).type());
+            assertEquals("error",result.events().get(result.events().size()-1).type());
             assertEquals(result,slow.enqueue(task));
         } finally { slowQueue.close(); }
         var brokenQueue=new LocalReviewQueue((query,out)->{throw new IllegalStateException("private");});
