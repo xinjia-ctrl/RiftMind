@@ -14,7 +14,10 @@ public class Catalog {
     public record Pick(String ours, String plan, String risk) {}
     public record Build(List<String> levels, List<Integer> items, String rune, String secondary, String gearNote, String runeNote) {}
     public record Hero(String id, String roles, String name, String title, List<String> aliases,
-                       List<String> guide, List<Ban> bans, List<Pick> picks, Build build) {}
+                       List<String> guide, List<Ban> bans, List<Pick> picks, Build build) {
+        private static final String JUNGLE_ROLE = "2";
+        boolean canJungle() { return roles.contains(JUNGLE_ROLE); }
+    }
     public record Match(String ally, String enemy, String title, List<String> steps) {}
     public record Snapshot(List<Hero> heroes, List<Match> matches, Map<String,String> labels) {}
 

@@ -40,7 +40,7 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
         var comparison=CoachComparison.parse(q,previous,ids);
         if (comparison!=null) return new CoachDialogue(comparison.context(),comparison,false);
         boolean gank=gankQuestion(q) || (ids.size()==1 && roles.self()==null && roles.opponent()==null
-            && c.hero(ids.get(0)).roles().contains("2") && (q.contains("避免被抓") || q.contains("怎么躲")));
+            && c.hero(ids.get(0)).canJungle() && (q.contains("避免被抓") || q.contains("怎么躲")));
         return new CoachDialogue(resolve(c,q,previous,new ArrayList<>(ids),gank,roles),null,gank);
     }
 
@@ -67,7 +67,7 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
             String candidate=roles.jungle();
             if (candidate==null && ids.size()==1 && roles.self()==null && roles.opponent()==null)
                 candidate=ids.get(0);
-            if (candidate!=null && c.hero(candidate).roles().contains("2")) {
+            if (candidate!=null && c.hero(candidate).canJungle()) {
                 j=candidate;
                 ids.remove(candidate);
                 jungleOnly=ids.isEmpty();
