@@ -151,8 +151,9 @@ test('建议效果按当前英雄、位置、主题和指标汇总，且每条�
   ]
   const rows=recommendationOutcomesFor(history,'XinZhao','JUNGLE')
   const gold=rows.find(row=>row.metric==='gold')
-  assert.equal(gold.rounds,3)
+  assert.equal(gold.rounds,4)
   assert.equal(gold.improved,2)
+  assert.equal(gold.unchanged,1)
   assert.equal(gold.declined,1)
   assert.equal(gold.recommendations,3)
   assert.equal(gold.feedbackRecommendations,1)
