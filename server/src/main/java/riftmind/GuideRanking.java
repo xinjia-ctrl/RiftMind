@@ -60,6 +60,10 @@ final class GuideRanking {
         "三级",List.of("三级","到三","升三"),
         "六级",List.of("六级","有大招","到六","升六"),
         "撤退",List.of("撤退","该走","后撤","该退","撤离","别打"));
+    static int stageIndex(String query,String stage) {
+        return STAGES.get(stage).stream().mapToInt(query::indexOf).filter(i->i>=0).min().orElse(-1);
+    }
+
     record Boost(String reason,double weight) {}
     static Boost boost(Doc d,String q,boolean pair) {
         if (pair && d.kind().equals("对线")) {

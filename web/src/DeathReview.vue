@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {clock,deathReview,type Report,type ReviewGame} from './timeline'
-import {goals,unsaved} from './training'
+import {addGoal,goals,unsaved} from './training'
 import {hero} from './data'
 
 const props=defineProps<{
@@ -16,7 +16,7 @@ const saved=computed(()=>goals.value.some(g=>!g.done && g.source==='review' && g
 function train() {
   const d=active.value
   if (!d || saved.value || !review.value.complete || !hero(props.game.champion)) return
-  goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',
+  return addGoal({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',
     source:'review',role:props.game.role,metric:d.objectives.length?'ready':d.early?'safe':undefined,
     topic:d.objectives.length?'团战':d.early?'防抓':'其他',text:d.advice,
     date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})

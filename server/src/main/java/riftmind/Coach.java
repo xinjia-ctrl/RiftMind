@@ -151,7 +151,7 @@ public class Coach {
             var structured=new CoachPlan(source,tasks.steps(),tasks.skipped());
             understanding=new CoachQuery.Understanding(structured,Map.of(),List.of(),ctx);
         } else {
-            understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous);
+            understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous,knowledge);
         }
         ctx=understanding.context();
         out.emit("context",ctx);

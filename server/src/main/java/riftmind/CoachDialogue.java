@@ -39,7 +39,8 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
         }
         var comparison=CoachComparison.parse(q,previous,ids);
         if (comparison!=null) return new CoachDialogue(comparison.context(),comparison,false);
-        boolean gank=gankQuestion(q);
+        boolean gank=gankQuestion(q) || (ids.size()==1 && roles.self()==null && roles.opponent()==null
+            && c.hero(ids.get(0)).roles().contains("2") && (q.contains("避免被抓") || q.contains("怎么躲")));
         return new CoachDialogue(resolve(c,q,previous,new ArrayList<>(ids),gank,roles),null,gank);
     }
 
@@ -53,7 +54,7 @@ record CoachDialogue(Context context,CoachComparison comparison,boolean gank) {
     }
 
     static boolean counterRequest(String q) {
-        return q.matches(".*(谁克制|谁好打|反选|我(该|能)?(拿|选)(谁|啥|什么)|用谁打|选一个|优先选|选谁).*");
+        return q.matches(".*(谁克制|谁能压制|谁好打|反选|我(该|能)?(拿|选)(谁|啥|什么)|用谁打|选一个|优先选|选谁).*");
     }
 
     private static Context resolve(Catalog c,String q,Context previous,List<String> ids,boolean gank,CoachSemantics.Roles roles) {

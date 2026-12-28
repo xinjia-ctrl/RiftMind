@@ -3,7 +3,7 @@ import CloudAdvice from './CloudAdvice.vue'
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {evidence,type ReviewGame,type Report,type Sample} from './timeline'
 import {hero} from './data'
-import {goals,unsaved} from './training'
+import {addGoal,goals,unsaved} from './training'
 type Result={mode:string;patch:string;tools:string[];advice:{title:string;action:string;retrieval:string;
   source:{kind:string;id:string;title:string;text:string}}}
 const props=defineProps<{game:ReviewGame;report:Report;samples:Sample[]}>()
@@ -47,7 +47,7 @@ defineExpose({generate,busy,result,error})
 const added=computed(()=>goals.value.some(g=>!g.done && g.source==='review' && g.role===props.game.role && !g.enemy && g.ally===props.game.champion && g.text===result.value?.advice.action))
 function save() {
   if (added.value || !result.value) return
-  goals.value.unshift({id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),
+  return addGoal({id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),
     source:'review',role:props.game.role,ally:props.game.champion,enemy:'',topic:result.value.advice.source.kind==='团战'?'团战':'其他',
     text:result.value.advice.action,done:false,attempts:[]})
 }

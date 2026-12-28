@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Goal } from './training'
-import { progress, recordAttempt } from './practice'
+import { attempt, replaceGoal, type Goal } from './training'
+import { progress } from './practice'
 
 const props = defineProps<{ goal: Goal }>()
 const recent = computed(() => progress(props.goal.attempts))
 function record(success: boolean) {
-  props.goal.attempts = recordAttempt(props.goal.attempts, success)
+  return attempt(props.goal,success)
 }
 </script>
 
@@ -23,7 +23,7 @@ function record(success: boolean) {
     </span>
     <details v-if="recent.count">
       <summary>自评明细（{{ goal.attempts.length }}）</summary>
-      <button @click="goal.attempts.shift()">撤销最近一次</button>
+      <button @click="replaceGoal(goal,{...goal,attempts:goal.attempts.slice(1)})">撤销最近一次</button>
       <ol>
         <li v-for="(attempt,i) in goal.attempts" :key="i">
           {{ new Date(attempt.at).toLocaleString('zh-CN') }} · {{ attempt.success ? '执行了' : '未执行' }}

@@ -5,8 +5,8 @@ import {eligibleSample,positions as roles} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import type {Conversation} from './conversations'
-import type {Sample} from './timeline'
-import {sampleFor,isRift,latestRift,type Game} from './focus'
+import {championId,createHistoryImport} from './historyImport'
+import {isRift,latestRift,type Game} from './focus'
 import {selectTrainingAccount,trainingAccount} from './training'
 import Training from './Training.vue'
 import MatchFocus from './MatchFocus.vue'
@@ -77,7 +77,6 @@ const busy = ref(false)
 const error = ref('')
 const result = ref<{games:Game[];skipped:number;snapshot:string}>()
 const wins = computed(() => result.value?.games.filter(g=>g.win).length || 0)
-const championId = (raw:string) => raw === 'FiddleSticks' ? 'Fiddlesticks' : raw
 const auto=ref(false)
 const remember=ref(false)
 const added=ref(0)
@@ -116,26 +115,12 @@ function clear() {
 }
 watch(riotId,selectTrainingAccount,{immediate:true,flush:'sync'})
 watch([riotId,queue],clear,{flush:'sync'})
-async function importRow(row:Sample|undefined,log:(text:string)=>void){
-  if(!profile.value) return false
-  if(!row){log('时间线与结算不一致');return false}
-  const target=profile.value
-  const result=await target.add(row,true)
-  if(target!==profile.value)return false
-  log(result.message)
-  return result.saved
-}
+const {importRow,saveReports}=createHistoryImport(()=>profile.value,game=>date(game)+' · '+name(game.champion)+'　')
 async function importReports(){
   if(!profile.value || busy.value || auto.value) return
   logs.value=[]
-  let saved=0
-  const target=profile.value
-  for(const {game,timeline} of available.value){
-    if(target!==profile.value)return
-    const row=sampleFor({...game,champion:championId(game.champion)},timeline)
-    if(await importRow(row,message=>logs.value.push(date(game)+' · '+name(game.champion)+'　'+message))) saved++
-  }
-  if(target!==profile.value)return
+  const saved=await saveReports(available.value,message=>logs.value.push(message))
+  if(saved===undefined)return
   collection.value='后台记录已导入 '+saved+' 场，跳过 '+(logs.value.length-saved)+' 场。'
 }
 async function collectGames(){
