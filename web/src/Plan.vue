@@ -17,6 +17,7 @@ const mode=(q?:number)=>q===420?'单双排':q===440?'灵活排位':'所有模式
 const group=computed(()=>choices.value.find(g=>groupId(g)===selected.value) ?? choices.value[0])
 const profile=computed(()=>performance(group.value?.games??[]))
 const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
+const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
 const suggestion=computed(()=>group.value && recommend(group.value))
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
 const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
@@ -89,7 +90,7 @@ defineExpose({selectRole})
     <details v-if="history.length">
       <summary>已完成的训练 · {{history.length}} 轮</summary>
       <div v-if="trend.length" class="longitudinal">
-        <b>{{label(group!)}} · 跨轮表现</b>
+        <b>{{selectedLabel}} · 跨轮表现</b>
         <small>只合并同英雄、同位置、同指标且完整完成的三场计划。每轮等权统计；改善表示指标数值向好，不代表训练造成了变化。</small>
         <div v-for="item in trend" :key="item.metric" class="trend-row">
           <span>{{metricNames[item.metric]}}</span>
