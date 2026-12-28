@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -38,4 +38,48 @@ test('生存计划允许无对位的完整采样，短局不计入',()=>{
   assert.equal(next.results[0].value,1)
   assert.equal(track(next,sample(12,{gap:null})),next)
   assert.equal(track(next,sample(13,{early:true})).results[1].value,0)
+})
+
+
+test('跨轮趋势只汇总同英雄、同位置、同指标的完整计划，并按轮等权',()=>{
+  const plan=(champion,role,metric,baseline,values,start)=>({
+    champion,role,metric,baseline,start,results:values.map((value,i)=>({id:champion+start+i,started:start+i+1,value}))
+  })
+  const history=[
+    plan('XinZhao','JUNGLE','gold',-300,[-150,-100,-50],100),
+    plan('XinZhao','JUNGLE','gold',-100,[-150,-200,-100],200),
+    plan('XinZhao','JUNGLE','safe',1,[1,1,0],300),
+    plan('Gnar','TOP','gold',-500,[-100,-100,-100],400),
+    {...plan('XinZhao','JUNGLE','gold',-200,[-100],500)}
+  ]
+  const trend=completedTrend(history,'XinZhao','JUNGLE')
+  const gold=trend.find(x=>x.metric==='gold')
+  assert.equal(gold.rounds,2)
+  assert.equal(gold.improved,1)
+  assert.equal(gold.declined,1)
+  assert.equal(gold.before,-200)
+  assert.equal(gold.after,-125)
+  assert.equal(gold.delta,75)
+  assert.equal(gold.lastDelta,-50)
+  const safe=trend.find(x=>x.metric==='safe')
+  assert.equal(safe.before,1)
+  assert.equal(safe.after,2)
+  assert.equal(safe.delta,1)
+})
+
+test('周报按传入的当前时间划分近七天与此前七天',()=>{
+  const now=1_700_000_000_000,day=24*60*60*1000
+  const games=[
+    sample(now-day,{early:false,gap:100}),
+    sample(now-2*day,{early:false,gap:100}),
+    sample(now-3*day,{early:true,gap:100}),
+    sample(now-8*day,{early:true,gap:-100}),
+    sample(now-9*day,{early:true,gap:-100}),
+    sample(now-10*day,{early:true,gap:-100})
+  ]
+  const report=weekly(games,'XinZhao',now)[0]
+  assert.equal(report.recent.games.length,3)
+  assert.equal(report.prior.games.length,3)
+  assert.equal(report.safeDelta,67)
+  assert.equal(report.goldDelta,200)
 })
