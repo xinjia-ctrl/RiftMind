@@ -188,12 +188,13 @@ export type RecommendationOutcome = {
 
 /** Descriptive outcomes for recommendation-linked rounds, scoped to one champion and role. */
 export function recommendationOutcomesFor(history:Plan[],champion:string,role:string):RecommendationOutcome[] {
-  const grouped=new Map<string,{topic:string;metric:Metric;deltas:number[];latestFeedback:Map<string,{attempts:number;executed:number;capturedAt:number}>}>()
+  const grouped=new Map<string,{topic:string;metric:Metric;deltas:number[];latestFeedback:Map<string,{attempts:number;executed:number;capturedAt:number}>;recommendationIds:Set<string>}>()
   for(const plan of history){
     const recommendation=plan.recommendation
     if(plan.champion!==champion || plan.role!==role || plan.results.length!==3 || !recommendation) continue
     const key=recommendation.topic+'/'+plan.metric
-    const row=grouped.get(key)??{topic:recommendation.topic,metric:plan.metric,deltas:[],latestFeedback:new Map()}
+    const row=grouped.get(key)??{topic:recommendation.topic,metric:plan.metric,deltas:[],latestFeedback:new Map(),recommendationIds:new Set()}
+    row.recommendationIds.add(recommendation.id)
     const after=average(plan.metric,plan.results.map(result=>result.value))
     row.deltas.push(after-plan.baseline)
     const feedback=recommendation.feedback
@@ -214,7 +215,7 @@ export function recommendationOutcomesFor(history:Plan[],champion:string,role:st
       unchanged:row.deltas.filter(delta=>delta===0).length,
       declined:row.deltas.filter(delta=>delta<0).length,
       averageDelta:row.deltas.reduce((sum,delta)=>sum+delta,0)/row.deltas.length,
-      recommendations:row.latestFeedback.size,
+      recommendations:row.recommendationIds.size,
       feedbackRecommendations:feedback.filter(item=>item.attempts>0).length,
       attempts,executed,executionRate:attempts?Math.round(100*executed/attempts):null
     }
