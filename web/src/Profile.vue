@@ -11,7 +11,8 @@ import {hero,standalone} from './data'
 const props=defineProps<{account:string;queue:number}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
 const plan=ref<InstanceType<typeof Plan>>()
-const {backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {enabled,busy:syncing,status:syncStatus}=auto
 const rows=computed(()=>state.value.rows)
 const filter=ref('')
 const scoped=computed(()=>rows.value.filter(r=>!props.queue || r.queue===props.queue))
@@ -68,11 +69,16 @@ defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
     <small>请选有 10 分钟采样、位置明确且阵亡记录完整的对局。加入画像只保存在本机，点击云端分析才会发送摘要。</small>
   </aside>
   <details v-if="!standalone">
-    <summary>本机服务备份与恢复</summary>
+    <summary>本机服务备份与恢复 · {{enabled?'自动保存已开启':'手动模式'}} {{syncStatus}}</summary>
     <p>仅限 127.0.0.1 本机服务。按账号备份全部模式的画像、当前计划和历史，不含独立待练清单。清除浏览器数据不会删除备份。</p>
-    <button :disabled="backingUp || error" @click="backup('save')">备份画像</button>
-    <button :disabled="backingUp || error" @click="backup('restore')">恢复到空画像</button>
-    <button :disabled="backingUp" @click="backup('delete')">删除服务备份</button>
+    <button v-if="enabled" :disabled="syncing" @click="auto.stop()">关闭自动保存</button>
+    <button v-else :disabled="backingUp || syncing || error" @click="backupStatus='';auto.enable()">开启自动保存</button>
+    <small v-if="enabled">本账号修改会自动写入本机服务。先关闭自动保存，再手动恢复或删除。</small>
+    <template v-else>
+    <button :disabled="backingUp || syncing || error" @click="backup('save')">备份画像</button>
+    <button :disabled="backingUp || syncing || error" @click="backup('restore')">恢复到空画像</button>
+    <button :disabled="backingUp || syncing" @click="backup('delete')">删除服务备份</button>
+    </template>
     <p role="status">{{backingUp?'正在访问本机服务…':backupStatus}}</p>
   </details>
 </template>

@@ -434,3 +434,99 @@ test('training backup round trip never replaces a non-empty local profile',async
   await ui.click('恢复到空画像')
   assert.deepEqual(JSON.parse(db.getItem(key)),rows)
 })
+
+async function syncFixture(t,respond){
+  const db=storage(), events=Object.assign(new EventTarget(),{scrollTo(){}})
+  const key='rm.profile.v1.a#jp1'
+  const row={id:'JP1_1',started:1,champion:'Gnar',role:'TOP',multi:0,early:false,gap:-100,reminder:'看小地图'}
+  db.setItem(key,JSON.stringify([row]))
+  const calls=[]
+  const ui=await mount(t,'http:',async(url,init)=>{
+    if(url.endsWith('/training/backup')){
+      const req=JSON.parse(init.body)
+      calls.push(req)
+      return respond(req,init.signal)
+    }
+    return Response.json({riot:false,deepseek:false,vector:false})
+  },db,events)
+  await ui.click('训练中心')
+  await ui.enter('A#JP1')
+  await ui.click('读取本机画像')
+  assert.equal(calls.length,0)
+  return {db,ui,key,events,calls}
+}
+
+async function until(condition){
+  for(let n=0;n<150 && !condition();n++)await new Promise(resolve=>setTimeout(resolve,15))
+  assert.ok(condition(),'expected sync state')
+}
+
+test('automatic persistence retries offline edits with the same revision and stops on conflict',async t=>{
+  let attempts=0
+  const {db,ui,key,events,calls}=await syncFixture(t,req=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(++attempts===1)throw Error('offline')
+    if(attempts===2)return Response.json({version:'v1',payload:req.payload})
+    return new Response(null,{status:409})
+  })
+  await ui.click('开启自动保存')
+  await until(()=>ui.view().includes('秒后重试'))
+  events.dispatchEvent(new Event('online'))
+  await until(()=>ui.view().includes('已自动保存到本机服务'))
+  assert.deepEqual(calls[1],calls[2])
+  await ui.click('移除提醒')
+  await until(()=>ui.view().includes('版本冲突'))
+  assert.equal(calls[3].expected,'v1')
+  assert.equal(JSON.parse(calls[3].payload).rows[0].reminder,undefined)
+  assert.equal(JSON.parse(db.getItem(key))[0].reminder,undefined)
+  events.dispatchEvent(new Event('online'))
+  await settle()
+  assert.equal(calls.length,4)
+  assert.equal(db.getItem('rm.training-sync.v1.a#jp1'),null)
+})
+
+test('account change cancels a pending automatic save and resumes only for the original account',async t=>{
+  let inflight
+  const {ui,calls}=await syncFixture(t,(req,signal)=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(inflight)return Response.json({version:'v1',payload:req.payload})
+    inflight=signal
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))))
+  })
+  await ui.click('开启自动保存')
+  await until(()=>inflight)
+  await ui.enter('B#JP1')
+  await ui.click('读取本机画像')
+  assert.ok(inflight.aborted)
+  await ui.enter('A#JP1')
+  await ui.click('读取本机画像')
+  await until(()=>ui.view().includes('已自动保存到本机服务'))
+  assert.deepEqual(calls.map(c=>c.account),Array(3).fill('a#jp1'))
+  assert.deepEqual(calls[1],calls[2])
+})
+
+test('enabling auto save cannot silently replace a different backup',async t=>{
+  const {ui,calls}=await syncFixture(t,()=>Response.json({version:'1',payload:'{"rows":[],"history":[]}'}))
+  await ui.click('开启自动保存')
+  assert.match(ui.view(),/已有不同的服务备份/)
+  assert.deepEqual(calls.map(c=>c.operation),['read'])
+})
+
+test('an edit during an active save gets the acknowledged version on the next write',async t=>{
+  let release
+  const {ui,calls}=await syncFixture(t,req=>{
+    if(req.operation==='read')return Response.json({version:'0'})
+    if(req.expected==='0')return new Promise(resolve=>{
+      release=()=>resolve(Response.json({version:'1',payload:req.payload}))
+    })
+    return Response.json({version:'2',payload:req.payload})
+  })
+  await ui.click('开启自动保存')
+  await until(()=>release)
+  await ui.click('移除提醒')
+  release()
+  await until(()=>calls.length===3)
+  assert.equal(calls[2].expected,'1')
+  assert.equal(JSON.parse(calls[1].payload).rows[0].reminder,'看小地图')
+  assert.equal(JSON.parse(calls[2].payload).rows[0].reminder,undefined)
+})

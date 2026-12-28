@@ -1,4 +1,5 @@
 import {onScopeDispose,ref,shallowRef} from 'vue'
+import {useProfileSync} from './profileSync'
 import {mergeSamples,type Sample} from './timeline'
 import {importIssue} from './focus'
 import {exclusion,groups,metricNames,startPlan,track,validPlan,type Plan} from './plan'
@@ -73,6 +74,10 @@ export function useProfile(account:string){
   const keys=[key,active,active+'.history']
   const state=shallowRef<State>({rows:[],history:[]})
   const error=ref(false)
+  const auto=useProfileSync(account,()=>{
+    const latest=read(keys)
+    if(latest.rows.length || latest.plan || latest.history.length)return JSON.stringify(latest)
+  })
   let disposed=false
   function refresh(){
     try{state.value=read(keys);error.value=false}
@@ -93,13 +98,17 @@ export function useProfile(account:string){
       if(!update){
         const empty={rows:[],history:[]}
         commit(keys,undefined,empty)
+        if(auto.enabled.value)auto.stop('已清空本机画像，自动保存已关闭，服务备份保留')
         state.value=empty
         error.value=false
         return true
       }
       const latest=read(keys)
       const next=update(latest)
-      if(next)commit(keys,latest,next)
+      if(next){
+        commit(keys,latest,next)
+        auto.schedule()
+      }
       state.value=next??latest
       error.value=false
       return !!next
@@ -170,20 +179,11 @@ export function useProfile(account:string){
   const backupStatus=ref('')
   const backingUp=ref(false)
   async function backup(operation:'save'|'restore'|'delete'){
-    if(disposed || backingUp.value)return
+    if(disposed || backingUp.value || auto.enabled.value || auto.busy.value)return
     backingUp.value=true
     backupStatus.value=''
-    async function request(op:string,expected?:string,payload?:string){
-      const response=await fetch('/api/v1/training/backup',{
-        method:'POST',headers:{'Content-Type':'application/json','X-RiftMind-Training':'1'},
-        body:JSON.stringify({operation:op,account,expected,payload}),signal:AbortSignal.timeout(10000)
-      })
-      if(response.status===409)throw Error('conflict')
-      if(!response.ok)throw Error()
-      const result=await response.json()
-      if(typeof result.version!=='string')throw Error()
-      return result
-    }
+    const request=auto.request
+    auto.status.value=''
     try{
       const saved=await request('read')
       if(disposed)return
@@ -215,5 +215,5 @@ export function useProfile(account:string){
       backupStatus.value=e instanceof Error && e.message==='conflict'?'备份已被其他页面修改，请重新核对':'操作失败，请检查本机服务与备份数据'
     }finally{backingUp.value=false}
   }
-  return {backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear,refresh}
+  return {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear,refresh}
 }
