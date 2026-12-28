@@ -378,3 +378,59 @@ for(const cloud of [false,true]){
     assert.match(ui.view(),/敌方拿下/)
   })
 }
+
+test('account switches isolate pending goals, attempts and legacy guest records',async t=>{
+  const db=storage()
+  const key='rm.training.v1'
+  const a=key+'.account.a#jp1', b=key+'.account.b#jp1'
+  const seed=(k,note)=>db.setItem(k,JSON.stringify([{id:'shared-id',ally:'Gnar',enemy:'',
+    topic:'防抓',source:'review',text:note,date:'2026-12-28',done:false,attempts:[]}]))
+  seed(key,'访客旧目标')
+  seed(a,'甲的任务')
+  seed(b,'乙的任务')
+  const ui=await mount(t,'file:',()=>assert.fail('offline'),db)
+  await ui.click('训练中心')
+  assert.match(ui.view(),/访客旧目标/)
+  await ui.enter(' A#JP1 ')
+  assert.match(ui.view(),/甲的任务/)
+  assert.doesNotMatch(ui.view(),/访客旧目标|乙的任务/)
+  await ui.click('本局执行了')
+  await ui.enter('B#jp1')
+  assert.match(ui.view(),/乙的任务/)
+  assert.doesNotMatch(ui.view(),/甲的任务|访客旧目标/)
+  assert.equal(JSON.parse(db.getItem(a))[0].attempts.length,1)
+  assert.deepEqual(JSON.parse(db.getItem(b))[0].attempts,[])
+  await ui.enter('')
+  assert.match(ui.view(),/访客旧目标/)
+  assert.deepEqual(JSON.parse(db.getItem(key))[0].attempts,[])
+})
+
+test('training backup round trip never replaces a non-empty local profile',async t=>{
+  const db=storage(), key='rm.profile.v1.test#jp1'
+  const rows=[{id:'JP1_1',started:1,champion:'Gnar',role:'TOP',multi:0,early:false,gap:-100}]
+  let snapshot={version:'0',payload:null}
+  const ui=await mount(t,'http:',async(url,init)=>{
+    if(url.endsWith('/training/backup')){
+      assert.equal(init.headers['X-RiftMind-Training'],'1')
+      const req=JSON.parse(init.body)
+      assert.equal(req.account,'test#jp1')
+      if(req.operation==='save'){
+        assert.equal(req.expected,'0')
+        snapshot={version:'1',payload:req.payload}
+      }else assert.equal(req.operation,'read')
+      return Response.json(snapshot)
+    }
+    return Response.json({riot:false,deepseek:false,vector:false})
+  },db)
+  await ui.click('训练中心')
+  await ui.enter('Test#JP1')
+  db.setItem(key,JSON.stringify(rows))
+  await ui.click('读取本机画像')
+  await ui.click('备份画像')
+  assert.deepEqual(JSON.parse(snapshot.payload).rows,rows)
+  await ui.click('恢复到空画像')
+  assert.match(ui.view(),/只能恢复到空画像/)
+  db.removeItem(key)
+  await ui.click('恢复到空画像')
+  assert.deepEqual(JSON.parse(db.getItem(key)),rows)
+})
