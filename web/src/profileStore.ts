@@ -138,7 +138,7 @@ export function useProfile(account:string){
       const rows=s.rows.filter(r=>!request.queue || r.queue===request.queue)
       const group=groups(rows,request.champion).find(g=>g.role===request.role)
       const plan=group && startPlan(group,request.metric,request.queue??0,Date.now())
-      if(plan)return {...s,plan}
+      if(plan)return {...s,plan:{...plan,recommendation:request.recommendation}}
     })
   }
   function end(expected:Plan){
