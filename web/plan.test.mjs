@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor} from './src/plan.ts'
+import {historyForQueue,formatDelta,groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -239,4 +239,27 @@ test('长期训练画像忽略未完成计划和其他英雄位置',()=>{
     results:[1,2,3].map(id=>({id:String(id),started:id,value:-100}))}
   const partial={...complete,start:2,results:complete.results.slice(0,2)}
   assert.deepEqual(trainingProfileFor([partial,{...complete,champion:'Gnar'},complete],'XinZhao','JUNGLE').map(x=>x.rounds),[1])
+})
+
+test('队列筛选不把混合队列和旧记录算进单双排，变化量保留单位',()=>{
+  const all=[plan,{...plan,queue:0},{...plan,queue:420},{...plan,queue:440}]
+  assert.deepEqual(historyForQueue(all,420),[all[2]])
+  assert.deepEqual(historyForQueue(all,440),[all[3]])
+  assert.deepEqual(historyForQueue(all,0),all)
+  assert.equal(formatDelta('ready',2/3),'+0.7 场')
+  assert.equal(formatDelta('kp',-2),'-2 个百分点')
+})
+
+test('长期画像只在当前多项弱点间提升反复下降项的优先级',()=>{
+  const group=groups(rows.map(r=>({...r,csDiff:-12})))[0]
+  const history=[1,2,3].map(start=>({...plan,start,metric:'gold',baseline:0,
+    results:rows.map(r=>({id:r.id,started:start+10+r.started,value:-100}))}))
+  assert.equal(trainingFocus(group,history.slice(1)).plan.metric,'cs')
+  const decision=trainingFocus(group,history)
+  assert.equal(decision.plan.metric,'gold')
+  assert.match(decision.reason,/至少两轮下降/)
+  assert.equal(trainingFocus(group,history.map(p=>({...p,role:'TOP'}))).plan.metric,'cs')
+  const changed=fields=>({...group,games:group.games.map(g=>({...g,...fields}))})
+  assert.equal(trainingFocus(changed({early:true}),history).plan.metric,'safe')
+  assert.equal(trainingFocus(changed({gap:50}),history).plan.metric,'cs')
 })

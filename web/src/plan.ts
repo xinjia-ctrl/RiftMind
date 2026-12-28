@@ -111,18 +111,34 @@ export function baselineFor(group:Group,metric:Metric) {
   if(recent.length<3 || recent.some(n=>n==null)) return null
   return {champion,role,metric,baseline:average(metric,recent as number[])}
 }
-export function recommend(group:Group){
+export function historyForQueue(history:Plan[],queue:number) {
+  return history.filter(p=>!queue || p.queue===queue)
+}
+
+export function formatDelta(metric:Metric,value:number) {
+  const n=Number(value.toFixed(1))
+  const unit=counted(metric)?' 场':metric==='kp'?' 个百分点':metric==='cs'?' 刀':' 金'
+  return (n>0?'+':'')+n+unit
+}
+
+function priorities(group:Group){
   const safe=baselineFor(group,'safe')
-  if(!safe || safe.baseline<2) return safe
+  if(!safe) return []
+  if(safe.baseline<2) return [safe]
   const ready=baselineFor(group,'ready')
-  if(ready && ready.baseline<2) return ready
+  if(ready && ready.baseline<2) return [ready]
   const cs=baselineFor(group,'cs')
-  if(cs && cs.baseline<=-8) return cs
   const gold=baselineFor(group,'gold')
-  if(gold && gold.baseline<0) return gold
   const kp=baselineFor(group,'kp')
-  if(kp && kp.baseline<40) return kp
-  return safe
+  const candidates=[]
+  if(cs && cs.baseline<=-8) candidates.push(cs)
+  if(gold && gold.baseline<0) candidates.push(gold)
+  if(kp && kp.baseline<40) candidates.push(kp)
+  return candidates.length?candidates:[safe]
+}
+
+export function recommend(group:Group){
+  return priorities(group)[0] ?? null
 }
 
 
@@ -135,7 +151,8 @@ export type FocusDecision = {
 
 /** Explain how the current data-driven focus relates to the latest completed training round. */
 export function trainingFocus(group:Group,history:Plan[]):FocusDecision {
-  const plan=recommend(group)
+  const candidates=priorities(group)
+  const plan=candidates[0] ?? null
   const latest=history
     .filter(item=>item.champion===group.champion && item.role===group.role && item.results.length===3)
     .sort((a,b)=>b.start-a.start)[0]
@@ -144,6 +161,16 @@ export function trainingFocus(group:Group,history:Plan[]):FocusDecision {
     reason:plan?'根据最近三场有效对局和既定阈值确定当前训练重点。':'当前数据没有达到生成训练目标所需的条件。'
   }
   const delta=average(latest.metric,latest.results.map(result=>result.value))-latest.baseline
+  // History only breaks ties between current weaknesses. Safety remains first.
+  if(candidates.length>1){
+    const profile=trainingProfileFor(history,group.champion,group.role)
+    const priority=candidates.find(c=>profile.some(p=>p.metric===c.metric && p.status==='needs_attention'))
+    if(priority && priority!==plan) return {
+      plan:priority,previous:{metric:latest.metric,delta},
+      decision:latest.metric===priority.metric?'continue':'switch',
+      reason:'最近三场有多项指标需要改善。'+metricNames[priority.metric]+'在最近三轮训练中至少两轮下降，优先练习这一项。'
+    }
+  }
   if(latest.metric!==plan.metric) return {
     plan,previous:{metric:latest.metric,delta},decision:'switch',
     reason:'上一轮训练的是'+metricNames[latest.metric]+'；当前三场数据中它已不再优先触发训练阈值，训练重点调整为'+metricNames[plan.metric]+'。'

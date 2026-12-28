@@ -44,11 +44,11 @@ async function generate() {
   }
 }
 defineExpose({generate,busy,result,error})
-const added=computed(()=>goals.value.some(g=>!g.done && !g.enemy && g.ally===props.game.champion && g.text===result.value?.advice.action))
+const added=computed(()=>goals.value.some(g=>!g.done && g.source==='review' && g.role===props.game.role && !g.enemy && g.ally===props.game.champion && g.text===result.value?.advice.action))
 function save() {
   if (added.value || !result.value) return
   goals.value.unshift({id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),
-    ally:props.game.champion,enemy:'',topic:result.value.advice.source.kind==='团战'?'团战':'其他',
+    source:'review',role:props.game.role,ally:props.game.champion,enemy:'',topic:result.value.advice.source.kind==='团战'?'团战':'其他',
     text:result.value.advice.action,done:false,attempts:[]})
 }
 </script>
