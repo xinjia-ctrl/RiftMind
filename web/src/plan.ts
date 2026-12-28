@@ -122,6 +122,35 @@ export function eligibleSample(row:Sample|undefined, saved:Sample[], now:number)
     (saved.length<50 || row.started>Math.min(...saved.map(g=>g.started)))
 }
 
+export type TrainingTrend = {
+  metric:Metric; rounds:number; improved:number; unchanged:number; declined:number;
+  before:number; after:number; delta:number; lastDelta:number
+}
+
+/** Compare completed three-game plans for the same champion, role and metric. */
+export function completedTrend(history:Plan[],champion:string,role:string):TrainingTrend[] {
+  const byMetric=new Map<Metric,{before:number;after:number;delta:number;start:number}[]>()
+  for (const plan of history.filter(p=>p.champion===champion && p.role===role && p.results.length===3)) {
+    const after=average(plan.metric,plan.results.map(r=>r.value))
+    const rows=byMetric.get(plan.metric) ?? []
+    rows.push({before:plan.baseline,after,delta:after-plan.baseline,start:plan.start})
+    byMetric.set(plan.metric,rows)
+  }
+  return [...byMetric].map(([metric,rows])=>{
+    rows.sort((a,b)=>b.start-a.start)
+    return {
+      metric,rounds:rows.length,
+      improved:rows.filter(r=>r.delta>0).length,
+      unchanged:rows.filter(r=>r.delta===0).length,
+      declined:rows.filter(r=>r.delta<0).length,
+      before:rows.reduce((n,r)=>n+r.before,0)/rows.length,
+      after:rows.reduce((n,r)=>n+r.after,0)/rows.length,
+      delta:rows.reduce((n,r)=>n+r.delta,0)/rows.length,
+      lastDelta:rows[0].delta
+    }
+  }).sort((a,b)=>b.rounds-a.rounds)
+}
+
 const week=7*24*60*60*1000
 function period(games:Sample[]) {
   const safe=games.filter(g=>!g.early).length
@@ -132,7 +161,7 @@ function period(games:Sample[]) {
 
 export function weekly(rows:Sample[],champion:string,now:number) {
   const start=now-week
-  return groups(rows.filter(g=>g.started<=now && g.started>now-2*week),champion)
+  return groups(rows.filter(g=>g.started<=now && g.started>now-2*week),champion,now)
     .flatMap(({champion,role,games})=>{
       const recent=period(games.filter(g=>g.started>start))
       if (!recent.games.length) return []
