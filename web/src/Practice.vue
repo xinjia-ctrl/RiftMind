@@ -14,11 +14,11 @@ function record(success: boolean) {
   <div class="practice">
     <div v-if="!goal.done" class="actions">
       赛后自评
-      <button @click="record(true)">做到了</button>
-      <button @click="record(false)">没做到</button>
+      <button @click="record(true)">本局执行了</button>
+      <button @click="record(false)">本局未执行</button>
     </div>
     <span role="status">
-      <template v-if="recent.count">近 {{ recent.count }} 次做到 {{ recent.hits }} 次 · 上次{{ goal.attempts[0].success ? '做到了' : '没做到' }}</template>
+      <template v-if="recent.count">近 {{ recent.count }} 次记录执行 {{ recent.hits }} 次 · 上次{{ goal.attempts[0].success ? '执行了' : '未执行' }}</template>
       <template v-else>暂无自评</template>
     </span>
     <details v-if="recent.count">
@@ -26,7 +26,7 @@ function record(success: boolean) {
       <button @click="goal.attempts.shift()">撤销最近一次</button>
       <ol>
         <li v-for="(attempt,i) in goal.attempts" :key="i">
-          {{ new Date(attempt.at).toLocaleString('zh-CN') }} · {{ attempt.success ? '做到了' : '没做到' }}
+          {{ new Date(attempt.at).toLocaleString('zh-CN') }} · {{ attempt.success ? '执行了' : '未执行' }}
         </li>
       </ol>
     </details>
