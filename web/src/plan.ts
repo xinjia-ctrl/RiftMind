@@ -216,6 +216,44 @@ export type TrainingTrend = {
   before:number; after:number; delta:number; lastDelta:number
 }
 
+
+export type TrainingProfileItem = {
+  metric:Metric; rounds:number; improved:number; unchanged:number; declined:number;
+  averageDelta:number; recentDelta:number; status:'accumulating'|'needs_attention'|'improving'|'stable'|'fluctuating'
+}
+
+/**
+ * Longitudinal signals from completed rounds only. Three rounds are required
+ * before assigning a direction; recent deltas are compared only within a metric.
+ */
+export function trainingProfileFor(history:Plan[],champion:string,role:string):TrainingProfileItem[] {
+  const completed=history.filter(plan=>plan.champion===champion && plan.role===role && plan.results.length===3)
+  const byMetric=new Map<Metric,{delta:number;start:number}[]>()
+  for(const plan of completed){
+    const rows=byMetric.get(plan.metric)??[]
+    rows.push({delta:average(plan.metric,plan.results.map(result=>result.value))-plan.baseline,start:plan.start})
+    byMetric.set(plan.metric,rows)
+  }
+  const statusRank={needs_attention:0,fluctuating:1,accumulating:2,improving:3,stable:4}
+  return [...byMetric].map(([metric,rows])=>{
+    rows.sort((a,b)=>b.start-a.start)
+    const recent=rows.slice(0,3)
+    const declined=rows.filter(row=>row.delta<0).length
+    const improved=rows.filter(row=>row.delta>0).length
+    let status:TrainingProfileItem['status']='accumulating'
+    if(rows.length>=3){
+      const down=recent.filter(row=>row.delta<0).length
+      const up=recent.filter(row=>row.delta>0).length
+      status=down>=2?'needs_attention':up>=2?'improving':recent.every(row=>row.delta>=0)?'stable':'fluctuating'
+    }
+    return {
+      metric,rounds:rows.length,improved,unchanged:rows.length-improved-declined,declined,
+      averageDelta:rows.reduce((sum,row)=>sum+row.delta,0)/rows.length,
+      recentDelta:recent.reduce((sum,row)=>sum+row.delta,0)/recent.length,status
+    }
+  }).sort((a,b)=>statusRank[a.status]-statusRank[b.status] || b.rounds-a.rounds)
+}
+
 /** Compare completed three-game plans for the same champion, role and metric. */
 export function completedTrend(history:Plan[],champion:string,role:string):TrainingTrend[] {
   const byMetric=new Map<Metric,{before:number;after:number;delta:number;start:number}[]>()
