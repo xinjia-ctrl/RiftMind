@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,recommend,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,counted,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,counted,recommendationFor,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
@@ -28,9 +28,8 @@ function start() {
   if(!current.value || !group.value || props.plan) return
   const next=startPlan(group.value,current.value.metric,props.queue,Date.now())
   if(next) {
-    const linked=props.goals.find(g=>g.source==='review' && !g.done &&
-      g.ally===next.champion && g.role===next.role && g.metric===next.metric)
-    emit('start',{...next,...(linked?{recommendation:{id:linked.id,topic:linked.topic,text:linked.text}}:{})})
+    const recommendation=recommendationFor(props.goals,next)
+    emit('start',{...next,...(recommendation?{recommendation}:{})})
   }
 }
 function end() {
