@@ -51,6 +51,8 @@ if [[ "$mode" == tests ]]; then
   if [[ -n "${RIFTMIND_TEST_REDIS_PORT:-}" ]]; then
     java -cp "$out:$cp" riftmind.ReviewRedisTest "$RIFTMIND_TEST_REDIS_PORT"
   fi
+  java -cp "$out:$cp" riftmind.JdbcTransactionTest
+  java -cp "$out:$cp" riftmind.ReviewJobsTest
   java -cp "$out:$cp" riftmind.RetrievalEvaluation
   java -cp "$out:$cp" riftmind.GuideApiTest
   java -cp "$out:$cp" riftmind.RiotHistoryTest
