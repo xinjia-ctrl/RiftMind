@@ -74,11 +74,18 @@ export function addGoal(goal:Goal){
   })
 }
 
+function sameGoal(a:Goal,b:Goal){
+  return a.id===b.id && a.ally===b.ally && a.enemy===b.enemy && a.topic===b.topic &&
+    a.text===b.text && a.date===b.date && a.done===b.done && a.source===b.source &&
+    a.role===b.role && a.metric===b.metric && a.attempts.length===b.attempts.length &&
+    a.attempts.every(({at,success},i)=>at===b.attempts[i].at && success===b.attempts[i].success)
+}
+
 // Destructive edits are valid only against the revision the player saw.
 export function replaceGoal(expected:Goal,next?:Goal){
   return change(rows=>{
     const i=rows.findIndex(g=>g.id===expected.id)
-    if(i<0 || JSON.stringify(rows[i])!==JSON.stringify(expected))return false
+    if(i<0 || !sameGoal(rows[i],expected))return false
     if(next)rows[i]=next
     else rows.splice(i,1)
     return true
