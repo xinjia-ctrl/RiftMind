@@ -83,3 +83,15 @@ test('周报按传入的当前时间划分近七天与此前七天',()=>{
   assert.equal(report.safeDelta,67)
   assert.equal(report.goldDelta,200)
 })
+
+
+test('linked recommendation metadata is retained and validated on plans',()=>{
+  const base={champion:'XinZhao',role:'JUNGLE',metric:'gold',baseline:-300,start:10,queue:420,
+    before:[-300,-300,-300],results:[]}
+  const linked={...base,recommendation:{id:'goal-1',topic:'防抓',text:'进河道前先确认两路线权。'}}
+  assert.ok(validPlan(linked))
+  assert.ok(validPlan(JSON.parse(JSON.stringify(linked))))
+  assert.ok(!validPlan({...base,recommendation:{id:'',topic:'防抓',text:'建议'}}))
+  assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:''}}))
+  assert.ok(validPlan(base),'legacy plans without recommendation metadata remain readable')
+})
