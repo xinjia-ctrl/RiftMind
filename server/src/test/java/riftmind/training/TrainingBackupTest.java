@@ -1,4 +1,4 @@
-package riftmind;
+package riftmind.training;
 
 import java.nio.file.Files;
 import java.util.concurrent.*;

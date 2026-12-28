@@ -44,14 +44,16 @@ trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/static"
 cp ../index.html "$out/static/"
 cp -R src/main/resources/* "$out/"
-src=(src/main/java/riftmind/*.java)
-if [[ "$mode" == tests ]]; then src+=(src/test/java/riftmind/*.java); fi
+src=()
+roots=(src/main/java/riftmind)
+if [[ "$mode" == tests ]]; then roots+=(src/test/java/riftmind); fi
+while IFS= read -r -d '' file; do src+=("$file"); done < <(find "${roots[@]}" -type f -name '*.java' -print0)
 javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" "${src[@]}"
 if [[ "$mode" == tests ]]; then
   if [[ -n "${RIFTMIND_TEST_REDIS_PORT:-}" ]]; then
     java -cp "$out:$cp" riftmind.ReviewRedisTest "$RIFTMIND_TEST_REDIS_PORT"
   fi
-  java -cp "$out:$cp" riftmind.TrainingBackupTest
+  java -cp "$out:$cp" riftmind.training.TrainingBackupTest
   java -cp "$out:$cp" riftmind.JdbcTransactionTest
   java -cp "$out:$cp" riftmind.ReviewJobStateTest
   java -cp "$out:$cp" riftmind.WebConcurrencyConfigurationTest

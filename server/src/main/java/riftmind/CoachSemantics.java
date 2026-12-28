@@ -48,7 +48,7 @@ record CoachSemantics(Intent intent,String ally,String enemy,String enemyJungler
         String jungle=roles.jungle();
         if (jungle==null && CoachDialogue.gankQuestion(q)) {
             var candidates=ids.stream().filter(id->!id.equals(roles.self()) && !id.equals(roles.opponent())
-                && c.hero(id).roles().contains("2")).toList();
+                && c.hero(id).canJungle()).toList();
             if (candidates.size()==1) jungle=candidates.get(0);
         }
         if (jungle==null) return null;
@@ -73,7 +73,7 @@ record CoachSemantics(Intent intent,String ally,String enemy,String enemyJungler
             && (roles.opponent()==null || roles.opponent().equals(enemy))
             && (roles.jungle()==null || roles.jungle().equals(enemyJungler))
             && new HashSet<>(List.of(ally,enemy,enemyJungler)).equals(new HashSet<>(roles.ids()))
-            && c.hero(enemyJungler).roles().contains("2")
+            && c.hero(enemyJungler).canJungle()
             && topics.size()==2 && topics.containsAll(List.of(Topic.LANING,Topic.ANTI_GANK));
     }
 }

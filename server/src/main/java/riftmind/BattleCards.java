@@ -36,7 +36,7 @@ public class BattleCards {
     Card build(Catalog data,String ally,String enemy,String jungler) {
         Hero ours = data.hero(ally);
         Hero theirs = data.hero(enemy);
-        if (!jungler.isEmpty() && (!data.hero(jungler).roles().contains("2") || !jungle.containsKey(jungler)))
+        if (!jungler.isEmpty() && (!data.hero(jungler).canJungle() || !jungle.containsKey(jungler)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"未收录该打野");
         Match matchup = data.matches(ally,enemy).stream().findFirst().orElse(null);
         Ban threat = ours.bans().stream().filter(b -> b.target().equals(enemy)).findFirst().orElse(null);

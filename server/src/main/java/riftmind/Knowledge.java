@@ -117,6 +117,21 @@ public class Knowledge implements AutoCloseable {
         return retrieve(c,query,kind,mentioned(c,normalize(query)),keywordOnly);
     }
 
+    // Resolve an otherwise generic single-hero request before applying the tool filter.
+    // Never infer a matchup, draft direction or jungle role from an incidental mention.
+    String inferGuide(Catalog catalog,String question,String hero) {
+        if (question.equals(normalize(catalog.hero(hero).name()))) return "打法";
+        var kinds=Set.of("打法","连招","团战","出装","加点","符文");
+        var guides=docs(catalog).stream().filter(d->hero.equals(d.hero()) && kinds.contains(d.kind())).toList();
+        if (guides.isEmpty()) return "打法";
+        var query=normalize(question);
+        var lexical=GuideRanking.lexical(guides,query);
+        var ranks=new RetrievalChannels.Rankings(lexical,List.of());
+        return RetrievalPipeline.process(guides,ranks,query,1).hits().stream()
+            .filter(d->lexical.contains(d.id()) || GuideRanking.boost(d,query,false).weight()>0)
+            .map(Doc::kind).findFirst().orElse("打法");
+    }
+
     Result retrieve(Catalog c,String query,String kind,List<String> names) {
         return retrieve(c,query,kind,names,false);
     }

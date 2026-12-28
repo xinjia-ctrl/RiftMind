@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, nextTick, onUnmounted } from 'vue'
-import { goals, unsaved } from './training'
+import { addGoal, goals, unsaved } from './training'
 import { hero } from './data'
 
 import Debrief from './Debrief.vue'
@@ -76,7 +76,7 @@ const added=computed(()=>goals.value.some(g=>!g.done && g.source==='review' &&
   g.ally===props.game.champion && g.role===props.game.role && g.metric===focus.value?.metric && g.text===focus.value?.action))
 function save() {
   if (!focus.value?.action || added.value) return
-  goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:focus.value.metric,
+  return addGoal({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:focus.value.metric,
     text:focus.value.action,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
 }
 </script>

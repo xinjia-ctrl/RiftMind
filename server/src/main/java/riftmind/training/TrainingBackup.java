@@ -1,4 +1,6 @@
-package riftmind;
+package riftmind.training;
+
+import riftmind.Jdbc;
 
 import java.sql.*;
 import java.util.UUID;

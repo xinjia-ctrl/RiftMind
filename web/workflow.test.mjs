@@ -555,3 +555,32 @@ test('home and training agree on the memory-adjusted focus without changing a sa
   assert.deepEqual(saved.results,[])
   assert.deepEqual(JSON.parse(db.getItem('rm.plan.v1.test#jp1.history')),history)
 })
+
+for(const backend of ['locks','indexedDB','fallback'])test('two tabs retain both goal attempts and reject stale undo: '+backend,async t=>{
+  const db=storage(),key='rm.training.v1.account.a#jp1'
+  db.setItem(key,JSON.stringify([{id:'test',ally:'Gnar',enemy:'',topic:'防抓',source:'review',
+    text:'看小地图',date:'2026-12-28',done:false,attempts:[]}]))
+  let tail=Promise.resolve()
+  const locks={request:(_,run)=>tail=tail.then(run)}
+  const browser=backend==='locks'?{navigator:{locks}}:backend==='indexedDB'?{indexedDB:new IDBFactory()}:{}
+  async function tab(){
+    const ui=await mount(t,'file:',()=>assert.fail('offline'),db,{...browser,scrollTo(){}})
+    await ui.click('训练中心')
+    await ui.enter('A#JP1')
+    return ui
+  }
+  const a=await tab(),b=await tab()
+  const attempts=()=>JSON.parse(db.getItem(key))[0].attempts.map(x=>x.success)
+  await a.click('本局执行了')
+  await b.click('本局未执行')
+  assert.deepEqual(attempts(),[false,true])
+  await a.click('撤销最近一次')
+  assert.deepEqual(attempts(),[false,true])
+  // Re-serializing identical data must not invalidate the current tab's undo.
+  const [row]=JSON.parse(db.getItem(key))
+  const reorder=value=>Object.fromEntries(Object.entries(value).reverse())
+  row.attempts=row.attempts.map(reorder)
+  db.setItem(key,JSON.stringify([reorder(row)]))
+  await b.click('撤销最近一次')
+  assert.deepEqual(attempts(),[true])
+})

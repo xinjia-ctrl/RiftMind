@@ -1,4 +1,4 @@
-package riftmind;
+package riftmind.training;
 
 import java.sql.*;
 import java.util.HashSet;

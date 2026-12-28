@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 record CoachQuery(String intent, Format format, String rewritten, List<String> heroes) {
     enum Format { SINGLE, LIST, EXPLAIN, COMPARE }
     private static final Pattern ONE=Pattern.compile("最怕|最克制|最适合|最该|最值得|优先|首选|只.{0,4}(一|1)|推荐一个|必须.*禁");
-    private static final Pattern FEAR=Pattern.compile("怕谁|怕哪些|怕什么英雄|怕什么人|不好打谁|不好处理|选什么.*难受|难打的对局|禁谁|禁用|只能禁|禁一个");
+    private static final Pattern FEAR=Pattern.compile("怕谁|怕哪些|怕什么英雄|怕什么人|不好打谁|不好处理|选什么.*难受|难打的对局|最难打谁|禁谁|禁用|只能禁|禁一个");
     private static final Pattern WHY=Pattern.compile("为什么.*怕|为何.*怕|为啥.*怕|怕.+的原因|怕.+什么|怕.+哪点");
     private static final Pattern COMPARE=Pattern.compile("对比|比较|哪个更|谁更|谁难打|哪个难打");
     private static final Map<String,Format> TYPES=Map.of("列举",Format.LIST,"单选",Format.SINGLE,
@@ -24,6 +24,11 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
     }
 
     static Understanding understand(Catalog c,Coach.Context ctx,String q,boolean gank,CoachModel model,Coach.Context previous) {
+        return understand(c,ctx,q,gank,model,previous,null);
+    }
+
+    static Understanding understand(Catalog c,Coach.Context ctx,String q,boolean gank,CoachModel model,
+                                    Coach.Context previous,Knowledge knowledge) {
         var mentioned=Knowledge.mentioned(c,q);
         var targets=targets(mentioned,ctx);
         var options=new ArrayList<String>();
@@ -81,7 +86,9 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
         String routing=q;
         if (explaining(q) || listing(q))
             routing+="禁用";
-        var plan=CoachPlan.build(routing,ctx,gank,List.copyOf(formats.keySet()));
+        String subject=ctx.ally();
+        var plan=CoachPlan.build(routing,ctx,gank,List.copyOf(formats.keySet()),false,
+            ()->knowledge==null ? "打法" : knowledge.inferGuide(c,q,subject));
         if (model!=null && model.enabled() && plan.mode().equals("规则规划"))
             plan=new CoachPlan("DeepSeek 未采纳 · 规则兜底",plan.steps(),plan.skipped());
         return new Understanding(plan,formats,targets,ctx);

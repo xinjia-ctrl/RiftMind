@@ -2,14 +2,14 @@
 import Practice from './Practice.vue'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero } from './data'
-import { goals, reminders, topics, unsaved } from './training'
+import { addGoal, replaceGoal, conflict, type Goal, goals, reminders, topics, unsaved } from './training'
 import { feedbackSummary } from './practice'
 const props = defineProps<{ ally?:string; enemy?:string }>()
 const own = ref('')
 const vs = ref('')
 const topic = ref(topics[0])
 const note = ref('')
-const editing = ref('')
+const editing = ref<Goal>()
 const history = ref(false)
 const roster = computed(() => [...catalog.value.heroes].sort((a,b) => a.name.localeCompare(b.name,'zh-CN')))
 const pending = computed(() => goals.value.filter(g => !g.done))
@@ -24,7 +24,8 @@ const frequent = computed(() => {
   return [...counts].sort((a,b) => b[1]-a[1]).filter(x => x[1]>=2)[0]
 })
 function reset() {
-  editing.value = note.value = ''
+  editing.value=undefined
+  note.value=''
   own.value = props.ally || ''
   vs.value = props.enemy || ''
   topic.value = topics[0]
@@ -32,30 +33,23 @@ function reset() {
 watch(() => [props.ally,props.enemy], () => {
   if (!editing.value && !note.value.trim()) reset()
 }, { immediate:true })
-function save() {
+async function save() {
   if (!own.value || own.value === vs.value || !note.value.trim()) return
   const fields = {ally:own.value,enemy:vs.value,topic:topic.value,text:note.value.trim()}
-  const row = goals.value.find(g => g.id === editing.value)
-  if (row) {
-    const changed = row.ally !== fields.ally || row.enemy !== fields.enemy ||
-      row.topic !== fields.topic || row.text !== fields.text
-    if (changed && row.attempts.length) {
-      if (!confirm('修改目标会清空这项目标的自评，继续吗？')) return
-      row.attempts = []
-    }
-    if (changed && row.source === 'review') {
-      // A rewritten goal must not feed back into a previously linked recommendation.
-      Object.assign(row,{id:crypto.randomUUID(),source:'manual',role:undefined,metric:undefined})
-    }
-    Object.assign(row,fields)
-  }
-  else goals.value.unshift({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),done:false,source:'manual',attempts:[]})
+  const row=editing.value
+  if(row){
+    const changed=row.ally!==fields.ally || row.enemy!==fields.enemy ||
+      row.topic!==fields.topic || row.text!==fields.text
+    if(changed && row.attempts.length && !confirm('修改目标会清空这项目标的自评，继续吗？'))return
+    if(changed && !await replaceGoal(row,{...row,...fields,attempts:[],source:'manual',
+      id:row.source==='review'?crypto.randomUUID():row.id,role:undefined,metric:undefined}))return
+  }else if(!await addGoal({...fields,id:crypto.randomUUID(),date:new Date().toLocaleDateString('zh-CN'),
+    done:false,source:'manual',attempts:[]}))return
   reset()
 }
-function remove(id:string) {
+async function remove(row:Goal) {
   if (!confirm('删除这条训练记录及其自评？')) return
-  goals.value = goals.value.filter(g => g.id!==id)
-  if (editing.value === id) reset()
+  if (await replaceGoal(row) && editing.value?.id===row.id) reset()
 }
 </script>
 
@@ -98,11 +92,12 @@ function remove(id:string) {
         <small>{{ g.date }} · {{ hero(g.ally).name }} {{ g.enemy ? '对 '+hero(g.enemy).name : '通用' }} · {{ g.topic }}</small>
         <p :class="{done:g.done}">{{ g.text }}</p>
         <Practice :goal="g" />
-        <button @click="g.done=!g.done">{{ g.done ? '重新练习' : '标记完成' }}</button>
-        <button @click="editing=g.id; own=g.ally; vs=g.enemy; note=g.text; topic=g.topic">编辑</button>
-        <button @click="remove(g.id)">删除</button>
+        <button @click="replaceGoal(g,{...g,done:!g.done})">{{ g.done ? '重新练习' : '标记完成' }}</button>
+        <button @click="editing=g; own=g.ally; vs=g.enemy; note=g.text; topic=g.topic">编辑</button>
+        <button @click="remove(g)">删除</button>
       </div>
     </details>
+    <p v-if="conflict" role="alert">目标已有变更，已读取最新记录。请核对后重试。</p>
     <p v-if="unsaved" role="alert">本地训练记录读写失败，修改可能在刷新后丢失。</p>
   </section>
 </template>

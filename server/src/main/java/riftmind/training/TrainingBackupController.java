@@ -1,4 +1,4 @@
-package riftmind;
+package riftmind.training;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.SQLException;

@@ -3,7 +3,7 @@ package riftmind;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.*;
 
-final class Jdbc {
+public final class Jdbc {
     private Jdbc() {}
 
     static HikariDataSource pool(String name,String url,String user,String password,int max) {
@@ -21,10 +21,10 @@ final class Jdbc {
     }
 
     @FunctionalInterface
-    interface Work<T> { T run() throws SQLException; }
+    public interface Work<T> { T run() throws SQLException; }
 
     // Only the outer operation owns commit. Nested writes use the caller's connection directly.
-    static <T> T transaction(Connection db,Work<T> work) throws SQLException {
+    public static <T> T transaction(Connection db,Work<T> work) throws SQLException {
         if (!db.getAutoCommit()) throw new SQLException("不能在已有事务中开启独立事务");
         db.setAutoCommit(false);
         T result;

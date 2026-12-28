@@ -15,6 +15,7 @@ public class RetrievalEvaluation {
         var env=new MockEnvironment();
         var store=new CatalogStore(env);
         var kb=new Knowledge(store,new BattleCards(store),new VectorIndex(env));
+        CoachRoutingEvaluation.run(store,kb);
         checkFusion(store,env);
         checkQueryVectors();
         checkChannels();
