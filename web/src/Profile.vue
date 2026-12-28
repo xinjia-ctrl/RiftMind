@@ -29,7 +29,7 @@ function showMatch(champion:string,role:string){
   filter.value=champion
   plan.value?.selectRole(champion,role)
 }
-defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
+defineExpose({add,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
 </script>
 <template>
   <aside v-if="rows.length || state.plan || state.history.length || error">

@@ -168,23 +168,24 @@ test('训练重点结合最近一轮历史给出继续训练或切换原因',()=
   const group=groups(rows)[0]
   const completed=(metric,baseline,values,start)=>({
     champion:group.champion,role:group.role,metric,baseline,start,
-    results:values.map((value,i)=>({id:'history-'+start+'-'+i,started:start+i,value}))
+    results:values.map((value,i)=>({id:'history-'+start+'-'+i,started:start+i+1,value}))
   })
-  const initial=trainingFocus(group,[])
+  const decide=history=>trainingFocus(group,history,100)
+  const initial=decide([])
   assert.equal(initial.decision,'initial')
   assert.equal(initial.plan.metric,'gold')
-  const improved=trainingFocus(group,[completed('gold',-500,[-300,-300,-300],20)])
+  const improved=decide([completed('gold',-500,[-300,-300,-300],20)])
   assert.equal(improved.decision,'continue')
   assert.match(improved.reason,/有所改善/)
-  const declined=trainingFocus(group,[completed('gold',-100,[-300,-300,-300],30)])
+  const declined=decide([completed('gold',-100,[-300,-300,-300],30)])
   assert.equal(declined.decision,'continue')
   assert.match(declined.reason,/有所下降/)
-  const switched=trainingFocus(group,[completed('cs',-10,[-5,-5,-5],40)])
+  const switched=decide([completed('cs',-10,[-5,-5,-5],40)])
   assert.equal(switched.decision,'switch')
   assert.match(switched.reason,/调整为10 分钟对位经济差/)
   const otherHero=completed('gold',-500,[-100,-100,-100],50)
   otherHero.champion='Gnar'
-  assert.equal(trainingFocus(group,[otherHero]).decision,'initial')
+  assert.equal(decide([otherHero]).decision,'initial')
 })
 
 
@@ -253,13 +254,13 @@ test('队列筛选不把混合队列和旧记录算进单双排，变化量保�
 test('长期画像只在当前多项弱点间提升反复下降项的优先级',()=>{
   const group=groups(rows.map(r=>({...r,csDiff:-12})))[0]
   const history=[1,2,3].map(start=>({...plan,start,metric:'gold',baseline:0,
-    results:rows.map(r=>({id:r.id,started:start+10+r.started,value:-100}))}))
-  assert.equal(trainingFocus(group,history.slice(1)).plan.metric,'cs')
-  const decision=trainingFocus(group,history)
+    results:rows.map(r=>({id:start+"-"+r.id,started:start+10+r.started,value:-100}))}))
+  assert.equal(trainingFocus(group,history.slice(1),100).plan.metric,'cs')
+  const decision=trainingFocus(group,history,100)
   assert.equal(decision.plan.metric,'gold')
   assert.match(decision.reason,/至少两轮下降/)
-  assert.equal(trainingFocus(group,history.map(p=>({...p,role:'TOP'}))).plan.metric,'cs')
+  assert.equal(trainingFocus(group,history.map(p=>({...p,role:'TOP'})),100).plan.metric,'cs')
   const changed=fields=>({...group,games:group.games.map(g=>({...g,...fields}))})
-  assert.equal(trainingFocus(changed({early:true}),history).plan.metric,'safe')
-  assert.equal(trainingFocus(changed({gap:50}),history).plan.metric,'cs')
+  assert.equal(trainingFocus(changed({early:true}),history,100).plan.metric,'safe')
+  assert.equal(trainingFocus(changed({gap:50}),history,100).plan.metric,'cs')
 })

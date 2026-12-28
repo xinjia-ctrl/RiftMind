@@ -43,6 +43,7 @@ final class CoachEvaluation {
                 List.of("对线 · 三级","防抓","连招"),List.of("Gnar/vs/Camille/1","LeeSin/防抓","Gnar/连招"))
         );
         int routes=0,hits=0,total=0,grounded=0;
+        var errors=new ArrayList<String>();
         for (var item:cases) {
             var out=new ByteArrayOutputStream();
             coach.ask(new Coach.Question(item.question(),item.context()),true).publish(new Sse(out));
@@ -50,30 +51,51 @@ final class CoachEvaluation {
             List<Knowledge.Doc> sources=List.of();
             int answers=0;
             String stream=out.toString(StandardCharsets.UTF_8);
-            assertTrue(stream.contains("event: done"),item.question());
+            boolean done=false;
+            int traces=0;
+            String prefix=item.question()+" · ";
             for (var event:stream.split("\n\n")) {
                 var parts=event.split("\ndata: ",2);
                 switch(parts[0]) {
+                    case "event: done" -> done="true".equals(parts[1].strip());
+                    case "event: failure" -> errors.add(prefix+"服务失败");
+                    case "event: trace" -> {
+                        traces++;
+                        var trace=JSON.readTree(parts[1]);
+                        if (!"已回答".equals(trace.path("outcome").asString()))
+                            errors.add(prefix+"未完整回答 "+trace.path("outcome"));
+                        if (trace.path("steps").size()!=tools.size())
+                            errors.add(prefix+"追踪步骤数与工具调用数不同");
+                    }
                     case "event: tool" -> { tools.add(JSON.readValue(parts[1],String.class)); sources=List.of(); }
                     case "event: sources" -> sources=List.of(JSON.readValue(parts[1],Knowledge.Doc[].class));
                     case "event: extract" -> {
+                        if (tools.size()!=answers+1 || answers>=item.ids().size()) {
+                            errors.add(prefix+"提取事件与工具步骤不匹配 "+(answers+1));
+                            continue;
+                        }
                         var text=JSON.readValue(parts[1],String.class);
                         var originals=sources.stream().map(d->d.title()+"\n"+d.text()).toList();
                         boolean list=Set.of("禁用","反选").contains(tools.get(tools.size()-1));
                         if (list ? text.equals(String.join("\n\n",originals)) : originals.contains(text)) grounded++;
+                        else errors.add(prefix+"原文不一致，步骤 "+(answers+1));
                         var target=item.ids().get(answers++);
                         if (!sources.isEmpty() && (target.endsWith("/") ? sources.get(0).id().startsWith(target)
                             : sources.get(0).id().equals(target))) hits++;
+                        else errors.add(prefix+(sources.isEmpty()?"未召回":"首条证据偏离")+" 预期 "+target+
+                            " 实际 "+sources.stream().map(Knowledge.Doc::id).limit(3).toList());
                     }
                 }
             }
             if (tools.equals(item.tools())) routes++;
-            else System.err.println(item.question()+" 实际工具 "+tools);
+            else errors.add(prefix+"路由 预期 "+item.tools()+" 实际 "+tools);
+            if (!done || traces!=1) errors.add(prefix+"流未正常结束或追踪记录数异常");
+            if (answers!=item.ids().size()) errors.add(prefix+"回答数量 "+answers+"/"+item.ids().size());
             total+=item.ids().size();
-            assertEquals(item.ids().size(),answers,item.question());
         }
         System.out.printf("教练固定集 · 规则规划 %d/%d · 首条证据匹配 %d/%d · 原文一致 %d/%d%n",
             routes,cases.size(),hits,total,grounded,total);
+        assertTrue(errors.isEmpty(),()->String.join("\n",errors));
         assertEquals(cases.size(),routes);
         assertEquals(total,hits);
         assertEquals(total,grounded);
