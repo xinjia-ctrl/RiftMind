@@ -65,7 +65,7 @@ final class TrainingEvaluation {
             assertTrue(body.contains("下局前两次争夺中立资源"));
             assertTrue(body.contains("如何减少少人接战"));
             return new DeepSeek.Reply(200,mapper.writeValueAsString(Map.of("choices",
-                List.of(Map.of("message",Map.of("content","{\\"choice\\":1}"))))));
+                List.of(Map.of("message",Map.of("content","{\"choice\":1}"))))));
         });
         var selected=new ReviewTeam.Training(model).ask(cardTask);
         assertFalse(selected.fallback());
@@ -74,7 +74,7 @@ final class TrainingEvaluation {
         assertEquals(1,calls.get());
 
         var invalid=new DeepSeek(store,knowledge,body->new DeepSeek.Reply(200,mapper.writeValueAsString(Map.of(
-            "choices",List.of(Map.of("message",Map.of("content","{\\"choice\\":9}")))))));
+            "choices",List.of(Map.of("message",Map.of("content","{\"choice\":9}")))))));
         var fallback=new ReviewTeam.Training(invalid).ask(cardTask);
         assertTrue(fallback.fallback());
         assertEquals(cardCandidates.get(0),fallback.exercise());
