@@ -37,6 +37,7 @@ final class ReviewExecution {
         var session=new Session(out,trace);
         try {
             session.checkActive();
+            out.emit("trace",Map.of("id",trace.id,"mode",Boolean.TRUE.equals(query.react())?"ReAct":"规划"));
             work.execute(session);
         } catch (IOException ex) {
             trace.outcome="中断";
