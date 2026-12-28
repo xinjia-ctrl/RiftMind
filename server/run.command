@@ -53,6 +53,7 @@ if [[ "$mode" == tests ]]; then
   fi
   java -cp "$out:$cp" riftmind.JdbcTransactionTest
   java -cp "$out:$cp" riftmind.ReviewJobStateTest
+  java -cp "$out:$cp" riftmind.WebConcurrencyConfigurationTest
   java -cp "$out:$cp" riftmind.RetrievalEvaluation
   java -cp "$out:$cp" riftmind.GuideApiTest
   java -cp "$out:$cp" riftmind.RiotHistoryTest
