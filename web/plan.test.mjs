@@ -144,6 +144,7 @@ test('建议效果按当前英雄、位置、主题和指标汇总，且每条�
     make('g1','防抓','gold',-300,[-200,-100,-100],100,{attempts:2,executed:1,capturedAt:200}),
     make('g1','防抓','gold',-250,[-150,-150,-100],200,{attempts:4,executed:3,capturedAt:300}),
     make('g2','防抓','gold',-100,[-150,-150,-150],300,{attempts:0,executed:0,capturedAt:250}),
+    make('g4','防抓','gold',-100,[-100,-100,-100],350,undefined),
     make('g3','防抓','safe',1,[1,1,1],400,{attempts:1,executed:1,capturedAt:450}),
     make('other','防抓','gold',-500,[-100,-100,-100],500,undefined,'Gnar','TOP'),
     {...make('partial','防抓','gold',-100,[-50],600,undefined),results:[{id:'partial',started:601,value:-50}]}
@@ -153,7 +154,7 @@ test('建议效果按当前英雄、位置、主题和指标汇总，且每条�
   assert.equal(gold.rounds,3)
   assert.equal(gold.improved,2)
   assert.equal(gold.declined,1)
-  assert.equal(gold.recommendations,2)
+  assert.equal(gold.recommendations,3)
   assert.equal(gold.feedbackRecommendations,1)
   assert.equal(gold.attempts,4)
   assert.equal(gold.executed,3)
