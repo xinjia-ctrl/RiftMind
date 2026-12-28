@@ -63,8 +63,8 @@ test('跨轮趋势只汇总同英雄、同位置、同指标的完整计划，�
   assert.equal(gold.lastDelta,-50)
   const safe=trend.find(x=>x.metric==='safe')
   assert.equal(safe.before,1)
-  assert.equal(safe.after,2/3)
-  assert.equal(safe.delta,-1/3)
+  assert.equal(safe.after,2)
+  assert.equal(safe.delta,1)
 })
 
 test('周报按传入的当前时间划分近七天与此前七天',()=>{
