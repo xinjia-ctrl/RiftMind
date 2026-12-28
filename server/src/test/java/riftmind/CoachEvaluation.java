@@ -19,6 +19,10 @@ final class CoachEvaluation {
         var coach=new Coach(store,knowledge,offline);
         var context=new Coach.Context("Gnar","Camille","LeeSin");
         var cases=List.of(
+            one("纳尔打青钢影抢六怎么打","对线 · 六级","Gnar/vs/Camille/2"),
+            new Case("那什么时候该退",context,List.of("对线 · 撤退"),List.of("Gnar/vs/Camille/3")),
+            new Case("先说抢六再说抢三",context,List.of("对线 · 六级","对线 · 三级"),
+                List.of("Gnar/vs/Camille/2","Gnar/vs/Camille/1")),
             one("纳尔打青钢影6级后","对线 · 六级","Gnar/vs/Camille/2"),
             one("青钢影打纳尔撤退","对线 · 撤退","Camille/vs/Gnar/3"),
             one("剑魔打蒙多三级","对线 · 三级","Aatrox/vs/DrMundo/1"),
