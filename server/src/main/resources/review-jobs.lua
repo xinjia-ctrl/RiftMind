@@ -69,7 +69,7 @@ if op=='submit' then
     redis.call('PEXPIRE',slots,RETENTION)
     redis.call('RPUSH',queue,id)
     redis.call('PEXPIRE',queue,RETENTION)
-    redis.call('PEXPIRE',p..'snapshot:'..token,RETENTION)
+    redis.call('PEXPIRE',p..'snapshot:'..token,600000)
   end
 elseif not s then return {'404'} end
 local after=0
