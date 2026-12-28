@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
 
 final class JdbcTransactionTest {
     private record Fixture(Connection connection, List<String> calls, boolean[] autoCommit, boolean failRollback) {}
@@ -34,6 +35,9 @@ final class JdbcTransactionTest {
             });
         return new Fixture(connection, calls, autoCommit, failRollback);
     }
+
+    @Test
+    void transactionContract() throws Exception { run(); }
 
     static void run() throws Exception {
         var success = fixture(false);
