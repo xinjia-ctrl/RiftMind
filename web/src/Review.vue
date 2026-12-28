@@ -75,7 +75,7 @@ const focus=computed(()=>sample.value && report.value && focusFor(props.game,rep
 const added=computed(()=>goals.value.some(g=>!g.done && g.ally===props.game.champion && g.text===focus.value?.action))
 function save() {
   if (!focus.value?.action || added.value) return
-  goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',
+  goals.value.unshift({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:focus.value.metric,
     text:focus.value.action,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
 }
 </script>
