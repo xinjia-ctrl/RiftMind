@@ -151,6 +151,15 @@ public class GuideApiTest {
             }
             assertEquals(List.of("打法"),CoachPlan.build("纳尔",new Coach.Context("Gnar",null,null),
                 false,List.of("防抓")).steps());
+            var solo=new Coach.Context("Gnar",null,null);
+            for (var stageContext:List.of(solo,ctx)) {
+                for (var question:List.of("纳尔到六之后呢","纳尔有大招之后呢","纳尔六级之后呢"))
+                    assertEquals(List.of("对线 · 六级"),CoachPlan.build(question,stageContext,false,List.of()).steps());
+                assertEquals(List.of("对线 · 六级","对线 · 三级"),
+                    CoachPlan.build("到六和升三",stageContext,false,List.of()).steps());
+            }
+            assertEquals(List.of("出装"),CoachPlan.build("纳尔出门买什么",solo,false,List.of()).steps());
+            assertEquals(List.of("连招"),CoachPlan.build("纳尔有大招怎么连招",solo,false,List.of()).steps());
             var limited = CoachPlan.build("三级和六级出装符文连招",ctx,false,List.of("符文","禁用"));
             assertEquals(List.of("符文","对线 · 三级","对线 · 六级","出装"),limited.steps());
             assertEquals(List.of("连招"),limited.skipped());

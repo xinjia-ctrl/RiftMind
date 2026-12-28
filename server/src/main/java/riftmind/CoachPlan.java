@@ -32,23 +32,25 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
                            java.util.function.Supplier<String> inferGuide) {
         var allowed = options(ctx);
         var required = new LinkedHashSet<String>();
-        // Resolve only unambiguous level timings, preserving the user's order.
-        String timing = q.replace("抢三","三级").replace("抢六","六级")
-            .replace("升到六","六级").replace("升到三","三级")
-            .replace("什么时候该退","撤退").replace("什么时候该撤","撤退");
-        var stages = STAGES.stream().filter(stage->ctx.enemy()==null ? timing.contains(stage) : GuideRanking.stageIndex(timing,stage)>=0)
-            .sorted(Comparator.comparingInt(stage->GuideRanking.stageIndex(timing,stage))).toList();
-        if (ctx.ally()!=null && (laning || !stages.isEmpty() || q.contains("对线") ||
-            (ctx.enemy()!=null && q.matches(".*(换血|对拼|兵线|怎么打).*")))) required.add("对线");
-        if (gank && ctx.jungle()!=null) required.add("防抓");
+        var positions = new TreeMap<Integer,String>();
         if (ctx.ally()!=null) {
-            var positions = new TreeMap<Integer,String>();
             for (int i=0;i<BASE.size();i++) {
                 var match = Pattern.compile(TERMS.get(i)).matcher(q);
                 if (match.find()) positions.put(match.start(),BASE.get(i));
             }
-            required.addAll(positions.values());
         }
+        // Resolve only unambiguous level timings, preserving the user's order.
+        String timing = q.replace("抢三","三级").replace("抢六","六级")
+            .replace("升到六","六级").replace("升到三","三级")
+            .replace("什么时候该退","撤退").replace("什么时候该撤","撤退");
+        var stages = STAGES.stream().filter(stage->GuideRanking.stageIndex(timing,stage)>=0)
+            .sorted(Comparator.comparingInt(stage->GuideRanking.stageIndex(timing,stage))).toList();
+        // 单英雄的“出门买什么”“有大招怎么连招”无需补充对手。
+        boolean stageRequest=!stages.isEmpty() && (ctx.enemy()!=null || positions.isEmpty() || q.contains("换血") || q.contains("对拼"));
+        if (ctx.ally()!=null && (laning || stageRequest || q.contains("对线") ||
+            (ctx.enemy()!=null && q.matches(".*(换血|对拼|兵线|怎么打).*")))) required.add("对线");
+        if (gank && ctx.jungle()!=null) required.add("防抓");
+        required.addAll(positions.values());
         // 换对手时优先沿用我方英雄，明确询问选人、出装或阶段时保留具体意图。
         if (!gank && ctx.enemy()!=null && CoachDialogue.opponentChange(q) && required.isEmpty()
                 && !CoachDialogue.counterRequest(q))
