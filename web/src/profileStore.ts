@@ -164,5 +164,5 @@ export function useProfile(account:string){
   function clear(){
     return change()
   }
-  return {state,error,add,start,end,dismiss,clear,refresh}
+  return {state,error,add,start,end,updateActions,dismiss,clear,refresh}
 }
