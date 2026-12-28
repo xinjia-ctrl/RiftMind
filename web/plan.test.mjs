@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -131,4 +131,32 @@ test('训练建议反馈快照校验执行次数、总次数和时间',()=>{
   assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,executed:4}}}))
   assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,attempts:51}}}))
   assert.ok(!validPlan({...base,recommendation:{id:'goal-1',topic:'防抓',text:'建议',feedback:{...feedback,capturedAt:0}}}))
+})
+
+
+test('建议效果按当前英雄、位置、主题和指标汇总，且每条建议只取最新反馈快照',()=>{
+  const make=(id,topic,metric,baseline,values,start,feedback,champion='XinZhao',role='JUNGLE')=>({
+    champion,role,metric,baseline,start,
+    results:values.map((value,i)=>({id:id+'-'+i,started:start+i+1,value})),
+    recommendation:{id,topic,text:'训练建议',...(feedback?{feedback}:{})}
+  })
+  const history=[
+    make('g1','防抓','gold',-300,[-200,-100,-100],100,{attempts:2,executed:1,capturedAt:200}),
+    make('g1','防抓','gold',-250,[-150,-150,-100],200,{attempts:4,executed:3,capturedAt:300}),
+    make('g2','防抓','gold',-100,[-150,-150,-150],300,{attempts:0,executed:0,capturedAt:250}),
+    make('g3','防抓','safe',1,[1,1,1],400,{attempts:1,executed:1,capturedAt:450}),
+    make('other','防抓','gold',-500,[-100,-100,-100],500,undefined,'Gnar','TOP'),
+    {...make('partial','防抓','gold',-100,[-50],600,undefined),results:[{id:'partial',started:601,value:-50}]}
+  ]
+  const rows=recommendationOutcomesFor(history,'XinZhao','JUNGLE')
+  const gold=rows.find(row=>row.metric==='gold')
+  assert.equal(gold.rounds,3)
+  assert.equal(gold.improved,2)
+  assert.equal(gold.declined,1)
+  assert.equal(gold.recommendations,2)
+  assert.equal(gold.feedbackRecommendations,1)
+  assert.equal(gold.attempts,4)
+  assert.equal(gold.executed,3)
+  assert.equal(gold.executionRate,75)
+  assert.equal(rows.find(row=>row.metric==='safe').rounds,1)
 })
