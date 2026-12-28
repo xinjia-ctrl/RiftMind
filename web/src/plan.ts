@@ -48,6 +48,15 @@ export function recommendationFor(goals:RecommendationCandidate[],plan:Plan) {
   return goal?{id:goal.id,topic:goal.topic,text:goal.text}:undefined
 }
 
+export function recommendationFeedbackSnapshot(
+  goal:{id:string;attempts:{success:boolean}[]}|undefined,
+  recommendationId:string|undefined,
+  capturedAt:number
+) {
+  if(!goal || !recommendationId || goal.id!==recommendationId) return undefined
+  return {attempts:goal.attempts.length,executed:goal.attempts.filter(a=>a.success).length,capturedAt}
+}
+
 export const validStart=(started:number,now:number)=>Number.isFinite(started) && started>0 && started<=now
 
 export function groups(rows:Sample[], champion='',now=Date.now()):Group[] {
