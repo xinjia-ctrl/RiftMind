@@ -3,21 +3,29 @@ redis.replicate_commands()
 local p = KEYS[1]
 local op, id, token, input, extra = unpack(ARGV)
 local queue, slots, lease = p..'queue', p..'receipts', p..'lease'
+local RETENTION = 86400000 -- Keep receipts for 24 hours after submission.
 local t = redis.call('TIME')
 local now = t[1]*1000 + math.floor(t[2]/1000)
 local function key(i) return p..'task:'..i end
 local function state(i) return redis.call('HGET',key(i),'state') end
+local transitions = {
+  queued = {running=true, cancelled=true, timeout=true},
+  running = {running=true, done=true, failed=true, cancelled=true, timeout=true}
+}
 local function append(i, nextState, event)
   local k = key(i)
+  local current = state(i)
+  if not current or not transitions[current] or not transitions[current][nextState] then return false end
   local n = redis.call('HINCRBY',k,'n',1)
   redis.call('HSET',k,'state',nextState,tostring(n),event)
   if nextState ~= 'running' then
     redis.call('LREM',queue,0,i)
     if redis.call('GET',lease)==redis.call('HGET',k,'owner') then redis.call('DEL',lease) end
   end
+  return true
 end
 local function stop(i,s,message)
-  append(i,s,cjson.encode({type='error',data=message}))
+  return append(i,s,cjson.encode({type='error',data=message}))
 end
 -- The lease is never handed to a second worker for the same running job.
 for _,i in ipairs(redis.call('LRANGE',queue,0,-1)) do
@@ -46,7 +54,7 @@ if op=='renew' or op=='emit' then
       redis.call('PEXPIRE',lease,input)
       return {'extended'}
     end
-  else append(id,extra,input) end
+  elseif not append(id,extra,input) then return {} end
   return {'ok'}
 end
 if op=='submit' then
@@ -56,12 +64,12 @@ if op=='submit' then
     redis.call('ZREMRANGEBYSCORE',slots,'-inf',now)
     if redis.call('LLEN',queue)>=4 or redis.call('ZCARD',slots)>=100 then return {'429'} end
     redis.call('HSET',k,'state','queued','query',input,'deadline',now+tonumber(extra),'n',0)
-    redis.call('PEXPIRE',k,600000)
-    redis.call('ZADD',slots,now+600000,id)
-    redis.call('PEXPIRE',slots,600000)
+    redis.call('PEXPIRE',k,RETENTION)
+    redis.call('ZADD',slots,now+RETENTION,id)
+    redis.call('PEXPIRE',slots,RETENTION)
     redis.call('RPUSH',queue,id)
-    redis.call('PEXPIRE',queue,600000)
-    redis.call('PEXPIRE',p..'snapshot:'..token,600000)
+    redis.call('PEXPIRE',queue,RETENTION)
+    redis.call('PEXPIRE',p..'snapshot:'..token,RETENTION)
   end
 elseif not s then return {'404'} end
 local after=0
