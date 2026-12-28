@@ -78,9 +78,9 @@ defineExpose({selectRole})
       <small>{{plan?(plan.results.length===3?'本轮已完成':'训练进行中'):custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
       <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
       <p>{{actionFor(current.metric,current.role)}}</p>
-      <div v-if="current.recommendation" class="linked-recommendation">
-        <small>本轮关联复盘建议 · {{current.recommendation.topic}}</small>
-        <p>{{current.recommendation.text}}</p>
+      <div v-if="plan?.recommendation" class="linked-recommendation">
+        <small>本轮关联复盘建议 · {{plan?.recommendation.topic}}</small>
+        <p>{{plan?.recommendation.text}}</p>
       </div>
       <template v-if="plan">
         <TrainingComparison :plan="plan"/>
