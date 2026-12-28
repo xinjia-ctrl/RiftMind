@@ -15,6 +15,7 @@ final class ReviewMetrics {
                     List<ReviewEvaluation.Check> checks,String storage,Window latest,Window prior,
                     List<Evaluation> evaluations) {}
     static final class Run {
+        final String id=UUID.randomUUID().toString();
         final long start=System.nanoTime(), started=System.currentTimeMillis();
         final List<Step> steps=new ArrayList<>();
         String outcome="失败";
@@ -75,7 +76,7 @@ final class ReviewMetrics {
             batch.stream().mapToInt(Trace::fallbacks).sum());
     }
     synchronized void record(Run run,boolean react) {
-        add(recent,"trace",100,new Trace(UUID.randomUUID().toString(),run.started,react?"ReAct":"规划",
+        add(recent,"trace",100,new Trace(run.id,run.started,react?"ReAct":"规划",
             run.outcome,elapsed(run.start),run.fallbacks,List.copyOf(run.steps)));
 
     }
