@@ -116,7 +116,19 @@ defineExpose({selectRole})
         <button class="btn" @click="end">{{plan.results.length===3?'归档本轮并查看新建议':'取消计划'}}</button>
       </template>
       <template v-else>
-        <small v-if="!custom && focusDecision" class="focus-reason">{{focusDecision.reason}}</small>
+        <template v-if="!custom && focusDecision">
+          <small class="focus-reason">{{focusDecision.reason}}</small>
+          <small v-if="focusDecision.followUp">{{focusDecision.followUp}}</small>
+          <details v-if="focusDecision.memory.some(m=>m.rounds)">
+            <summary>历史记录如何影响推荐？</summary>
+            <small v-if="focusDecision.baselineMetric">仅看近期三场会推荐{{metricNames[focusDecision.baselineMetric]}}。</small>
+            <small v-for="m in focusDecision.memory" :key="m.metric">
+              {{metricNames[m.metric]}} · {{m.rounds}} 轮中 {{m.declined}} 轮下降 ·
+              {{m.eligible?'参与优先级排序':'沿用近期表现'}}
+            </small>
+            <small>每项最多看 90 天内最近三轮，每过 30 天权重减半。三轮总权重至少为 1.5，且至少两轮下降、下降轮次权重过半时，才提高优先级。自评只用于提示练习动作。</small>
+          </details>
+        </template>
         <button class="btn primary" @click="start">开始三场训练</button>
         <button v-if="custom" @click="custom=undefined">恢复推荐</button>
         <small>可以点击上方有三场完整数据的个人指标更换目标。</small>

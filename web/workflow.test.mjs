@@ -530,3 +530,28 @@ test('an edit during an active save gets the acknowledged version on the next wr
   assert.equal(JSON.parse(calls[1].payload).rows[0].reminder,'看小地图')
   assert.equal(JSON.parse(calls[2].payload).rows[0].reminder,undefined)
 })
+
+test('home and training agree on the memory-adjusted focus without changing a saved plan',async t=>{
+  const db=storage(),now=Date.now()
+  const scope={champion:'Gnar',role:'TOP',queue:420}
+  const rows=[1,2,3].map(i=>({...scope,id:'JP1_'+i,started:now-i,early:false,gap:-240,csDiff:-12,multi:0}))
+  const history=[1,2,3].map(i=>({...scope,metric:'gold',baseline:0,start:now-i*86400000,
+    results:[1,2,3].map(n=>({id:'old-'+i+'-'+n,started:now-i*86400000+n,value:-200}))}))
+  db.setItem('rm.profile.v1.test#jp1',JSON.stringify(rows))
+  db.setItem('rm.plan.v1.test#jp1.history',JSON.stringify(history))
+  const ui=await mount(t,'file:',()=>assert.fail('local only'),db)
+  await ui.click('训练中心')
+  await ui.enter('Test#JP1')
+  await ui.click('读取本机画像')
+  const chosen=/10 分钟对位经济差 · 训练前 -240 金/
+  assert.match(ui.view(),chosen)
+  assert.match(ui.view(),/仅看近期三场会推荐10 分钟对位补刀差/)
+  await ui.click('个人首页')
+  assert.match(ui.view(),chosen)
+  await ui.click('训练中心')
+  await ui.click('开始三场训练')
+  const saved=JSON.parse(db.getItem('rm.plan.v1.test#jp1'))
+  assert.equal(saved.metric,'gold')
+  assert.deepEqual(saved.results,[])
+  assert.deepEqual(JSON.parse(db.getItem('rm.plan.v1.test#jp1.history')),history)
+})

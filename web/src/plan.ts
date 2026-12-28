@@ -142,44 +142,82 @@ export function recommend(group:Group){
 }
 
 
+const dayMs=86_400_000
+const halfLifeDays=30
+const maxAgeDays=90
+
+// A reused game is not independent evidence, even in a different archived round.
+function recentRounds(group:Group,history:Plan[],now:number) {
+  const seen=new Set<string>()
+  const starts=new Set<number>()
+  return history.filter(p=>validPlan(p) && p.champion===group.champion && p.role===group.role &&
+      p.results.length===3 && p.start>0 && p.results.every(r=>r.id.trim() && r.started<=now))
+    .map(plan=>{
+      const finished=Math.max(...plan.results.map(r=>r.started))
+      const days=(now-finished)/dayMs
+      const delta=average(plan.metric,plan.results.map(r=>r.value))-plan.baseline
+      return {plan,finished,days,delta,weight:2**(-days/halfLifeDays)}
+    })
+    .filter(r=>r.days<=maxAgeDays)
+    .sort((a,b)=>b.finished-a.finished || b.plan.start-a.plan.start)
+    .filter(({plan})=>{
+      if(starts.has(plan.start) || plan.results.some(r=>seen.has(r.id)))return false
+      starts.add(plan.start)
+      for(const r of plan.results)seen.add(r.id)
+      return true
+    })
+}
+
+function memoryFor(metric:Metric,rounds:ReturnType<typeof recentRounds>){
+  const recent=rounds.filter(r=>r.plan.metric===metric).slice(0,3)
+  const losses=recent.filter(r=>r.delta<0)
+  const mass=recent.reduce((s,r)=>s+r.weight,0)
+  const decline=losses.reduce((s,r)=>s+r.weight,0)
+  // Do not compare gold, CS and participation in their native units.
+  const eligible=recent.length===3 && mass>=1.5 && losses.length>=2 && decline>mass/2
+  return {metric,rounds:recent.length,declined:losses.length,mass,eligible,
+    score:eligible?decline:0}
+}
+
 export type FocusDecision = {
   plan:ReturnType<typeof recommend>
   previous?:{metric:Metric;delta:number}
   decision:'initial'|'continue'|'switch'
   reason:string
+  memory:ReturnType<typeof memoryFor>[]
+  baselineMetric?:Metric
+  followUp?:string
 }
 
-/** Explain how the current data-driven focus relates to the latest completed training round. */
-export function trainingFocus(group:Group,history:Plan[]):FocusDecision {
+export function trainingFocus(group:Group,history:Plan[],now=Date.now()):FocusDecision {
   const candidates=priorities(group)
-  const plan=candidates[0] ?? null
-  const latest=history
-    .filter(item=>item.champion===group.champion && item.role===group.role && item.results.length===3)
-    .sort((a,b)=>b.start-a.start)[0]
+  const baseline=candidates[0] ?? null
+  const rounds=recentRounds(group,history,now)
+  const latest=rounds[0]
+  const memory=candidates.length>1?candidates.map(c=>memoryFor(c.metric,rounds)):[]
+  const best=memory.filter(m=>m.eligible).sort((a,b)=>b.score-a.score)[0]
+  const plan=candidates.find(c=>c.metric===best?.metric) ?? baseline
   if(!latest || !plan) return {
-    plan,decision:'initial',
+    plan,memory,decision:'initial',baselineMetric:baseline?.metric,
     reason:plan?'根据最近三场有效对局和既定阈值确定当前训练重点。':'当前数据没有达到生成训练目标所需的条件。'
   }
-  const delta=average(latest.metric,latest.results.map(result=>result.value))-latest.baseline
-  // History only breaks ties between current weaknesses. Safety remains first.
-  if(candidates.length>1){
-    const profile=trainingProfileFor(history,group.champion,group.role)
-    const priority=candidates.find(c=>profile.some(p=>p.metric===c.metric && p.status==='needs_attention'))
-    if(priority && priority!==plan) return {
-      plan:priority,previous:{metric:latest.metric,delta},
-      decision:latest.metric===priority.metric?'continue':'switch',
-      reason:'最近三场有多项指标需要改善。'+metricNames[priority.metric]+'在最近三轮训练中至少两轮下降，优先练习这一项。'
-    }
+  const previous={metric:latest.plan.metric,delta:latest.delta}
+  const same=previous.metric===plan.metric
+  const outcome=previous.delta>0?'有所改善':previous.delta<0?'有所下降':'暂时持平'
+  const reason=best
+    ? metricNames[plan.metric]+'在最近三轮训练中至少两轮下降，近期下降的权重较高，建议优先练习。'
+    : same?'上一轮'+metricNames[plan.metric]+outcome+'，根据最近三场表现，建议继续巩固。'
+    :'上一轮训练的是'+metricNames[previous.metric]+'，根据最近三场表现，训练重点调整为'+metricNames[plan.metric]+'。'
+
+  // Self-reported checks can suggest a practice action, never alter the measured result.
+  const last=rounds.find(r=>r.plan.metric===plan.metric)
+  let followUp:string|undefined
+  if(last && last.days<=halfLifeDays && last.delta<=0 && last.plan.checkedActions?.length){
+    const action=trainingActionsFor(plan.metric,plan.role).find(a=>!last.plan.checkedActions?.includes(a.id))
+    followUp=action?'上次练习这项指标时还有动作未勾选。这次可以先试试「'+action.title+'」。'
+      :'上次已勾选全部动作，指标仍未提高。建议回看一场录像，核对动作时机。'
   }
-  if(latest.metric!==plan.metric) return {
-    plan,previous:{metric:latest.metric,delta},decision:'switch',
-    reason:'上一轮训练的是'+metricNames[latest.metric]+'；当前三场数据中它已不再优先触发训练阈值，训练重点调整为'+metricNames[plan.metric]+'。'
-  }
-  const outcome=delta>0?'有所改善':delta<0?'有所下降':'暂时持平'
-  return {
-    plan,previous:{metric:latest.metric,delta},decision:'continue',
-    reason:'上一轮'+metricNames[latest.metric]+outcome+'，但当前三场数据仍触发该项训练阈值，建议继续巩固。'
-  }
+  return {plan,memory,baselineMetric:baseline?.metric,previous,decision:same?'continue':'switch',reason,followUp}
 }
 
 export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
