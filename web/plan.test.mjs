@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus,trainingActionsFor} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -185,4 +185,25 @@ test('训练重点结合最近一轮历史给出继续训练或切换原因',()=
   const otherHero=completed('gold',-500,[-100,-100,-100],50)
   otherHero.champion='Gnar'
   assert.equal(trainingFocus(group,[otherHero]).decision,'initial')
+})
+
+
+test('不同训练指标提供具体、可赛后核对的动作',()=>{
+  for(const metric of ['safe','ready','cs','gold','kp']){
+    const actions=trainingActionsFor(metric,'JUNGLE')
+    assert.equal(actions.length,3)
+    assert.equal(new Set(actions.map(action=>action.id)).size,3)
+    assert.ok(actions.every(action=>action.title && action.detail && action.review))
+  }
+  assert.match(trainingActionsFor('safe','JUNGLE')[0].detail,/开野/)
+  assert.match(trainingActionsFor('ready','TOP')[1].detail,/边路/)
+})
+
+test('训练计划只接受当前指标对应的自评动作 ID，并兼容旧计划',()=>{
+  const base={champion:'XinZhao',role:'JUNGLE',metric:'safe',baseline:2,start:10,results:[]}
+  assert.ok(validPlan(base))
+  assert.ok(validPlan({...base,checkedActions:['safe-route']}))
+  assert.ok(!validPlan({...base,checkedActions:['not-a-real-action']}))
+  assert.ok(!validPlan({...base,checkedActions:['safe-route','safe-route']}))
+  assert.ok(!validPlan({...base,checkedActions:'safe-route'}))
 })
