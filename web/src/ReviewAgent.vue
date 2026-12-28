@@ -65,6 +65,7 @@ type Report={checks?:Check[];coverage?:string;comparison:string;caution:string;r
 const report=ref<Report>()
 const answer=ref('')
 const error=ref('')
+const traceId=ref('')
 const busy=ref(false)
 const react=ref(false)
 const usage=ref<{label:string;tokens:number[]}[]>([])
@@ -119,6 +120,7 @@ function reset(){
   report.value=undefined
   usage.value=[]
   answer.value=error.value=''
+  traceId.value=''
   busy.value=false
 }
 watch(key,()=>{selected.value='';attachPlan.value=false;forgetLessons();reset();receipt.value=restoreReceipt(key.value)},{flush:'sync'})
@@ -146,6 +148,7 @@ async function ask(resume=false){
     })){
       if(pending!==controller) return
       switch(type){
+        case 'trace': traceId.value=data.id; break
         case 'agent': progress.value.push(data); break
         case 'step': steps.value.push(data); break
         case 'card': cards.value.push(data); break
@@ -243,6 +246,7 @@ async function ask(resume=false){
       <small>停止等待不会取消任务。提交后 10 分钟内可读取原结果，恢复不提交输入框里的新问题。{{mode==='redis'?'服务重启后可接续排队任务，失联的执行中任务不会自动重跑。':''}}</small>
     </div>
     <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、时间线摘要及相关攻略。分析败因时优先读取负局（最多 5 场），其他问题最多 2 场。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
+    <small v-if="traceId">本次执行编号：{{traceId}}</small>
     <p v-if="error" role="alert">{{ error }}</p>
     <section v-if="report" class="diagnosis">
       <strong>{{report.coverage || '本次战绩核对'}}</strong>
