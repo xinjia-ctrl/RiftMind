@@ -32,10 +32,10 @@ def listener():
 def owned(pid):
     cwd = output("/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn")
     command = output("/bin/ps", "-ww", "-p", str(pid), "-o", "command=")
-    # Only the Java main class launched from this checkout, never a process identified by port alone.
-    return (f"n{ROOT / 'server'}" in cwd.splitlines()
-            and re.match(r"^(?:.*/)?java -cp ", command) is not None
-            and command.endswith(" riftmind.RiftMind"))
+    # Match this checkout's packaged launcher and its legacy classpath equivalent.
+    if f"n{ROOT / 'server'}" not in cwd.splitlines():
+        return False
+    return re.fullmatch(r"(?:/\S*/)?java (?:-jar target/riftmind-6\.1\.0\.jar|-cp .+ riftmind\.RiftMind)", command) is not None
 
 
 def stop_previous(pid):

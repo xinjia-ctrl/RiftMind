@@ -11,19 +11,23 @@ final class CoachRoutingEvaluation {
 
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
         var coach=new Coach(store,knowledge,new CoachModel(null));
-        check(coach,knowledge,"cases",32,32);
-        check(coach,knowledge,"paraphrases",14,12);
-        check(coach,knowledge,"routing",8,8);
+        Files.createDirectories(Path.of("target"));
+        Files.writeString(Path.of("target/coach-eval.tsv"),"dataset\tdirect\tcoach\ttotal\n");
+        check(coach,knowledge,"cases",48,0);
+        check(coach,knowledge,"paraphrases",28,2);
+        check(coach,knowledge,"routing",24,0);
     }
 
     private static boolean match(String actual,String expected) {
         return expected.endsWith("/") ? actual.startsWith(expected) : actual.equals(expected);
     }
 
-    private static void check(Coach coach,Knowledge knowledge,String name,int minSize,int threshold) throws Exception {
+    private static void check(Coach coach,Knowledge knowledge,String name,int minSize,int allowedMisses) throws Exception {
+        var questions=new java.util.HashSet<String>();
         int direct=0, routed=0, total=0;
         for (String line:Files.readAllLines(Path.of("../knowledge/"+name+".tsv"))) {
             String[] parts=line.split("\t");
+            assertTrue(questions.add(parts[0].strip()),"duplicate: "+parts[0]);
             var hits=knowledge.search(parts[0],Knowledge.PATCH,"",true).hits();
             String top=hits.isEmpty()?"":hits.get(0).id();
             if(match(top,parts[1])) direct++;
@@ -44,6 +48,8 @@ final class CoachRoutingEvaluation {
             if(parts[0].equals("青钢影第二脚怎么踢出真伤")) assertEquals("Camille/连招",first);
         }
         System.out.printf("coach-eval %s direct=%d/%d coach=%d/%d%n",name,direct,total,routed,total);
-        assertTrue(total>=minSize && routed>=threshold,name);
+        Files.writeString(Path.of("target/coach-eval.tsv"), name+"\t"+direct+"\t"+routed+"\t"+total+"\n",
+            StandardOpenOption.APPEND);
+        assertTrue(total>=minSize && total-routed<=allowedMisses,name);
     }
 }

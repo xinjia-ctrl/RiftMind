@@ -24,6 +24,12 @@ class LauncherTest(unittest.TestCase):
         cwd = f"p10\nn{app.ROOT / 'server'}"
         java = "java -cp /tmp/classes:/lib/example.jar riftmind.RiftMind"
         for path, cmd, expected in [(cwd, java, True), ("n/another/server",java,False),
+                                    (cwd,"java -jar target/riftmind-6.1.0.jar",True),
+                                    (cwd,"/usr/bin/java -jar target/riftmind-6.1.0.jar",True),
+                                    (cwd,"java -jar target/other.jar",False),
+                                    (cwd,"/bin/echo java -jar target/riftmind-6.1.0.jar",False),
+                                    (cwd,"java -jar target/riftmind-6.1.0.jar --server.port=0",False),
+                                    ("n/another/server","java -jar target/riftmind-6.1.0.jar",False),
                                     (cwd,"java -cp x other.App",False)]:
             with patch.object(app,"output",side_effect=[path,cmd]):
                 self.assertEqual(app.owned(10),expected)

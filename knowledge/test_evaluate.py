@@ -78,13 +78,13 @@ class AblationTest(unittest.TestCase):
             ablation.compare_previous(new, report(case("a", 1)), "hybrid.rules")
 
     def test_only_chosen_mode_on_fixed_set_blocks_release(self):
-        scores = {"top1": 30, "top3": 32}
-        report = {"sets": {"cases": {"n": 32, "metrics": {"hybrid.rules": scores}},
-                           "paraphrases": {"n": 14, "metrics": {}}}}
+        scores = {"top1": 46, "top3": 48}
+        report = {"sets": {"cases": {"n": 48, "metrics": {"hybrid.rules": scores}},
+                           "paraphrases": {"n": 28, "metrics": {}}}}
         self.assertTrue(ablation.gate(report, "hybrid.rules"))
-        scores["top3"] = 31
+        scores["top3"] = 47
         self.assertFalse(ablation.gate(report, "hybrid.rules"))
-        scores.update(top3=32, top1=29)
+        scores.update(top3=48, top1=45)
         self.assertFalse(ablation.gate(report, "hybrid.rules"))
 
 

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.agent.ModelResult;
+
 import java.util.*;
 import java.util.function.Supplier;
 import static riftmind.CoachMetrics.elapsed;
