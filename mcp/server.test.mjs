@@ -6,12 +6,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './server.mjs'
 
-async function fixture(t, request) {
+async function fixture(t, request, token) {
   const client = new Client({ name: 'riftmind-test', version: '1' })
   t.after(() => client.close())
   if (request) {
     const [local, remote] = InMemoryTransport.createLinkedPair()
-    await createServer(request).connect(remote)
+    await createServer(request, token).connect(remote)
     await client.connect(local)
   } else {
     await client.connect(new StdioClientTransport({
@@ -76,4 +76,17 @@ test('encoded query, result limit and safe failures', async t => {
   assert.equal(error.isError, true)
   assert.match(error.content[0].text, /429/)
   assert.doesNotMatch(JSON.stringify(error), /private/)
+})
+
+test('local credential stays in the request header', async t => {
+  const token = 'local-test-credential-only'
+  let headers
+  const { call } = await fixture(t, async (_, options) => {
+    headers = options.headers
+    return new Response(null, { status: 401 })
+  }, token)
+  const result = await call('search_knowledge', { query: '纳尔' })
+  assert.equal(headers.Authorization, 'Basic ' + Buffer.from('riftmind:' + token).toString('base64'))
+  assert.equal(result.isError, true)
+  assert.ok(!JSON.stringify(result).includes(token))
 })

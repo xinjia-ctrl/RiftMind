@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.agent.ModelResult;
+
 import io.agentscope.core.agent.AgentBase;
 import io.agentscope.core.interruption.InterruptContext;
 import io.agentscope.core.message.*;

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.QueryVectors;
+
 import java.sql.*;
 import com.zaxxer.hikari.HikariDataSource;
 import java.util.*;
@@ -23,7 +25,15 @@ public class VectorIndex implements AutoCloseable {
     private final QueryVectors queries=new QueryVectors(2,query->
         embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0));
 
+    private final URI embeddingEndpoint;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public VectorIndex(Environment env) {
+        this(env, URI.create("http://127.0.0.1:18166/embed"));
+    }
+
+    VectorIndex(Environment env, URI embeddingEndpoint) {
+        this.embeddingEndpoint = embeddingEndpoint;
         String url=env.getProperty("RIFTMIND_PG_URL","");
         pool=url.isBlank()?null:Jdbc.pool("riftmind-vector",url,
             env.getProperty("RIFTMIND_PG_USER","riftmind"),env.getProperty("RIFTMIND_PG_PASSWORD",""),4);
@@ -36,7 +46,7 @@ public class VectorIndex implements AutoCloseable {
     String mode() { return building ? "indexing" : "keyword"; }
 
     private List<String> embed(List<String> texts, int seconds) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:18166/embed"))
+        var req = HttpRequest.newBuilder(embeddingEndpoint)
             .timeout(Duration.ofSeconds(seconds)).header("Content-Type","application/json")
             .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(texts))).build();
         var response = http.send(req,HttpResponse.BodyHandlers.ofString());

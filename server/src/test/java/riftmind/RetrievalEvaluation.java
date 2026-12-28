@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.QueryVectors;
+
 import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +63,7 @@ public class RetrievalEvaluation {
                 entry.getKey(),ranks.size(),groupTop1,groupTop3,ranks.stream().filter(rank->rank>0).count(),groupMrr);
         }
         System.out.printf("  意图宏平均 MRR@6=%.4f%n",macro/byIntent.size());
-        assertTrue(n>=32 && first>=30 && top3==n);
+        assertTrue(n>=48 && first>=n-2 && top3==n);
     }
 
     private static void checkQueryVectors() throws Exception {

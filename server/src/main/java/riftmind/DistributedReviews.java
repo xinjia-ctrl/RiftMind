@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.review.ReviewJobState;
+
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;

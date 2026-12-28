@@ -1,12 +1,12 @@
-package riftmind;
+package riftmind.knowledge;
 
 import java.util.*;
 import java.util.concurrent.*;
 
 /** Share only embeddings. Each caller still applies its own hero and patch filters. */
-final class QueryVectors {
+public final class QueryVectors {
     @FunctionalInterface
-    interface Encoder { String encode(String query) throws Exception; }
+    public interface Encoder { String encode(String query) throws Exception; }
 
     private final Encoder encoder;
     private final int maxConcurrent;
@@ -15,13 +15,13 @@ final class QueryVectors {
         protected boolean removeEldestEntry(Map.Entry<String,String> eldest) { return size()>128; }
     };
 
-    QueryVectors(int maxConcurrent,Encoder encoder) {
+    public QueryVectors(int maxConcurrent,Encoder encoder) {
         if (maxConcurrent<1) throw new IllegalArgumentException("编码并发数必须为正");
         this.maxConcurrent=maxConcurrent;
         this.encoder=encoder;
     }
 
-    Optional<String> get(String query) throws Exception {
+    public Optional<String> get(String query) throws Exception {
         CompletableFuture<String> result;
         boolean owner;
         synchronized (this) {

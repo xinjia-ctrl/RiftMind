@@ -101,7 +101,7 @@ def analyze(raw, datasets):
 def gate(report, mode):
     fixed = report["sets"]["cases"]
     scores = fixed["metrics"][mode]
-    return fixed["n"] >= 32 and scores["top1"] >= 30 and scores["top3"] == fixed["n"]
+    return fixed["n"] >= 48 and scores["top1"] >= fixed["n"] - 2 and scores["top3"] == fixed["n"]
 
 
 def compare_previous(current, previous, mode):

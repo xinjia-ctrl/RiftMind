@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 class ToolError extends Error {}
 
-export function createServer(request = fetch) {
+export function createServer(request = fetch, token = process.env.RIFTMIND_LOCAL_TOKEN) {
   const server = new McpServer({ name: 'riftmind', version: '5.5.0' })
   // Immutable references keep concurrent conversation branches independent.
   const refs = new Map()
@@ -19,11 +19,15 @@ export function createServer(request = fetch) {
     const response = await request('http://127.0.0.1:8098/api/v1/' + path, {
       method: body ? 'POST' : 'GET', redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      headers: {
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: 'Basic ' + Buffer.from('riftmind:' + token).toString('base64') })
+      },
+      ...(body && { body: JSON.stringify(body) })
     })
     if (!response.ok) {
       const reason = {
-        400: '请检查查询参数', 404: '未找到记录', 429: '请求受限，请稍后重试',
+        400: '请检查查询参数', 401: '请检查本机访问口令', 404: '未找到记录', 429: '请求受限，请稍后重试',
         503: '请检查本地服务及 Riot 配置'
       }[response.status] ?? '本地接口暂不可用'
       throw new ToolError(reason + ' (HTTP ' + response.status + ')')

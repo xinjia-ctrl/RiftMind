@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.agent.ModelResult;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;

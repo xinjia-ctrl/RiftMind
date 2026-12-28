@@ -10,7 +10,7 @@
 
 ## 快速使用
 
-[查看启动与使用手册](docs/usage.md)
+[查看启动与使用手册](docs/usage.md) · [本机口令、集成测试与监控](docs/local-verification.md)
 
 | 需求 | 启动方式 |
 | --- | --- |
@@ -475,7 +475,7 @@ v1.7 为每名英雄提供一套推荐路线。连招中的 A 表示普攻。选
 java -jar server/target/riftmind-2.8.0.jar
 ```
 
-直接运行 JAR 且未配置数据库时使用只读模式。启动脚本优先使用本机 Maven 缓存，依赖缺失时回退到 Maven 构建。修改服务端依赖后请同步更新 server 下的 classpath 清单。
+直接运行 JAR 且未配置数据库时使用只读模式。启动脚本使用 Maven 构建可执行 JAR，依赖由 server/pom.xml 管理。首次构建需要下载依赖。
 
 ### 常用只读接口
 

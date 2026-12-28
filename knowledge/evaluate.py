@@ -4,11 +4,13 @@ The sets are hand-labelled development examples, not a statistical estimate of
 production accuracy. Only cases.tsv is a release gate; paraphrases are diagnostic.
 """
 import argparse
+import base64
+import os
 import json
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, ProxyHandler, build_opener
 
 
 def load_cases(filename):
@@ -76,7 +78,12 @@ def evaluate(port, mode, cases):
     for question, target in cases:
         params = {"q": question, "keywordOnly": str(mode == "keyword").lower()}
         url = f"http://127.0.0.1:{port}/api/v1/knowledge?" + urlencode(params)
-        with urlopen(url, timeout=15) as response:
+        request = Request(url)
+        token = os.getenv("RIFTMIND_LOCAL_TOKEN")
+        if token:
+            auth = base64.b64encode(("riftmind:" + token).encode()).decode()
+            request.add_unredirected_header("Authorization", "Basic " + auth)
+        with build_opener(ProxyHandler({})).open(request, timeout=15) as response:
             result = json.load(response)
         if result["mode"] != mode:
             raise SystemExit(f"需要 {mode}，实际为 {result['mode']}，停止统计。")
