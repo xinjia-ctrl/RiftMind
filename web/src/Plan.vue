@@ -3,12 +3,12 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,trainingActionsFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
 const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number;goals:Goal[]}>()
-const emit=defineEmits<{start:[request:Plan];end:[expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}]}>()
+const emit=defineEmits<{start:[request:Plan];end:[expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}];check:[expected:Plan,checked:string[]]}>()
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
 const custom=ref<Metric>()
@@ -22,6 +22,16 @@ const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(
 const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
 const focusDecision=computed(()=>group.value?trainingFocus(group.value,props.history):undefined)
 const suggestion=computed(()=>focusDecision.value?.plan)
+const actions=computed(()=>current.value?trainingActionsFor(current.value.metric,current.value.role):[])
+const checkedActions=computed(()=>new Set(props.plan?.checkedActions??[]))
+function toggleAction(id:string,event:Event){
+  const p=props.plan
+  if(!p)return
+  const checked=(event.target as HTMLInputElement).checked
+  const next=new Set(p.checkedActions??[])
+  if(checked)next.add(id);else next.delete(id)
+  emit('check',p,[...next])
+}
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
 const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
 const after=(p:Plan)=>average(p.metric,p.results.map(r=>r.value))
@@ -83,6 +93,14 @@ defineExpose({selectRole})
       <small>{{plan?(plan.results.length===3?'本轮已完成':'训练进行中'):custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
       <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
       <p>{{actionFor(current.metric,current.role)}}</p>
+      <div v-if="plan" class="action-checklist">
+        <b>本轮训练动作 · {{checkedActions.size}} / {{actions.length}} 已自评完成</b>
+        <small>按实际对局情况勾选；这是玩家自评，不会从战绩数据自动推断执行情况。</small>
+        <label v-for="action in actions" :key="action.id" class="action-item">
+          <input type="checkbox" :checked="checkedActions.has(action.id)" @change="toggleAction(action.id,$event)">
+          <span><strong>{{action.title}}</strong><small>{{action.detail}}</small><small>赛后核对：{{action.review}}</small></span>
+        </label>
+      </div>
       <div v-if="plan?.recommendation" class="linked-recommendation">
         <small>本轮关联复盘建议 · {{plan?.recommendation.topic}}</small>
         <p>{{plan?.recommendation.text}}</p>
@@ -164,7 +182,7 @@ summary{cursor:pointer;color:var(--red)}
 .trend-row strong{font-variant-numeric:tabular-nums}
 .trend-row small{grid-column:1/-1}
 .practice button{margin:8px 12px 6px 0}
-.linked-recommendation{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
+.action-checklist{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px}.action-item{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}.action-item input{margin-top:4px;flex:none}.action-item span{display:grid;gap:3px}.action-item small{display:block;color:var(--quiet)}.linked-recommendation{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
 .linked-recommendation p{margin:4px 0}
 .history-row{padding:8px 0;border-top:1px solid var(--line)}
 .history-row p{margin:2px 0}
