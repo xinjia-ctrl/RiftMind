@@ -249,7 +249,7 @@ async function search() {
 
 <template>
   <Home v-if="home" @demo="emit('demo',$event)" v-model="riotId" :summary="summary" :busy="busy" :error="error"
-    :rows="profile?.rows ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
+    :rows="profile?.rows ?? []" :history="profile?.history ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
     :can-review="canAsk"
     @search="search" @navigate="emit('navigate',$event)" @jump="jump" />
   <div class="running" v-if="auto || background">
