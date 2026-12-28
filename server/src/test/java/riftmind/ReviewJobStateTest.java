@@ -33,4 +33,11 @@ final class ReviewJobStateTest {
             ()->ReviewJobState.DONE.requireTransitionTo(ReviewJobState.FAILED));
         assertThrows(IllegalArgumentException.class,()->ReviewJobState.from("unknown"));
     }
+    public static void main(String[] args) {
+        var test=new ReviewJobStateTest();
+        test.queuedJobsCanStartOrStopBeforeExecution();
+        test.runningJobsCanEmitProgressAndFinishOnlyOnce();
+        test.invalidTransitionsAreRejectedAndWireValuesRemainStable();
+        System.out.println("Review job state tests passed");
+    }
 }
