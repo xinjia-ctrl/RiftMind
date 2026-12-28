@@ -24,35 +24,40 @@ final class LocalReviewQueue implements ReviewQueue {
     static final class Job implements EventSink {
         final ReviewAgent.Query query;
         private final List<Event> events=new ArrayList<>();
-        private String state="queued";
+        private ReviewJobState state=ReviewJobState.QUEUED;
         private Future<?> work;
         private ScheduledFuture<?> deadline;
         Job(ReviewAgent.Query query) { this.query=query; }
-        public synchronized boolean interrupted() { return state.equals("timeout") || state.equals("cancelled"); }
-        synchronized boolean terminal() { return !state.equals("queued") && !state.equals("running"); }
+        public synchronized boolean interrupted() { return state==ReviewJobState.TIMEOUT || state==ReviewJobState.CANCELLED; }
+        synchronized boolean terminal() { return state.terminal(); }
         synchronized boolean begin() {
-            if (terminal()) return false;
-            state="running";
+            if (state!=ReviewJobState.QUEUED) return false;
+            state.requireTransitionTo(ReviewJobState.RUNNING);
+            state=ReviewJobState.RUNNING;
             return true;
         }
         public synchronized void emit(String type,Object data) throws IOException {
-            if (terminal()) throw new InterruptedIOException();
+            if (state!=ReviewJobState.RUNNING) throw new InterruptedIOException();
             // Evidence lists may get more entries after publication.
             events.add(new Event(type,JSON.valueToTree(data)));
-            if (type.equals("done")) state="done";
-            if (type.equals("error")) state="failed";
+            if (type.equals("done")) transition(ReviewJobState.DONE);
+            if (type.equals("error")) transition(ReviewJobState.FAILED);
             if (terminal() && deadline!=null) deadline.cancel(false);
+        }
+        private void transition(ReviewJobState next) {
+            state.requireTransitionTo(next);
+            state=next;
         }
         synchronized void stop(String outcome,String reason) {
             if (terminal()) return;
-            state=outcome;
+            transition(ReviewJobState.from(outcome));
             events.add(new Event("error",reason));
             if (deadline!=null) deadline.cancel(false);
             if (work!=null && !outcome.equals("failed")) work.cancel(true);
         }
         synchronized Page page(int after) {
             if (after<0 || after>events.size()) throw new ResponseStatusException(BAD_REQUEST);
-            return new Page(state,events.size(),List.copyOf(events.subList(after,events.size())));
+            return new Page(state.value(),events.size(),List.copyOf(events.subList(after,events.size())));
         }
     }
 

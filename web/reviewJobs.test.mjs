@@ -42,7 +42,7 @@ test('退避重试有上限，4xx 与非法游标不重试',async t=>{
   await assert.rejects(collect(undefined),/游标/)
   assert.equal(calls.length,6)
 })
-test('任务入口隔离账号、参与者和场次顺序，10 分钟后失效',t=>{
+test('任务入口隔离账号、参与者和场次顺序，旧记录保留 10 分钟',t=>{
   const g={id:'JP1_1',player:3},other={id:'JP1_2',player:4}
   const key=receiptKey(' a#jp ',[g,other])
   assert.notEqual(key,receiptKey('b#jp',[g,other]))
@@ -56,4 +56,19 @@ test('任务入口隔离账号、参与者和场次顺序，10 分钟后失效',
   store.set(key,JSON.stringify({...job,started:Date.now()-600001}))
   assert.equal(restoreReceipt(key),undefined)
   assert.equal(store.size,0)
+})
+test('按提交时的队列恢复，Redis 回执保留 24 小时，本地和未知队列保留 10 分钟',t=>{
+  const now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const store=new Map()
+  globalThis.sessionStorage={getItem:k=>store.get(k),removeItem:k=>store.delete(k)}
+  t.after(()=>{delete globalThis.sessionStorage})
+  for(const [mode,ttl] of [['redis',86_400_000],['local',600_000],['unknown',600_000]]){
+    const job={id:'id',react:false,mode,started:now-ttl+1}
+    store.set('key',JSON.stringify(job))
+    assert.deepEqual(restoreReceipt('key'),job)
+    store.set('key',JSON.stringify({...job,started:now-ttl}))
+    assert.equal(restoreReceipt('key'),undefined)
+    assert.equal(store.has('key'),false)
+  }
 })

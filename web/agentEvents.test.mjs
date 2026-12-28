@@ -23,6 +23,7 @@ test('未收到终止事件的复盘不视为成功',async()=>{
 })
 test('角色进度、引用场次和最终练习依次到达',async()=>{
   const frames=[
+    ['trace',{id:'4b9b8d23-6f23-4df3-aec1-8c6e2b7a3c10',mode:'ReAct'}],
     ['agent',{role:'战绩分析',detail:'3 场'}],
     ['agent',{role:'时间线核对',detail:'1 / 2 场可用'}],
     ['agent',{role:'战术分析',detail:'匹配 2 条攻略'}],

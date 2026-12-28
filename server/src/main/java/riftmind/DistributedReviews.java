@@ -45,7 +45,9 @@ final class DistributedReviews implements ReviewQueue {
             int status=Integer.parseInt(raw.get(0));
             if (status!=200) throw new ResponseStatusException(HttpStatus.valueOf(status));
             var events=raw.stream().skip(3).map(e->JSON.readValue(e,Event.class)).toList();
-            return new Page(raw.get(1),Integer.parseInt(raw.get(2)),events);
+            String state=raw.get(1);
+            ReviewJobState.from(state);
+            return new Page(state,Integer.parseInt(raw.get(2)),events);
         } catch (ResponseStatusException e) { throw e; }
         catch (RuntimeException e) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE); }
     }

@@ -1,5 +1,13 @@
 type Page={state:string;next:number;events:{type:string;data:any}[]}
-export type Receipt={id:string;react:boolean;started:number}
+export type QueueMode='local'|'redis'|'unknown'
+export type Receipt={id:string;react:boolean;started:number;mode?:QueueMode}
+
+// Use the queue at submission. Legacy receipts and unconfirmed modes keep the original window.
+export function receiptWindow(mode?:QueueMode){
+  return mode==='redis'
+    ? {ms:24*60*60_000,label:'24 小时'}
+    : {ms:10*60_000,label:'10 分钟'}
+}
 export class JobError extends Error {
   readonly status:number
   constructor(status:number){
@@ -14,7 +22,7 @@ export function receiptKey(account:string,games:{id:string;player:number}[]){
 export function restoreReceipt(key:string){
   try{
     const value=JSON.parse(sessionStorage.getItem(key)??'null')
-    if(typeof value?.id==='string' && typeof value.react==='boolean' && Date.now()-value.started<600000)
+    if(typeof value?.id==='string' && typeof value.react==='boolean' && Date.now()-value.started<receiptWindow(value.mode).ms)
       return value as Receipt
     sessionStorage.removeItem(key)
   }catch{ /* session storage is optional */ }

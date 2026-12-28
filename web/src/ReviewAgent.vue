@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type {Conversation} from './conversations'
 import FollowUp from './FollowUp.vue'
-import {reviewEvents,receiptKey,restoreReceipt,cancelReview,JobError,type Receipt} from './reviewJobs'
+import {reviewEvents,receiptKey,restoreReceipt,receiptWindow,cancelReview,JobError,type QueueMode,type Receipt} from './reviewJobs'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {recall,samplesForReport,trainingSummary,rememberLesson,type Lesson,type Observation} from './memory'
 import {groups,positions,formatMetric,metricNames,type Plan} from './plan'
@@ -65,19 +65,20 @@ type Report={checks?:Check[];coverage?:string;comparison:string;caution:string;r
 const report=ref<Report>()
 const answer=ref('')
 const error=ref('')
+const traceId=ref('')
 const busy=ref(false)
 const react=ref(false)
 const usage=ref<{label:string;tokens:number[]}[]>([])
 const key=computed(()=>receiptKey(props.account,props.games))
 const receipt=ref<Receipt|undefined>(restoreReceipt(key.value))
 const jobStatus=ref('')
-const mode=ref<'local'|'redis'|'unknown'>('unknown')
+const mode=ref<QueueMode>('unknown')
 onMounted(async()=>{
   try{
     const result=await fetch('/api/v1/coach/agent/jobs/mode',{signal:AbortSignal.timeout(4000)})
     const value=(await result.json()).mode
     if(value==='local'||value==='redis') mode.value=value
-  }catch{ /* this badge is informational */ }
+  }catch{ /* Unconfirmed queues keep the 10-minute recovery window. */ }
 })
 const cancelling=ref(false)
 function rememberJob(value?:Receipt){
@@ -119,6 +120,7 @@ function reset(){
   report.value=undefined
   usage.value=[]
   answer.value=error.value=''
+  traceId.value=''
   busy.value=false
 }
 watch(key,()=>{selected.value='';attachPlan.value=false;forgetLessons();reset();receipt.value=restoreReceipt(key.value)},{flush:'sync'})
@@ -130,7 +132,7 @@ async function ask(resume=false){
   if(!resume && capabilities.value?.deepseek===false) return
   if(busy.value || (resume?!receipt.value:!!receipt.value || !question.value.trim())) return
   reset()
-  const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now()}
+  const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now(),mode:mode.value}
   rememberJob(job)
   const controller=new AbortController()
   pending=controller
@@ -146,6 +148,7 @@ async function ask(resume=false){
     })){
       if(pending!==controller) return
       switch(type){
+        case 'trace': traceId.value=data.id; break
         case 'agent': progress.value.push(data); break
         case 'step': steps.value.push(data); break
         case 'card': cards.value.push(data); break
@@ -182,8 +185,8 @@ async function ask(resume=false){
     <strong>多场复盘</strong>
     <small v-if="capabilities?.deepseek===false">本地模式可以直接在下方查时间线。如需云端复盘，请用 deepseek.command 启动。</small>
     <template v-if="capabilities?.deepseek!==false || receipt || busy || cards.length">
-    <small v-if="mode==='redis'">Redis 共享队列 · 战绩快照、任务问题和复盘结果会在本机 Redis 临时保存，任务提交后保留 10 分钟。</small>
-    <small v-else-if="mode==='local'">本机内存队列 · 服务重启后任务失效。</small>
+    <small v-if="mode==='redis'">Redis 共享队列 · 提交后，战绩快照保留 10 分钟，问题和复盘结果保留 {{receiptWindow(mode).label}}。</small>
+    <small v-else-if="mode==='local'">本机内存队列 · 任务保留 {{receiptWindow(mode).label}}，服务重启后失效。</small>
     <small v-else>暂未确认任务存储模式。</small>
     <p>分析本次查询中的召唤师峡谷对局。可指定一位自己使用的英雄，例如「我最近玩赵信为什么输？」</p>
     <small v-if="!lessons.length && !memories.length && !training">
@@ -240,9 +243,10 @@ async function ask(resume=false){
       {{jobStatus || '有可恢复的任务'}} · {{receipt.react?'ReAct':'规划'}} · {{new Date(receipt.started).toLocaleTimeString()}}
       <button type="button" :disabled="cancelling" @click="cancel">取消任务</button>
       <button v-if="!busy" type="button" :disabled="cancelling" @click="forgetJob">移除恢复入口</button>
-      <small>停止等待不会取消任务。提交后 10 分钟内可读取原结果，恢复不提交输入框里的新问题。{{mode==='redis'?'服务重启后可接续排队任务，失联的执行中任务不会自动重跑。':''}}</small>
+      <small>停止等待不会取消任务。提交后 {{receiptWindow(receipt.mode).label}} 内可在本标签页恢复原任务，恢复时不会提交新问题。{{receipt.mode==='redis'?'执行节点失联时不会自动重跑。':''}}</small>
     </div>
     <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、时间线摘要及相关攻略。分析败因时优先读取负局（最多 5 场），其他问题最多 2 场。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
+    <small v-if="traceId">本次执行编号：{{traceId}}</small>
     <p v-if="error" role="alert">{{ error }}</p>
     <section v-if="report" class="diagnosis">
       <strong>{{report.coverage || '本次战绩核对'}}</strong>

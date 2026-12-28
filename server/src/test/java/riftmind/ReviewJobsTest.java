@@ -138,7 +138,7 @@ final class ReviewJobsTest {
             slow.enqueue(task);
             var result=await(slow,task,"timeout");
             assertTrue(interrupted.await(2,TimeUnit.SECONDS));
-            assertEquals("error",result.events().get(0).type());
+            assertEquals("error",result.events().get(result.events().size()-1).type());
             assertEquals(result,slow.enqueue(task));
         } finally { slowQueue.close(); }
         var brokenQueue=new LocalReviewQueue((query,out)->{throw new IllegalStateException("private");});
