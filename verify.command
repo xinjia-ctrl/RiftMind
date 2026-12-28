@@ -5,6 +5,7 @@ for launcher in ./*.command server/run.command; do bash -n "$launcher"; done
 (cd web && npm run build && node --test ./*.test.mjs)
 (cd mcp && npm test)
 (cd server && python3 -m unittest -q test_riot_launcher)
+(cd knowledge && python3 -m unittest -q test_evaluate)
 bash server/run.command --check
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   docker compose --profile jobs --profile knowledge config -q

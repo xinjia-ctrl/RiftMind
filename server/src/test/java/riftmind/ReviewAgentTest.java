@@ -100,6 +100,7 @@ final class ReviewAgentTest {
         assertEquals(10,window.snapshot().recent().size());
         regression(store,knowledge);
         retrieval(store,knowledge);
+        TrainingEvaluation.run(store,knowledge);
         var reads=new AtomicInteger();
         var riot=new RiotHistory((RiotClient.Transport)null) {
             @Override List<Game> snapshot(String key) {
