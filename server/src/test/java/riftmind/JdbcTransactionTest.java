@@ -66,4 +66,5 @@ final class JdbcTransactionTest {
         assertFalse(rollbackFailure.autoCommit()[0],
             "回滚失败时不能恢复 auto-commit，避免归还连接时意外提交");
     }
+    public static void main(String[] args) throws Exception { run(); }
 }
