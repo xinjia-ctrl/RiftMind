@@ -15,7 +15,7 @@ def load_cases(filename):
     cases = []
     seen = set()
     for number, line in enumerate(Path(__file__).with_name(filename).read_text(encoding="utf-8").splitlines(), 1):
-        fields = line.split("\\t")
+        fields = line.split("\t")
         if len(fields) != 2 or not all(field.strip() for field in fields):
             raise SystemExit(f"{filename}:{number}: 每行必须包含问题和目标文档两列")
         question, target = fields
