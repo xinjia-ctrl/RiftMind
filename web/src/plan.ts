@@ -188,12 +188,13 @@ export type RecommendationOutcome = {
 
 /** Descriptive outcomes for recommendation-linked rounds, scoped to one champion and role. */
 export function recommendationOutcomesFor(history:Plan[],champion:string,role:string):RecommendationOutcome[] {
-  const grouped=new Map<string,{topic:string;metric:Metric;deltas:number[];latestFeedback:Map<string,{attempts:number;executed:number;capturedAt:number}>;recommendationIds:Set<string>}>()
+  type Accumulator={topic:string;metric:Metric;deltas:number[];latestFeedback:Map<string,{attempts:number;executed:number;capturedAt:number}>;recommendationIds:Set<string>}
+  const grouped=new Map<string,Accumulator>()
   for(const plan of history){
     const recommendation=plan.recommendation
     if(plan.champion!==champion || plan.role!==role || plan.results.length!==3 || !recommendation) continue
     const key=recommendation.topic+'/'+plan.metric
-    const row=grouped.get(key)??{topic:recommendation.topic,metric:plan.metric,deltas:[],latestFeedback:new Map(),recommendationIds:new Set()}
+    const row:Accumulator=grouped.get(key)??{topic:recommendation.topic,metric:plan.metric,deltas:[],latestFeedback:new Map(),recommendationIds:new Set()}
     row.recommendationIds.add(recommendation.id)
     const after=average(plan.metric,plan.results.map(result=>result.value))
     row.deltas.push(after-plan.baseline)
