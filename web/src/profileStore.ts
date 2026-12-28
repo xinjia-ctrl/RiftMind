@@ -1,3 +1,4 @@
+import {withStorageLock} from './storageLock'
 import {onScopeDispose,ref,shallowRef} from 'vue'
 import {useProfileSync} from './profileSync'
 import {mergeSamples,type Sample} from './timeline'
@@ -43,28 +44,6 @@ function commit(keys:string[],before:State|undefined,next:State){
     for(const restore of undo.reverse())restore()
     throw e
   }
-}
-
-// A readwrite transaction serializes callbacks on older browsers without Web Locks.
-// No profile data is copied to IndexedDB.
-function withTransaction(key:string,apply:()=>boolean):Promise<boolean>{
-  return new Promise((resolve,reject)=>{
-    const request=window.indexedDB.open('riftmind-profile-locks',1)
-    request.onupgradeneeded=()=>request.result.createObjectStore('writes')
-    request.onerror=()=>reject(request.error)
-    request.onsuccess=()=>{
-      const db=request.result
-      try{
-        const tx=db.transaction('writes','readwrite')
-        const turn=tx.objectStore('writes').get(key)
-        turn.onsuccess=()=>{
-          try{resolve(apply())}catch(e){reject(e)}
-        }
-        tx.onabort=()=>reject(tx.error)
-      }catch(e){reject(e)}
-      finally{db.close()}
-    }
-  })
 }
 
 // History mounts a separate Profile per normalized account. Never consult a new
@@ -114,10 +93,7 @@ export function useProfile(account:string){
       return !!next
     }
     try{
-      const locks=window.navigator?.locks
-      if(locks)return await locks.request(key,apply)
-      if(window.indexedDB)return await withTransaction(key,apply)
-      return apply()
+      return await withStorageLock(key,apply)
     }catch{error.value=true;return false}
   }
   refresh()

@@ -8,4 +8,11 @@ const page = read('index.html')
   )
   .replace(/<link [^>]*href="([^"]+\.css)"[^>]*>/, (_, f) => '<style>' + read(f) + '</style>')
 if (!page.includes('<style>') || page.includes('./assets/')) throw Error('存在未打包的静态文件')
-fs.writeFileSync('../index.html', page)
+const target='../index.html'
+if (process.env.RIFTMIND_CHECK_BUNDLE==='1') {
+  if (!fs.existsSync(target) || fs.readFileSync(target,'utf8')!==page) {
+    throw Error('首页和源码构建结果不一致。请运行 (cd web && npm run build) 并提交根目录 index.html。')
+  }
+} else {
+  fs.writeFileSync(target,page)
+}

@@ -35,7 +35,7 @@
 
 ## 开发检查
 
-建议使用 Node.js 24、Python 3、JDK 17 及 Maven。首次检出后运行 `(cd web && npm ci) && (cd mcp && npm ci --ignore-scripts)`，再执行 `./verify.command`。检查会重新生成根目录 index.html，并运行前端、MCP、启动器和 Java 测试。可选 Redis 测试方法见下方。下文按历史版本整理功能，历史说明中的「日服战绩」现为「赛后复盘」。当前入口和训练规则以 6.1 使用手册为准。
+建议使用 Node.js 24、Python 3、JDK 17 及 Maven。首次检出后运行 `(cd web && npm ci) && (cd mcp && npm ci --ignore-scripts)`，再执行 `./verify.command`。检查会比对构建结果和根目录 index.html，不会覆盖已提交的页面。前端改动后先执行 `(cd web && npm run build)` 并将根目录 index.html 一起提交。检查还会运行前端、MCP、启动器和 Java 测试。可选 Redis 测试方法见下方。下文按历史版本整理功能，历史说明中的「日服战绩」现为「赛后复盘」。当前入口和训练规则以 6.1 使用手册为准。
 
 ## v5.9 可选 Redis 共享复盘队列
 

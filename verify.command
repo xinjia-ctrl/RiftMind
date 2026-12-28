@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 for launcher in ./*.command server/run.command; do bash -n "$launcher"; done
-(cd web && npm run build && node --test ./*.test.mjs)
+(cd web && RIFTMIND_CHECK_BUNDLE=1 npm run build && node --test ./*.test.mjs)
 (cd mcp && npm test)
 (cd server && python3 -m unittest -q test_riot_launcher)
 (cd knowledge && python3 -m unittest -q test_evaluate)
