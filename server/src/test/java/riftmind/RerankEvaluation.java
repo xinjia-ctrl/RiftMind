@@ -19,6 +19,18 @@ public class RerankEvaluation {
         return 0;
     }
 
+    private static int channelRank(List<String> ids,String target) {
+        for(int i=0;i<ids.size();i++) {
+            if (target.endsWith("/") ? ids.get(i).startsWith(target) : ids.get(i).equals(target)) return i+1;
+        }
+        return 0;
+    }
+
+    private static void capture(Map<String,Object> row,String mode,RetrievalPipeline.Result result,String target) {
+        row.put(mode,position(result,target));
+        row.put(mode+"_hits",result.hits().stream().map(Knowledge.Doc::id).toList());
+    }
+
     static void report(String mode,List<Integer> ranks) {
         double mrr=ranks.stream().mapToDouble(r->r==0?0:1.0/r).average().orElseThrow();
         System.out.printf(Locale.ROOT,"%s n=%d Top1=%d Top3=%d MRR@6=%.4f%n",mode,ranks.size(),
@@ -66,6 +78,7 @@ public class RerankEvaluation {
             var c=store.current();
             var all=kb.docs(c);
             var times=new ArrayList<Long>();
+            var observations=new ArrayList<Map<String,Object>>();
             var bge=new GuideReranker((query,documents)->{
                 try {
                     long start=System.nanoTime();
@@ -75,6 +88,15 @@ public class RerankEvaluation {
                     var line=reader.readLine();
                     if (line==null || JSON.readTree(line).path("results").size()!=documents.size())
                         throw new AssertionError("模型未返回全部候选分数");
+                    var seen=new HashSet<Integer>();
+                    for (var score:JSON.readTree(line).path("results")) {
+                        var index=score.path("index");
+                        var weight=score.path("relevance_score");
+                        if(!index.isIntegralNumber() || !index.canConvertToInt() || index.asInt()<0
+                                || index.asInt()>=documents.size() || !seen.add(index.asInt())
+                                || !weight.isNumber() || !Double.isFinite(weight.asDouble()))
+                            throw new AssertionError("Invalid model ranking");
+                    }
                     times.add((System.nanoTime()-start)/1000000);
                     return line;
                 } catch (Exception e) { throw new AssertionError(e); }
@@ -104,19 +126,38 @@ public class RerankEvaluation {
                             .reversed().thenComparing(Comparator.naturalOrder())).limit(40).toList();
                     }
                     var ranks=new RetrievalChannels.Rankings(GuideRanking.lexical(docs,q),semantic);
-                    int a=position(RetrievalPipeline.process(docs,ranks,q,ids.size(),GuideReranker.local(null)),pair[1]);
-                    int b=position(RetrievalPipeline.process(docs,ranks,q,ids.size(),bge),pair[1]);
+                    var plain=RetrievalPipeline.process(docs,ranks,q,ids.size());
+                    var rules=RetrievalPipeline.process(docs,ranks,q,ids.size(),GuideReranker.local(null));
+                    int calls=times.size();
+                    var model=RetrievalPipeline.process(docs,ranks,q,ids.size(),bge);
+                    if (plain.hits().size()>1 && calls==times.size()) throw new AssertionError("BGE skipped");
+                    var observation=new LinkedHashMap<String,Object>();
+                    observation.put("dataset",set);
+                    observation.put("channel",hybrid?"hybrid":"lexical");
+                    observation.put("question",pair[0]);
+                    observation.put("target",pair[1]);
+                    observation.put("in_scope",channelRank(docs.stream().map(Knowledge.Doc::id).toList(),pair[1])>0);
+                    observation.put("keyword_rank",channelRank(ranks.keyword(),pair[1]));
+                    observation.put("vector_rank",channelRank(semantic,pair[1]));
+                    observation.put("model_called",calls!=times.size());
+                    capture(observation,"plain",plain,pair[1]);
+                    capture(observation,"rules",rules,pair[1]);
+                    capture(observation,"bge",model,pair[1]);
+                    observations.add(observation);
+                    int a=position(rules,pair[1]), b=position(model,pair[1]);
                     if (a!=b) System.out.println(pair[0]+" "+a+" -> "+b);
                     before.add(a); after.add(b);
                     intents.add(intent(pair[1]));
                 }
-                report(label+" baseline",before);
+                report(label+" rules",before);
                 report(label+" BGE",after);
-                reportByIntent(label+" baseline",intents,before);
+                reportByIntent(label+" rules",intents,before);
                 reportByIntent(label+" BGE",intents,after);
             }
             Collections.sort(times);
             if (times.isEmpty()) throw new AssertionError("未调用重排序模型");
+            if(args.length>2) Files.writeString(Path.of(args[2]),JSON.writeValueAsString(Map.of(
+                "rows",observations,"rerank_ms",times)),UTF_8);
             System.out.println("模型调用 "+times.size()+" 次，含冷启动 P95 "+times.get((int)Math.ceil(times.size()*.95)-1)+" ms");
         } finally { process.destroy(); }
     }
