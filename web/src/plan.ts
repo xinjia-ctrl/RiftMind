@@ -39,6 +39,15 @@ export type Plan = {
 }
 type Group = {champion:string;role:string;games:Sample[]}
 
+export type RecommendationCandidate = {
+  id:string; source?:string; done:boolean; ally:string; role?:string; metric?:Metric; topic:string; text:string
+}
+export function recommendationFor(goals:RecommendationCandidate[],plan:Plan) {
+  const goal=goals.find(g=>g.source==='review' && !g.done &&
+    g.ally===plan.champion && g.role===plan.role && g.metric===plan.metric)
+  return goal?{id:goal.id,topic:goal.topic,text:goal.text}:undefined
+}
+
 export const validStart=(started:number,now:number)=>Number.isFinite(started) && started>0 && started<=now
 
 export function groups(rows:Sample[], champion='',now=Date.now()):Group[] {
