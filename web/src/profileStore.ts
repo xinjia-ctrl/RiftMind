@@ -147,7 +147,7 @@ export function useProfile(account:string){
       if(!p || JSON.stringify(p)!==JSON.stringify(expected))return
       const archived=p.results.length===3 && feedback && p.recommendation
         ? {...p,recommendation:{...p.recommendation,feedback}} : p
-      const history=p.results.length===3?[archived,...s.history.filter(h=>h.start!==p.start)].slice(0,12):s.history
+      const history=p.results.length===3?[archived,...s.history.filter(h=>h.start!==p.start)].slice(0,50):s.history
       return {...s,history,plan:undefined}
     })
   }
