@@ -2,8 +2,8 @@
 import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
-import {groups,positions,recommend,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
+import {groups,positions,actionFor,formatMetric,metricNames,
+  baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
@@ -20,7 +20,8 @@ const profile=computed(()=>performance(group.value?.games??[]))
 const trend=computed(()=>group.value?completedTrend(props.history,group.value.champion,group.value.role):[])
 const recommendationOutcomes=computed(()=>group.value?recommendationOutcomesFor(props.history,group.value.champion,group.value.role):[])
 const selectedLabel=computed(()=>group.value?label(group.value):'当前英雄')
-const suggestion=computed(()=>group.value && recommend(group.value))
+const focusDecision=computed(()=>group.value?trainingFocus(group.value,props.history):undefined)
+const suggestion=computed(()=>focusDecision.value?.plan)
 watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=undefined})
 const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
 const after=(p:Plan)=>average(p.metric,p.results.map(r=>r.value))
@@ -93,6 +94,7 @@ defineExpose({selectRole})
         <button class="btn" @click="end">{{plan.results.length===3?'归档本轮并查看新建议':'取消计划'}}</button>
       </template>
       <template v-else>
+        <small v-if="!custom && focusDecision" class="focus-reason">{{focusDecision.reason}}</small>
         <button class="btn primary" @click="start">开始三场训练</button>
         <button v-if="custom" @click="custom=undefined">恢复推荐</button>
         <small>可以点击上方有三场完整数据的个人指标更换目标。</small>
