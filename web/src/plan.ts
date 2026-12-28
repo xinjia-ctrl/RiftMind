@@ -35,7 +35,7 @@ export type Plan = {
   queue?:number; before?:number[];
   champion:string; role:string; metric:Metric; baseline:number; start:number
   results:{id:string;started:number;value:number}[]
-  recommendation?:{id:string;topic:string;text:string}
+  recommendation?:{id:string;topic:string;text:string;feedback?:{attempts:number;executed:number;capturedAt:number}}
 }
 type Group = {champion:string;role:string;games:Sample[]}
 
@@ -124,7 +124,12 @@ export function validPlan(p:any):p is Plan {
   const recommendation=p.recommendation
   if(recommendation!==undefined && (!recommendation || typeof recommendation.id!=='string' ||
     typeof recommendation.topic!=='string' || typeof recommendation.text!=='string' ||
-    !recommendation.id || !recommendation.text)) return false
+    !recommendation.id || !recommendation.text ||
+    (recommendation.feedback!==undefined && (!recommendation.feedback ||
+      !Number.isSafeInteger(recommendation.feedback.attempts) || recommendation.feedback.attempts<0 ||
+      recommendation.feedback.attempts>50 || !Number.isSafeInteger(recommendation.feedback.executed) ||
+      recommendation.feedback.executed<0 || recommendation.feedback.executed>recommendation.feedback.attempts ||
+      !Number.isFinite(recommendation.feedback.capturedAt) || recommendation.feedback.capturedAt<=0)))) return false
   return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
     valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
     new Set(p.results.map((r:any)=>r.id)).size===p.results.length
