@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor} from './src/plan.ts'
+import {groups,recommend,track,validPlan,completedTrend,weekly,recommendationFor,recommendationFeedbackSnapshot,recommendationOutcomesFor,trainingFocus} from './src/plan.ts'
 
 const sample=(started,fields={})=>({id:'JP1_'+started,started,role:'JUNGLE',champion:'XinZhao',early:false,multi:0,gap:-300,...fields})
 const rows=[sample(1),sample(2),sample(3,{early:true})]
@@ -161,4 +161,28 @@ test('建议效果按当前英雄、位置、主题和指标汇总，且每条�
   assert.equal(gold.executed,3)
   assert.equal(gold.executionRate,75)
   assert.equal(rows.find(row=>row.metric==='safe').rounds,1)
+})
+
+
+test('训练重点结合最近一轮历史给出继续训练或切换原因',()=>{
+  const group=groups(rows)[0]
+  const completed=(metric,baseline,values,start)=>({
+    champion:group.champion,role:group.role,metric,baseline,start,
+    results:values.map((value,i)=>({id:'history-'+start+'-'+i,started:start+i,value}))
+  })
+  const initial=trainingFocus(group,[])
+  assert.equal(initial.decision,'initial')
+  assert.equal(initial.plan.metric,'gold')
+  const improved=trainingFocus(group,[completed('gold',-500,[-300,-300,-300],20)])
+  assert.equal(improved.decision,'continue')
+  assert.match(improved.reason,/有所改善/)
+  const declined=trainingFocus(group,[completed('gold',-100,[-300,-300,-300],30)])
+  assert.equal(declined.decision,'continue')
+  assert.match(declined.reason,/有所下降/)
+  const switched=trainingFocus(group,[completed('cs',-10,[-5,-5,-5],40)])
+  assert.equal(switched.decision,'switch')
+  assert.match(switched.reason,/调整为10 分钟对位经济差/)
+  const otherHero=completed('gold',-500,[-100,-100,-100],50)
+  otherHero.champion='Gnar'
+  assert.equal(trainingFocus(group,[otherHero]).decision,'initial')
 })
