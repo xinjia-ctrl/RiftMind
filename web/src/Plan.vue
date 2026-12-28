@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
 import {groups,positions,recommend,actionFor,formatMetric,metricNames,
-  baselineFor,performance,startPlan,average,completedTrend,counted,recommendationFor,type Plan,type Metric} from './plan'
+  baselineFor,performance,startPlan,average,completedTrend,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
@@ -37,11 +37,8 @@ function end() {
   if(!p || (p.results.length!==3 && !confirm('清除本轮计划和进度？已加入画像的对局会保留。')))return
   custom.value=undefined
   const goal=p.recommendation && props.goals.find(g=>g.id===p.recommendation?.id)
-  const feedback=p.results.length===3 && goal ? {
-    attempts:goal.attempts.length,
-    executed:goal.attempts.filter(a=>a.success).length,
-    capturedAt:Date.now()
-  } : undefined
+  const feedback=p.results.length===3
+    ? recommendationFeedbackSnapshot(goal,p.recommendation?.id,Date.now()) : undefined
   emit('end',p,feedback)
 }
 function selectRole(champion:string,role:string){
