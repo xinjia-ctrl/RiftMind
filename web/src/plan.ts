@@ -23,6 +23,36 @@ export function average(m:Metric,values:number[]){
   const total=values.reduce((a,b)=>a+b,0)
   return counted(m)?total:Math.round(total/values.length)
 }
+export type TrainingAction = {id:string;title:string;detail:string;review:string}
+
+/** Curated practice steps with a player self-review prompt; not inferred telemetry. */
+export function trainingActionsFor(metric:Metric,role:string):TrainingAction[] {
+  if(metric==='safe') return [
+    {id:'safe-route',title:'开局前确认安全路线',detail:role==='JUNGLE'?'根据双方打野常见开野路线，先想好被入侵时的撤退方向。':'观察敌方打野可能出现的位置，避免无视野压线。',review:'第一次阵亡前是否忽略了敌方打野位置？'},
+    {id:'safe-exit',title:'没有信息时保留退路',detail:'敌方关键位置消失时，不为了补刀、换血或争夺小目标走进无视野区域。',review:'是否有一次在缺少敌方信息时仍继续向前？'},
+    {id:'safe-review',title:'复盘前 10 分钟第一次阵亡',detail:'记录阵亡前的位置、兵线或野区路线，以及当时可用的撤退选择。',review:'这次阵亡是否可以通过提前后撤避免？'}
+  ]
+  if(metric==='ready') return [
+    {id:'ready-reset',title:'资源刷新前约 60 秒补给',detail:'提前处理手头路线并回城补给，避免资源刷新时状态不佳。',review:'是否在资源刷新前及时补给？'},
+    {id:'ready-lane',title:'先确认邻近路线能否支援',detail:'观察两条邻近边路的兵线和队友位置，无法先到就不主动接团。',review:'进入河道前，队友是否真的能先到？'},
+    {id:'ready-vision',title:'和队友一起布置视野',detail:'优先跟随队友进入河道，不独自探草或脸探未确认区域。',review:'是否出现过独自进入黑暗区域的情况？'}
+  ]
+  if(metric==='cs') return [
+    {id:'cs-wave',title:'减少无意义的漏刀',detail:role==='JUNGLE'?'规划连续刷野路线，避免无收益地在边路长时间等待。':'回城前处理好兵线，避免因无计划回城损失整波兵。',review:'10 分钟前是否有可以避免的漏刀或空转？'},
+    {id:'cs-reset',title:'让回城时机配合资源',detail:'尽量在处理完当前兵线或野区营地后回城，减少返回路线的损失。',review:'回城是否导致错过一波兵线或一组野怪？'},
+    {id:'cs-review',title:'检查 10 分钟补刀差',detail:'记录差距最大的时间段，区分对线压制、支援游走和主动放弃资源。',review:'差距主要来自哪一次决策？'}
+  ]
+  if(metric==='gold') return [
+    {id:'gold-route',title:'提前规划下一段资源路线',detail:role==='JUNGLE'?'每次抓人前确认下一组营地或中立资源，抓不到就及时回到刷野节奏。':'观察下一波兵线位置，避免无收益游走导致经济损失。',review:'是否因为无收益移动损失了兵线或野怪？'},
+    {id:'gold-reset',title:'减少低收益回城和等待',detail:'回城前先确认兵线、营地或地图目标，避免状态尚可却长时间空转。',review:'是否存在可以避免的等待或重复赶路？'},
+    {id:'gold-review',title:'定位经济差形成的时间点',detail:'结合 10 分钟经济差和对局事件，找出主要损失来自阵亡、漏资源还是无效移动。',review:'本局最大的经济损失来自哪一类行为？'}
+  ]
+  return [
+    {id:'kp-plan',title:'提前判断下一波团战',detail:'围绕即将刷新的资源观察队友位置，提前决定是否需要靠近。',review:'是否在队友需要时及时靠近？'},
+    {id:'kp-position',title:'选择能持续输出或提供控制的位置',detail:'不要为了追击脱离队友，优先保证自己能参与关键交战。',review:'是否因过度追击而错过后续团战？'},
+    {id:'kp-review',title:'复盘关键团战参与时机',detail:'检查自己是提前到场、迟到，还是在没有收益时被迫接团。',review:'参团率偏低主要是时机、位置还是决策问题？'}
+  ]
+}
 export function actionFor(m:Metric,role:string){
   if(m==='kp') return '回城前先看下一处资源的时间，提前和队友确认集合位置，避免无意义地赶团。'
   if(m==='ready') return '资源刷新前一分钟先补给，和队友一起进河道，避免独自探草。'
@@ -32,7 +62,7 @@ export function actionFor(m:Metric,role:string){
 }
 
 export type Plan = {
-  queue?:number; before?:number[];
+  queue?:number; before?:number[]; checkedActions?:string[];
   champion:string; role:string; metric:Metric; baseline:number; start:number
   results:{id:string;started:number;value:number}[]
   recommendation?:{id:string;topic:string;text:string;feedback?:{attempts:number;executed:number;capturedAt:number}}
@@ -169,6 +199,7 @@ export function validPlan(p:any):p is Plan {
       recommendation.feedback.attempts>50 || !Number.isSafeInteger(recommendation.feedback.executed) ||
       recommendation.feedback.executed<0 || recommendation.feedback.executed>recommendation.feedback.attempts ||
       !Number.isFinite(recommendation.feedback.capturedAt) || recommendation.feedback.capturedAt<=0)))) return false
+  if(p.checkedActions!==undefined && (!Array.isArray(p.checkedActions) || new Set(p.checkedActions).size!==p.checkedActions.length || p.checkedActions.some((id:string)=>!trainingActionsFor(p.metric,p.role).some(action=>action.id===id)))) return false
   return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
     valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
     new Set(p.results.map((r:any)=>r.id)).size===p.results.length

@@ -11,7 +11,7 @@ import {hero} from './data'
 const props=defineProps<{account:string;queue:number}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
 const plan=ref<InstanceType<typeof Plan>>()
-const {state,error,add,start,end,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
 const rows=computed(()=>state.value.rows)
 const filter=ref('')
 const scoped=computed(()=>rows.value.filter(r=>!props.queue || r.queue===props.queue))
@@ -55,7 +55,7 @@ defineExpose({add,rows,error,showMatch,active:computed(()=>state.value.plan)})
         </div>
       </details>
     </div>
-    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" :goals="goals" @start="start" @end="end" />
+    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" :goals="goals" @start="start" @end="end" @check="updateActions" />
     <details v-if="!error">
       <summary>训练周报与长期表现</summary>
       <Weekly :rows="scoped" :filter="filter" />
