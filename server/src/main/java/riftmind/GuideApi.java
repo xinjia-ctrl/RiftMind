@@ -34,7 +34,7 @@ public class GuideApi {
     @GetMapping("/catalog")
     public ResponseEntity<Snapshot> catalog() {
         return ResponseEntity.ok()
-            .header("X-RiftMind-Source", data.source()).body(data.current().snapshot());
+            .header("X-RiftMind-Source", data.source()).header("X-RiftMind-Patch",Knowledge.PATCH).body(data.current().snapshot());
     }
 
     @GetMapping("/heroes")

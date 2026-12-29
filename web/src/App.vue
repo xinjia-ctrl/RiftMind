@@ -181,10 +181,11 @@ function clearSelection() {
           :aria-current="currentPage===page.id?'page':undefined" @click="reset(page.id)">{{page.name}}</button>
       </nav>
       <details id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }">
-        <summary>{{poolError?'英雄池未保存':saveError?'收藏仅本次有效':view===10?'演示模式':standalone?'离线版':source}} · v6.6</summary>
+        <summary>{{poolError?'英雄池未保存':saveError?'收藏仅本次有效':view===10?'演示模式':standalone?'离线版':source}} · v6.7</summary>
         <div class="service-info">
           <b>当前配置</b>
           <p>攻略数据　{{source}}</p>
+          <a v-if="!standalone" :href="editorUrl+'#patch'" target="_blank" rel="noopener">补丁差异与复核清单 ↗</a>
           <template v-if="capabilities">
             <p>Riot 战绩　{{capabilities.riot?'已配置':'未配置'}}</p>
             <p>DeepSeek　{{capabilities.deepseek?'已配置':'未配置'}}</p>

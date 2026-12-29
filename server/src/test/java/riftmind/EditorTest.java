@@ -112,6 +112,22 @@ public class EditorTest {
 
             var json=tools.jackson.databind.json.JsonMapper.builder().build();
             var pair=new Pair(id,"Udyr");
+            var revision=new Revision("16.1.1",patch,m,List.of("Gnar · hp 100 → 90"));
+            var mockRevision=new DeepSeek(null,null,request->{
+                assertTrue(request.contains("旧版") && request.contains("hp 100") && request.contains(m.enemy()));
+                var content=json.writeValueAsString(Map.of("title","修订","steps",List.of("一","二","三","四")));
+                return new DeepSeek.Reply(200,json.writeValueAsString(Map.of("choices",List.of(Map.of("message",Map.of("content",content))))));
+            });
+            var catalog=new Catalog(data);
+            var result=GuideReview.revise(catalog,mockRevision,revision);
+            assertEquals(m.enemy(),result.enemy());
+            assertEquals("修订",result.title());
+            assertEquals(old,Editor.page(SqlCatalog.read(db),id));
+            for (var invalidRevision:List.of(new Revision(patch,patch,m,revision.evidence()),
+                    new Revision("16.1.1","99.1.1",m,revision.evidence()),
+                    new Revision("16.1.1",patch,result,revision.evidence()),
+                    new Revision("16.1.1",patch,m,List.of())))
+                assertThrows(ResponseStatusException.class,()->GuideReview.revise(catalog,null,invalidRevision));
             for(var steps:List.of(List.of("一","二","三","四"),List.of("一","二","三","三"),List.of("一"))) {
                 var answer=json.writeValueAsString(Map.of("title","模拟","steps",steps,"ally","Vi"));
                 var body=json.writeValueAsString(Map.of("choices",List.of(Map.of("message",Map.of("content",answer)))));

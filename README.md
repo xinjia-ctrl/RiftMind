@@ -1,4 +1,4 @@
-# RiftMind · 峡谷智库 6.6
+# RiftMind · 峡谷智库 6.7
 
 日服《英雄联盟》赛后复盘与个性化训练平台。用真实战绩找出值得回看的时刻，结合对线攻略选一个训练目标，再用接下来的三场比赛检查变化。
 
@@ -7,6 +7,10 @@
 双击根目录的 [index.html](index.html)，选择「体验一场复盘」。无需密钥、数据库或模型。三个演示案例共用正式复盘和训练规则，输入与后续成绩均为模拟，退出即清空。
 
 复盘自己的比赛时用 `./riot.command` 启动。MySQL、pgvector、Redis 和 DeepSeek 均为可选增强项。
+
+## 6.7 知识治理
+
+打开右上角配置中的「补丁差异与复核清单」，比较两个版本的英雄或装备 JSON。只读服务支持查看和导出清单。MySQL 编辑器支持按差异起草现有对线攻略，仍需人工送审和发布。[版本核对与恢复](docs/guide-review.md)
 
 ## 6.6 自主调查
 
@@ -57,7 +61,7 @@
 
 ## 开发检查
 
-建议使用 Node.js 24、Python 3、JDK 17 及 Maven。首次检出后运行 `(cd web && npm ci) && (cd mcp && npm ci --ignore-scripts)`，再执行 `./verify.command`。检查会比对构建结果和根目录 index.html，不会覆盖已提交的页面。前端改动后先执行 `(cd web && npm run build)` 并将根目录 index.html 一起提交。检查还会运行前端、MCP、启动器和 Java 测试。可选 Redis 测试方法见下方。下文按历史版本整理功能，历史说明中的「日服战绩」现为「赛后复盘」。当前入口和训练规则以 6.6 使用手册为准。
+建议使用 Node.js 24、Python 3、JDK 17 及 Maven。首次检出后运行 `(cd web && npm ci) && (cd mcp && npm ci --ignore-scripts)`，再执行 `./verify.command`。检查会比对构建结果和根目录 index.html，不会覆盖已提交的页面。前端改动后先执行 `(cd web && npm run build)` 并将根目录 index.html 一起提交。检查还会运行前端、MCP、启动器和 Java 测试。可选 Redis 测试方法见下方。下文按历史版本整理功能，历史说明中的「日服战绩」现为「赛后复盘」。当前入口和训练规则以 6.7 使用手册为准。
 
 ## v5.9 可选 Redis 共享复盘队列
 

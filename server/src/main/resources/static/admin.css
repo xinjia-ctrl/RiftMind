@@ -63,3 +63,15 @@ h2{font-size:20px;margin:0}
 #diff details p{margin-bottom:12px}
 #list button{gap:6px;padding-inline:6px;flex-wrap:wrap}
 #list small{font-size:12px}
+
+#patch{margin:16px 0;background:#edece5;border-radius:10px;padding:14px}
+#patch>summary{color:#882b21;font-weight:600}
+#patch button{margin:12px 0}
+#patch input[type=file]{font-size:13px}
+#affected{max-height:420px;overflow:auto;overflow-wrap:anywhere}
+#affected p{margin:5px 0}
+#affected article{padding:12px 16px}
+#affected pre{white-space:pre-wrap;user-select:text}
+.readonly main{display:block;max-width:840px}
+.readonly aside,.readonly #audit,.readonly nav,.readonly #form,.readonly footer,.readonly #history{display:none}
+@media(max-width:600px){#patch .grid{grid-template-columns:1fr}}
