@@ -138,7 +138,46 @@ public class GuideReview {
         }
     }
 
+    public record Batch(String hero,String patch,String source,List<Match> matches,boolean submit) {}
+    public record Preview(Change change,Ticket ticket) {}
+
+    @PostMapping("/import")
+    public Preview stage(@RequestBody Batch batch,HttpServletRequest req) throws SQLException {
+        Editor.checkOrigin(req);
+        try (var db=store.open()) { return stage(db,batch); }
+    }
+
+    static Preview stage(Connection db,Batch batch) throws SQLException {
+        current(Knowledge.PATCH.equals(batch.patch()));
+        require(batch.hero()!=null && batch.matches()!=null && !batch.matches().isEmpty());
+        var data=SqlCatalog.read(db);
+        Page old=Editor.page(data,batch.hero());
+        var merged=new LinkedHashMap<String,Match>();
+        old.matches().forEach(m->merged.put(m.enemy(),m));
+        var seen=new HashSet<String>();
+        for (var m:batch.matches()) {
+            require(m!=null && seen.add(m.enemy()));
+            merged.put(m.enemy(),m);
+        }
+        Page draft=new Page(old.guide(),old.build(),old.bans(),old.picks(),List.copyOf(merged.values()));
+        validateDraft(data,batch.hero(),old,draft);
+        var change=new Change(old,draft);
+        var submission=new Submission(batch.hero(),batch.patch(),note(batch.source()),change,0L);
+        if (!batch.submit() || old.equals(draft)) return new Preview(change,null);
+        return new Preview(change,submit(db,submission,true).ticket());
+    }
+
+    private static void validateDraft(Snapshot data,String id,Page old,Page next) {
+        Editor.validate(data,id,old,next);
+        for (var m:next.matches()) if (!old.matches().contains(m))
+            require(m.steps().stream().map(String::strip).distinct().count()==4);
+    }
+
     static Detail submit(Connection db,Submission input) throws SQLException {
+        return submit(db,input,false);
+    }
+
+    private static Detail submit(Connection db,Submission input,boolean batch) throws SQLException {
         return Jdbc.transaction(db,()->{
             Editor.lock(db);
             current(Knowledge.PATCH.equals(input.patch()));
@@ -150,10 +189,12 @@ public class GuideReview {
             current(old.equals(input.change().original()));
             long restore=input.restore()==null?0:input.restore();
             Page next=restore==0?input.change().draft():History.lookup(db,id,restore);
-            if (restore==0) {
-                Editor.validate(data,id,old,next);
-                for (var m:next.matches()) if (!old.matches().contains(m))
-                    require(m.steps().stream().map(String::strip).distinct().count()==4);
+            if (restore==0) validateDraft(data,id,old,next);
+            if (batch) {
+                try (var pending=db.prepareStatement("SELECT 1 FROM rm_guide_review WHERE hero_id=? AND review_state='PENDING'")) {
+                    pending.setString(1,id);
+                    try (var rows=pending.executeQuery()) { current(!rows.next()); }
+                }
             }
             String key=UUID.randomUUID().toString();
             try (var q=db.prepareStatement("""

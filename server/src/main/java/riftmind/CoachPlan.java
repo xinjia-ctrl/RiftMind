@@ -8,8 +8,27 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
     static final int LIMIT = 4;
     static final List<String> STAGES = List.of("开局","三级","六级","撤退");
     static final List<String> BASE = List.of("打法","连招","团战","出装","加点","符文","禁用","反选");
+    static final String KNOCKUP="(?:普攻|平a|普a).{0,10}(?:击飞|挑飞|打到空中|挑起)";
+    static final String ENGAGE="切入?后排|队友跟进";
     private static final List<String> TERMS = List.of("打法|怎么玩","连招|接技能|技能顺序|按键次序|技能衔接","团战|开团",
         "装备|防具|出装|出什么|买什么","加点|点技能|主什么|主升","符文|天赋","禁用|怕谁|禁谁","克制|反选|谁打|谁好打");
+
+    static String impliedTool(String q) {
+        if (q.matches(".*(装备|出装|买什么|出什么|符文|加点).*")) return "";
+        if (q.matches(".*"+KNOCKUP+".*")) return "连招";
+        return q.matches(".*(?:"+ENGAGE+").*") ? "团战" : "";
+    }
+
+    static String focus(String raw,String full,String tool,String stage) {
+        int index=BASE.indexOf(tool);
+        if (index>=6 || (index<0 && !STAGES.contains(stage))) return full;
+        Pattern intent=index<0 ? null : Pattern.compile(TERMS.get(index));
+        var matches=Arrays.stream(raw.split("[，,。；;？?！!\n]|然后|接着|再说|最后"))
+            .map(Knowledge::normalize)
+            .filter(part->intent!=null ? intent.matcher(part).find() || tool.equals(impliedTool(part)) : GuideRanking.stageIndex(part,stage)>=0)
+            .toList();
+        return matches.size()==1 ? matches.get(0) : full;
+    }
 
     static List<String> options(Coach.Context ctx) {
         var choices = new ArrayList<String>();
@@ -38,6 +57,10 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
                 var match = Pattern.compile(TERMS.get(i)).matcher(q);
                 if (match.find()) positions.put(match.start(),BASE.get(i));
             }
+        }
+        if (ctx.ally()!=null && ctx.enemy()==null && positions.isEmpty() && !gank) {
+            String implied=impliedTool(q);
+            if (!implied.isEmpty()) positions.put(0,implied);
         }
         // Resolve only unambiguous level timings, preserving the user's order.
         String timing = q.replace("抢三","三级").replace("抢六","六级")

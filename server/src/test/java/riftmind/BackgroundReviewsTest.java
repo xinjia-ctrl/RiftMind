@@ -59,6 +59,7 @@ public class BackgroundReviewsTest {
         var restored=new BackgroundReviews(riot,COACH,new BackgroundReviewStore(file),now::get);
         var report=restored.status().state().reports().get(0);
         assertEquals(756,report.stats().drop());
+        assertEquals(new MatchReplayTest.Counts(1,1,1,1,0),MatchReplayTest.replay(file));
         assertEquals(-25,report.stats().csChange());
         assertEquals(1,report.stats().enemyObjectives());
         assertEquals(2,report.stats().windowDeaths());

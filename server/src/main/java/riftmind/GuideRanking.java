@@ -72,6 +72,8 @@ final class GuideRanking {
                     return new Boost("对线阶段 · "+stage.getKey(),0.10);
             return new Boost("指定对位",0.04);
         }
+        if ((d.kind().equals("连招") || d.kind().equals("团战")) && d.kind().equals(CoachPlan.impliedTool(q)))
+            return new Boost("动作意图 · "+d.kind(),0.08);
         if (q.contains(d.kind()) || HINTS.getOrDefault(d.kind(),List.of()).stream().anyMatch(q::contains))
             return new Boost("问题类型 · "+d.kind(),0.05);
         return new Boost("",0);

@@ -165,6 +165,7 @@ function open(s:Source) {
       <label><input type="checkbox" v-model="synthesize" :disabled="busy"> 自动生成 DeepSeek 综合建议</label>
       <small>发送问题或点击示例时，云端规划最多一次，包含本轮问题和英雄视角。开启综合建议后额外发送问题和最多四条攻略，最多再调用一次，按用量计费。请勿输入密钥或个人信息。</small>
     </template>
+    <small v-else-if="capabilities?.localCoach">本机 Qwen 辅助规划，服务不可用时自动使用规则。</small>
     <small v-else>当前使用规则规划。运行 deepseek.command 可启用云端查询理解。</small>
     <div class="suggestions">
       <button v-for="q in examples" :key="q" :disabled="busy" @click="ask(q)">{{ q }}</button>

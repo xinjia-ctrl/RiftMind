@@ -110,7 +110,7 @@ public class BackgroundReviews {
                 if (!active(token)) return;
                 if (m.deaths().size()!=g.deaths()) { missing++; continue; }
                 Report report;
-                try { report=analyze(g,m); }
+                try { report=analyze(g,m,coach); }
                 catch (ResponseStatusException ex) {
                     if (ex.getStatusCode().is4xxClientError()) { missing++; continue; }
                     throw ex;
@@ -152,7 +152,7 @@ public class BackgroundReviews {
         save(new State(state.query(),!pause,pause?0:clock.getAsLong()+delay*1000,state.last(),attempts,message,state.reports()));
     }
 
-    private Report analyze(Game g,MatchReview m) throws IOException {
+    static Report analyze(Game g,MatchReview m,ReviewCoach coach) throws IOException {
         int from=0,to=Math.min(900,g.seconds()),drop=0;
         Integer cs=null;
         for (int i=1;i<m.points().size();i++) {

@@ -58,6 +58,7 @@ public class DeepSeek {
     private final Transport transport;
     @Autowired(required=false)
     private DailyQuota quota;
+    private final ModelCircuit circuit=new ModelCircuit();
     private final Semaphore slot=new Semaphore(1);
 
     @Autowired
@@ -141,11 +142,16 @@ public class DeepSeek {
             "thinking",Map.of("type","disabled"),"stream",false,"messages",List.of(
                 Map.of("role","system","content",system),Map.of("role","user","content",JSON.writeValueAsString(data)))));
         if (!slot.tryAcquire()) return error("已有云端分析正在进行，请稍后再试。");
+        boolean attempted=false;
         try {
             if (Thread.currentThread().isInterrupted()) return error("请求已中断。");
+            if (!circuit.available()) return error("DeepSeek 连续失败，暂时暂停请求。");
             if (quota!=null && !quota.reserve(DailyQuota.Provider.DEEPSEEK))
                 return error("今日 DeepSeek 调用额度已用完。");
+            attempted=true;
             var reply=transport.post(body);
+            if (reply.status()==429 || reply.status()>=500) circuit.failed();
+            else if (reply.status()!=200) circuit.success();
             if (reply.status()!=200) return error(switch (reply.status()) {
                 case 401,403 -> "请检查 DeepSeek 密钥和权限。";
                 case 402 -> "DeepSeek 余额不足。";
@@ -156,13 +162,15 @@ public class DeepSeek {
             var choice=root.path("choices").path(0);
             var text=choice.path("message").path("content").asString("").strip();
             var usage=root.path("usage");
-            if (text.isEmpty()) return error("云端未返回有效建议。");
+            if (text.isEmpty()) { circuit.failed(); return error("云端未返回有效建议。"); }
+            circuit.success();
             return new Answer(text,usage.path("prompt_tokens").asInt(-1),usage.path("completion_tokens").asInt(-1),
                 "length".equals(choice.path("finish_reason").asString("")),"");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return error("请求已中断。");
         } catch (IOException | RuntimeException e) {
+            if (attempted) circuit.failed();
             return error("云端连接或响应异常，未自动重试。");
         } finally {
             slot.release();

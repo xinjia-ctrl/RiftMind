@@ -31,6 +31,25 @@ class ExternalSmokeTest {
         try (var store = new CatalogStore(env)) {
             assertEquals("mysql", store.source());
             assertEquals(Catalog.bundled(), store.current().snapshot());
+            try (var db=store.open()) {
+                History.initialize(db);
+                var first=store.current().snapshot().matches().get(0);
+                var m=new Catalog.Match(first.ally(),first.enemy(),"测试草稿",List.of("开局","三级","六级","撤退"));
+                var preview=GuideReview.stage(db,new GuideReview.Batch(m.ally(),Knowledge.PATCH,"CI",List.of(m),false));
+                assertNull(preview.ticket());
+                assertTrue(preview.change().draft().matches().contains(m));
+                assertEquals(preview.change().original().matches().size(),preview.change().draft().matches().size());
+                var batch=new GuideReview.Batch(m.ally(),Knowledge.PATCH,"CI",List.of(m),true);
+                var ticket=GuideReview.stage(db,batch).ticket();
+                try {
+                    assertEquals("PENDING",ticket.state());
+                    assertEquals(409,assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                        ()->GuideReview.stage(db,batch)).getStatusCode().value());
+                    assertEquals(Catalog.bundled(),store.current().snapshot());
+                } finally {
+                    GuideReview.decide(db,ticket.key(),new GuideReview.Decision(false,"测试结束"));
+                }
+            }
         }
     }
 

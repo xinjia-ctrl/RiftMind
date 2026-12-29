@@ -26,7 +26,14 @@ public class CoachModel {
         """;
     private final DeepSeek cloud;
 
-    public CoachModel(DeepSeek cloud) { this.cloud=cloud; }
+    final LocalPlanner local;
+    public CoachModel(DeepSeek cloud) { this(cloud,null); }
+    CoachModel(DeepSeek cloud,LocalPlanner local) { this.cloud=cloud; this.local=local; }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    CoachModel(DeepSeek cloud,@org.springframework.beans.factory.annotation.Value("${RIFTMIND_COACH:false}") boolean local) {
+        this(cloud,local ? LocalPlanner.loopback() : null);
+    }
     boolean enabled() { return cloud!=null && cloud.configured(); }
 
     List<String> plan(String question,List<String> tools) throws IOException {
