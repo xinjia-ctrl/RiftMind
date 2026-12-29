@@ -13,6 +13,7 @@ class VerificationTest(unittest.TestCase):
         for file in ('web/browser.mjs','web/accounts.mjs','server/run.command',
                      'server/Dockerfile','docs/local-verification.md'):
             self.assertIn(checks.JAR.name,(root/file).read_text(),file)
+        self.assertIn('!target/'+checks.JAR.name,(root/'server/.dockerignore').read_text().splitlines())
         for file in ('web/src/App.vue','docs/usage.md','docs/architecture.md','README.md'):
             self.assertIn(version.rsplit('.',1)[0],(root/file).read_text(),file)
 
