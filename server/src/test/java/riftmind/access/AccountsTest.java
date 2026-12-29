@@ -30,14 +30,15 @@ class AccountsTest {
         assertTrue(store.save(a,update));
         assertFalse(store.save(a,update));
         var reopened = new AccountStore(env.withProperty("RIFTMIND_SIGNUP_CODE",""));
-        assertEquals(a,reopened.login("alice",password));
+        a = reopened.login("alice",password);
+        assertNotNull(a);
         assertEquals(new AccountStore.State(1,update.data()),reopened.read(a));
         assertEquals(new AccountStore.State(0,"{}"),reopened.read(b));
     }
 
     private MockHttpServletRequest session(String name) {
         var request = new MockHttpServletRequest("POST","/api/v1/training/backup");
-        var user = new AccountStore.User(UUID.randomUUID(),name);
+        var user = new AccountStore.User(UUID.randomUUID(),name,null);
         var login = new AccountGate.Login(user, UUID.randomUUID().toString());
         request.getSession().setAttribute(AccountGate.LOGIN,login);
         request.setLocalPort(8099);

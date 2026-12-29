@@ -27,7 +27,7 @@ final class TrainingBackupController {
                 || !"1".equals(http.getHeader("X-RiftMind-Training")))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var privatePath = riftmind.access.AccountGate.backupPath(http);
-        var target = privatePath == null ? store : new TrainingBackup(privatePath);
+        var target = privatePath == null ? store : new TrainingBackup(privatePath,riftmind.access.AccountGate.vault(http));
         if (target == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         String account = request.account();
         String payload = request.payload();

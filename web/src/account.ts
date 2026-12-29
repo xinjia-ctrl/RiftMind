@@ -16,6 +16,29 @@ const temporary = new Map<string,string>()
 let dirty = false
 let inFlight:Promise<void>|undefined
 let leaving = false
+type Usage = {version:number;riotUsed:number;riotLimit:number;deepseekUsed:number;deepseekLimit:number}
+export const usage = ref<Usage>()
+export const remoteChange = ref(false)
+export const checkMessage = ref('')
+let checking = false
+export async function checkUpdates(manual=false){
+  if (!account || checking || leaving) return
+  checking = true
+  checkMessage.value = manual ? '正在检查…' : ''
+  try {
+    const response = await fetch('/account/status',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+    if (!response.ok) throw Error()
+    const result:Usage = await response.json()
+    usage.value = result
+    remoteChange.value = result.version>account.version
+    checkMessage.value = manual && !remoteChange.value && !dirty && !saving.value ? '已是最新版本' : ''
+  } catch { checkMessage.value = '无法检查同步，请确认连接。' }
+  finally { checking = false }
+}
+export function loadLatest(){
+  if (dirty || saving.value) return
+  if (confirm('重新载入已保存的账号数据？未提交的输入和当前对话将清空。')) location.reload()
+}
 
 function resetPage(){
   leaving = true
@@ -26,6 +49,7 @@ const channel = account && typeof BroadcastChannel!=='undefined' ? new Broadcast
 if (account) {
   const nonce = account.nonce
   // The server also expires idle sessions. Remove private content on idle tabs.
+  let refreshUsage:number|undefined
   let idle = window.setTimeout(resetPage, 30*60*1000)
   function renew(){
     window.clearTimeout(idle)
@@ -47,6 +71,11 @@ if (account) {
       throw Error('Session expired')
     }
     if (response.ok) renew()
+    if (url.pathname.startsWith('/api/v1/') && init?.method==='POST' &&
+        !url.pathname.startsWith('/api/v1/training/') && !url.pathname.endsWith('/jobs/read')) {
+      window.clearTimeout(refreshUsage)
+      refreshUsage=window.setTimeout(()=>void checkUpdates(),800)
+    }
     return response
   }
   window.addEventListener('beforeunload',event=>{
@@ -56,8 +85,11 @@ if (account) {
     }
   })
   window.addEventListener('pageshow',event=>{if(event.persisted)resetPage()})
+  void checkUpdates()
+  window.addEventListener('online',()=>void checkUpdates())
+  window.addEventListener('focus',()=>void checkUpdates())
   document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden) void fetch('/api/v1/capabilities').catch(()=>{})
+    if (!document.hidden) void checkUpdates()
   })
 }
 
@@ -78,6 +110,7 @@ async function drain(){
         return
       }
       account.version++
+      remoteChange.value = !!usage.value && usage.value.version>account.version
     }
   } catch {
     dirty = true
@@ -90,6 +123,7 @@ export function flush(){
   return inFlight
 }
 function changed(){
+  checkMessage.value = ''
   dirty = true
   void flush()
 }

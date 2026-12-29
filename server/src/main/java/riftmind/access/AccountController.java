@@ -17,12 +17,14 @@ import static riftmind.access.AccountGate.*;
 @Profile("accounts")
 final class AccountController {
     private final AccountStore store;
+    private final DailyQuota quota;
     private final String app, signIn;
     private final JsonMapper json = JsonMapper.builder().build();
     private final Deque<Long> attempts = new ArrayDeque<>();
     private static final int MAX_BYTES = 4 * 1024 * 1024;
 
-    AccountController(AccountStore store) throws IOException {
+    AccountController(AccountStore store,DailyQuota quota) throws IOException {
+        this.quota = quota;
         this.store = store;
         app = new ClassPathResource("static/index.html").getContentAsString(UTF_8);
         signIn = new ClassPathResource("login.html").getContentAsString(UTF_8);
@@ -69,6 +71,11 @@ final class AccountController {
         if (previous != null) previous.invalidate();
         request.getSession(true).setAttribute(LOGIN,new Login(user,UUID.randomUUID().toString()));
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/account/status")
+    DailyQuota.Status status(HttpServletRequest request) throws SQLException {
+        return quota.status(((Login)request.getAttribute(LOGIN)).user().id());
     }
 
     @PostMapping("/account/logout")

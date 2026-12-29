@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.access.DailyQuota;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
@@ -30,6 +32,8 @@ final class RiotClient {
 
     private static final JsonMapper JSON=JsonMapper.builder().build();
     private final Transport transport;
+    @Autowired(required=false)
+    private DailyQuota quota;
     private long retryAt;
 
     @Autowired
@@ -74,6 +78,8 @@ final class RiotClient {
 
     private synchronized Reply exchange(String path) throws IOException, InterruptedException {
         if (retryAt>System.currentTimeMillis()) throw limited();
+        if (quota!=null && !quota.reserve(DailyQuota.Provider.RIOT))
+            throw new Failure(429,"今日 Riot 请求额度已用完。");
         var res=transport.get(path);
         if (res.status()==429) {
             int wait;
