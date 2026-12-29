@@ -11,4 +11,4 @@ bash server/run.command --check
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   docker compose --profile jobs --profile knowledge config -q
 fi
-echo "RiftMind 6.6 本地检查通过"
+echo "RiftMind 6.7 本地检查通过"

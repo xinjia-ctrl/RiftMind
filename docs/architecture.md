@@ -1,4 +1,6 @@
-# RiftMind 6.6 架构与维护
+# RiftMind 6.7 架构与维护
+
+6.7 由 catalog 响应头 X-RiftMind-Patch 提供当前攻略基准。补丁分析在浏览器 patch.js 内完成。只有 MySQL 模式注册 GuideReview 修订接口，服务端核对原稿和目标版本后才调用模型。修订、送审和发布相互独立，沿用原有历史与并发检查。详见[攻略治理](guide-review.md)。
 
 6.6 在 ReviewPlanner 的 ReAct 路径加入本地交叉核对。模型只接收问题、摘要、已执行动作、剩余轮次、待核对项和允许动作。每次最多三轮选择和一次练习选择。唯一合法动作由服务端直接执行。ReviewTools 将交叉核对排除在模型动作列表之外，仅允许在读取时间线后执行一次。ReviewInvestigation 复用请求内缓存和 TacticalReview 的窗口算法，每场最多输出一条合并摘要。既有 SSE facts 和步骤记录可回放，Trace 记录工具与模型耗时。
 

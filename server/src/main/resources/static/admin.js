@@ -1,4 +1,4 @@
-'use strict'
+import {versionPair,differences,impact} from './patch.js'
 const $=id=>document.getElementById(id)
 const tabs=['建议 Ban','反选','出装与打法','对线攻略']
 let data,id,original,draft,tab=0,busy=false,board,cloud=false,originNote=''
@@ -94,6 +94,8 @@ function render(){
     field(card,tab===1?'我方选择':'对方英雄',item,key,options).disabled=existing
     if(tab===3){
       if(!existing && cloud)button(row,'DeepSeek 起草',()=>generate(item))
+      if(existing && cloud && revisionFacts(item).length)
+        button(row,'按差异起草修订',()=>revise(item,i))
       field(card,'攻略标题',item,'title',null,true)
       ;['开局','三级后','六级后','撤退信号'].forEach((label,j)=>field(card,label,item.steps,j))
     }else{
@@ -196,13 +198,24 @@ function stats(){
 }
 async function load(){
   const r=await fetch('/api/v1/catalog',{cache:'no-store'})
-  if(!r.ok||r.headers.get('X-RiftMind-Source')!=='mysql')throw Error()
+  if(!r.ok)throw Error()
   const catalog=await r.json()
+  const writable=r.headers.get('X-RiftMind-Source')==='mysql'
+  const patch=r.headers.get('X-RiftMind-Patch')
+  if(!writable){
+    data=catalog
+    document.body.classList.add('readonly')
+    $('name').textContent='攻略版本复核'
+    $('source').textContent='只读快照'
+    initPatch(patch,false)
+    return
+  }
   board=await api()
   cloud=await fetch('/api/v1/capabilities').then(r=>r.json()).then(x=>x.deepseek).catch(()=>false)
   data=catalog
   $('source').textContent='MySQL · '+data.heroes.length+' 位英雄'
   stats()
+  initPatch(board.patch,true)
   const requested=new URLSearchParams(location.search).get('hero')
   openHero(data.heroes.find(h=>h.id===requested)?.id??'DrMundo')
 }
@@ -408,4 +421,115 @@ async function inspect(key){
     }
     $('review').showModal()
   }catch(e){$('tickets').textContent=e.message}
+}
+
+let comparison
+function revisionFacts(item){
+  if(!comparison || comparison.to!==board.patch)return []
+  return comparison.changes.filter(c=>c.kind==='champion' && [id,item.enemy].includes(c.id)
+    || c.kind==='item' && original.build?.items.includes(Number(c.id)))
+    .flatMap(c=>c.lines.map(line=>c.id+' · '+line)).slice(0,16)
+}
+async function revise(item,index){
+  const evidence=revisionFacts(item)
+  if(busy || !evidence.length)return
+  if(!confirm('将正式对线、双方打法、反向参考及以下差异发送给 DeepSeek，按用量计费。成功后覆盖这一条的未送审文字。\n'+evidence.join('\n')))return
+  busy=true
+  status('正在起草修订…')
+  let message
+  try{
+    const {from,to,source}=comparison
+    const next=await api('/revise',{from,to,original:original.matches[index],evidence},true)
+    Object.assign(item,next)
+    originNote=('DeepSeek 修订草稿 · '+from+' → '+to+' · '+source+' · '+evidence.join(' / ')).slice(0,500)
+    message='修订已填入草稿，请逐条核对后送审。'
+  }catch(e){message=e.message}
+  finally{busy=false;render();status(message)}
+}
+function initPatch(patch,writable){
+  $('patch').open=!writable || location.hash==='#patch'
+  $('baseline').textContent='攻略基准 '+patch+(writable?' · 仅目标与基准一致时可辅助起草':' · 只读模式可复制清单，送审请启动 MySQL 模式')
+  $('to').value=patch
+  const [major,minor]=patch.split('.').map(Number)
+  if(minor>1)$('from').value=major+'.'+(minor-1)+'.1'
+  const inputs=['from','to','type','oldFile','newFile']
+  function reset(){
+    comparison=undefined
+    $('affected').replaceChildren()
+    $('notice').textContent=''
+    if(writable && !busy && id)render()
+  }
+  for(const key of inputs)$(key).oninput=reset
+  for(const method of ['online','offline']){
+    $(method).disabled=false
+    $(method).onclick=async()=>{
+      if(busy)return
+      reset()
+      const from=$('from').value.trim(),to=$('to').value.trim(),kind=$('type').value
+      const online=method==='online'
+      if(!versionPair(from,to))return $('notice').textContent='请输入递增的三段版本号，例如 16.23.1 和 16.24.1。'
+      const controls=[...inputs,'online','offline']
+      for(const key of controls)$(key).disabled=true
+      $('notice').textContent='正在比较…'
+      try{
+        const read=async(version,key)=>{
+          if(!online){
+            const file=$(key).files[0]
+            if(!file || file.size>8000000)throw Error('请选择两个不超过 8 MB 的同类文件。')
+            return JSON.parse(await file.text())
+          }
+          const url='https://ddragon.leagueoflegends.com/cdn/'+version+'/data/zh_CN/'+kind+'.json'
+          const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)})
+          if(!r.ok)throw Error()
+          return r.json()
+        }
+        const [before,after]=await Promise.all([read(from,'oldFile'),read(to,'newFile')])
+        const changes=differences(before,after,kind,from,to)
+        const pages=impact(data,changes)
+        const source=online?'Riot Data Dragon':'本机文件（来源待核实）'
+        comparison={from,to,changes,source}
+        $('notice').textContent=from+' → '+to+' · '+changes.length+' 个对象变化 · '+pages.length+' 页需复核'+
+          (to===patch?'':' · 目标与攻略基准不同，仅供预览')
+        const box=$('affected')
+        const checklist=[source+' · '+from+' → '+to+' · '+kind,'仅包含结构化引用，待人工核实']
+        const download=button(box,'导出复核清单',()=>{
+          const url=URL.createObjectURL(new Blob([checklist.join('\n')],{type:'text/plain;charset=utf-8'}))
+          const link=document.createElement('a')
+          link.href=url
+          link.download='riftmind-'+kind+'-'+from+'-'+to+'.txt'
+          link.click()
+          setTimeout(()=>URL.revokeObjectURL(url),1000)
+        })
+        download.disabled=!changes.length
+        const all=el(box,'details')
+        el(all,'summary','全部结构化差异（含未引用对象）')
+        for(const c of changes){
+          const line=c.id+' · '+c.lines.join(' / ')
+          el(all,'p',line)
+          checklist.push(line)
+        }
+        for(const page of pages){
+          const card=el(box,'article')
+          el(card,'b',heroName(page.hero)+' · '+page.hero)
+          const lines=page.entries.map(({section,change:c})=>{
+            const label=c.kind==='champion'?heroName(c.id):data.labels[c.id]??c.id
+            return section+' · '+label+'（'+c.id+'） · '+c.lines.join(' / ')
+          })
+          checklist.push('', '[ ] '+heroName(page.hero)+' · '+page.hero,...lines)
+          el(card,'pre',lines.join('\n'))
+          if(writable)button(card,'打开攻略',()=>{
+            if(busy)return
+            openHero(page.hero)
+            if(id!==page.hero)return
+            tab=page.entries.some(e=>e.change.kind==='item')?2:3
+            render()
+            $('tabs').scrollIntoView({block:'start'})
+          })
+        }
+        if(writable && !busy)render()
+      }catch(e){
+        $('notice').textContent=e.message?.startsWith('快照')||e.message?.startsWith('请选择')?e.message:'读取失败，请检查版本和网络，或改用本机 JSON 文件。'
+      }finally{for(const key of controls)$(key).disabled=false}
+    }
+  }
 }

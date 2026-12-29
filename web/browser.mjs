@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.6.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.7.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -69,6 +69,45 @@ try {
   await page.getByRole('button', { name: '重新练习' }).waitFor()
   console.log('Browser authentication and training persistence passed')
   if (!ops) {
+    const admin=await browser.newPage({httpCredentials:{username:'riftmind',password,origin}})
+    admin.setDefaultTimeout(8000)
+    await admin.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+    await admin.goto(origin+'/admin.html#patch')
+    const compareFiles=async()=>{
+      await admin.getByText('或选择本机 Data Dragon 文件').click()
+      for(const [key,version,hp] of [['oldFile','16.23.1',10],['newFile','16.24.1',11]]){
+        await admin.locator('#'+key).setInputFiles({name:'champion.json',mimeType:'application/json',
+          buffer:Buffer.from(JSON.stringify({type:'champion',version,data:{Gnar:{stats:{hp}}}}))})
+      }
+      await admin.locator('#offline').click()
+      await admin.locator('#notice').filter({hasText:'1 个对象变化'}).waitFor()
+      await admin.locator('#affected article').filter({hasText:'纳尔 · Gnar'}).first().waitFor()
+    }
+    await compareFiles()
+    assert.equal(await admin.locator('#save').isVisible(),false)
+    const catalogData=await page.evaluate(async()=>await (await fetch('/api/v1/catalog')).json())
+    const patch=await admin.locator('#to').inputValue()
+    await admin.route(origin+'/api/v1/catalog',route=>route.fulfill({json:catalogData,headers:{'X-RiftMind-Source':'mysql','X-RiftMind-Patch':patch}}))
+    await admin.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{deepseek:true}}))
+    await admin.route(origin+'/api/editor/workflow',route=>route.fulfill({json:{patch,queue:[],
+      coverage:catalogData.heroes.map(h=>({hero:h.id,gaps:[],matches:0,bans:0,picks:0}))}}))
+    await admin.route(origin+'/api/editor/workflow/revise',route=>{
+      const request=route.request().postDataJSON()
+      assert.equal(request.original.ally,'Gnar')
+      assert.ok(request.evidence.some(line=>line.includes('hp')))
+      assert.equal(route.request().headers()['x-riftmind-cloud'],'1')
+      return route.fulfill({json:{...request.original,title:'模拟修订标题'}})
+    })
+    await admin.goto(origin+'/admin.html?hero=Gnar#patch')
+    await compareFiles()
+    await admin.locator('#affected article').filter({hasText:'纳尔 · Gnar'}).first().getByText('打开攻略').click()
+    admin.once('dialog',d=>d.accept())
+    await admin.getByText('按差异起草修订').first().click()
+    await admin.locator('#msg').filter({hasText:'修订已填入草稿'}).waitFor()
+    await admin.locator('#save').click()
+    await admin.locator('#diff').getByText(/发布后.*模拟修订标题/).waitFor()
+    await admin.close()
+    console.log('Patch comparison and mocked revision preview passed')
     const score={role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000}
     const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
       champion:'Gnar',opponent:'Camille',...score,roster:{1:{champion:'Gnar',team:100,score},
