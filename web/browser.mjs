@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.5.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.6.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -78,8 +78,16 @@ try {
     const report={trend,points:[trend[0],trend[3]],deaths:[],trades:[],
       takedowns:[{actor:6,victim:4,kind:'KILL',seconds:405}],
       events:[{kind:'HORDE',seconds:310,team:100,killer:1,assists:[]},{kind:'DRAGON',seconds:421,team:200,killer:6,assists:[]}]}
-    await page.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{riot:true,deepseek:false,vector:false}}))
-    await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0}}))
+    await page.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{riot:true,deepseek:true,vector:false}}))
+    await page.route(origin+'/api/v1/coach/agent/jobs',route=>{
+      const {query}=route.request().postDataJSON()
+      assert.equal(query.react,true)
+      assert.match(query.question,/经济回落/)
+      const events=[{type:'step',data:'执行 · 交叉核对'},{type:'facts',data:['交叉核对 · 第1场 · 补刀差变化 -8 刀']},
+        {type:'done',data:'核对兵线'}]
+      return route.fulfill({json:{state:'done',next:events.length,events}})
+    })
+    await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0,snapshot:"test-snapshot"}}))
     await page.route(origin+'/api/v1/riot/review',route=>route.fulfill({json:report}))
     await page.evaluate(started=>{
       const rows=[1,2,3].map(i=>({id:'JP1_'+(i+1),started:started-i*86400000,champion:'Gnar',
@@ -95,6 +103,13 @@ try {
     await page.getByRole('navigation').getByText('赛后复盘').click()
     await page.getByLabel('Riot ID',{exact:true}).first().fill('Sample#JP1')
     await page.getByRole('button',{name:'复盘最近一局',exact:true}).first().click()
+    await page.locator('summary').filter({hasText:'智能复盘与追问'}).click()
+    await page.getByLabel(/逐步复盘/).check()
+    await page.getByText('填入经济与资源核对问题 →').click()
+    await page.getByRole('button',{name:/请 DeepSeek 复盘/}).click()
+    await page.getByText('时间线交叉核对 · 1 条').waitFor()
+    await page.getByText('第1场 · 补刀差变化 -8 刀',{exact:true}).waitFor()
+    console.log('ReAct investigation with mocked queue passed')
     await page.getByRole('button',{name:'单局复盘 ↓'}).click()
     await page.locator('.recall').getByText(/下局核对 · 前 10 分钟零阵亡/).waitFor()
     await page.locator('.recall').getByText('查看依据 · 本局前 3 场').click()

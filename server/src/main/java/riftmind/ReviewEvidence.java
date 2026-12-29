@@ -32,7 +32,19 @@ final class ReviewEvidence {
     }
 
     ReviewTools tools() {
-        return new ReviewTools(facts->facts.add(analysis.comparison()),this::timelines,this::guides);
+        return new ReviewTools(facts->facts.add(analysis.comparison()),this::timelines,this::guides,this::verify);
+    }
+
+    private void verify(List<String> facts) {
+        for (var game:focus) {
+            var review=reviews.get(game.id());
+            if (review==null) continue;
+            String fact=ReviewInvestigation.examine(sample.question(),game,sample.numbers().get(game.id()),review);
+            if (!fact.isEmpty()) facts.add(fact);
+        }
+        if (reviews.isEmpty()) facts.add("时间线均不可用，仅依据结算，不推断事件");
+        else if (facts.isEmpty()) facts.add("现有记录没有更多可核对的经济回落或资源线索");
+        facts.replaceAll(fact->"交叉核对 · "+fact);
     }
 
     private void timelines(List<String> facts) throws IOException {
@@ -112,13 +124,14 @@ final class ReviewEvidence {
             ten.get().csDiff(),objectives,secured,exposed);
     }
 
-    private String timeline(Game g) {
+    private String timeline(Game g) throws InterruptedIOException {
         var query=new RiotHistory.ReviewQuery(g.id(),g.player(),g.rival());
         MatchReview review;
         try {
             try { review=riot.review(query); }
             catch (RiotClient.Failure ex) {
                 if (ex.status!=502) throw ex;
+                if (out.interrupted() || Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
                 review=riot.review(query);
             }
         } catch (RiotClient.Failure ex) {

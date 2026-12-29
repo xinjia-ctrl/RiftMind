@@ -96,7 +96,9 @@ final class ReviewSelection {
             out.emit("error","所选样本没有负局，无法分析败因。请切换战绩范围。");
             return Optional.empty();
         }
-        boolean needsTimeline=losses || previous!=null || GearReview.requested(question) || question.matches("(?s).*(资源|小龙|先锋|经济|转折|时间线|首次阵亡).*");
+        boolean needsTimeline=losses || previous!=null || GearReview.requested(question)
+            || ReviewInvestigation.resources(question) || ReviewInvestigation.economy(question)
+            || question.matches("(?s).*(时间线|首次阵亡).*");
         return Optional.of(new Sample(query,catalog,question,List.copyOf(games),Map.copyOf(numbers),
             Map.copyOf(names),facts,label,losses,needsTimeline));
     }

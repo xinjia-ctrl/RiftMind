@@ -236,7 +236,7 @@ final class ReviewAgentTest {
         var out=new ByteArrayOutputStream();
         var query=new ReviewAgent.Query("secret","赵信经济差怎么改善",null,true);
         reads.set(0);
-        queue.addAll(List.of("胜负对比","时间线","英雄攻略","第二项"));
+        queue.addAll(List.of("胜负对比","第二项"));
         var mvc=MockMvcBuilders.standaloneSetup(new ReviewAgentController(agent)).build();
         var pending=mvc.perform(post("/api/v1/coach/agent").contentType("application/json")
             .with(req->{req.setLocalPort(8098); return req;})
@@ -246,9 +246,9 @@ final class ReviewAgentTest {
         var response=mvc.perform(asyncDispatch(pending)).andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/event-stream")).andReturn().getResponse();
         String stream=response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(4,agent.metrics().missing());
+        assertEquals(2,agent.metrics().missing());
         assertEquals("ReAct",agent.metrics().recent().get(0).mode());
-        assertEquals(4,stream.lines().filter("event: usage"::equals).count(),stream);
+        assertEquals(2,stream.lines().filter("event: usage"::equals).count(),stream);
         assertFalse(stream.contains("secret") || stream.contains("JP1_"));
         var progress=Arrays.stream(stream.split("\n\n")).filter(e->e.startsWith("event: agent\n"))
             .map(e->json.readValue(e.split("data: ",2)[1],ReviewAgent.Progress.class)).toList();
@@ -258,10 +258,12 @@ final class ReviewAgentTest {
         assertTrue(progress.get(3).detail().contains("第3场"));
         assertTrue(stream.contains("event: citation\ndata: 3\n"));
         assertTrue(stream.contains("event: done\ndata: \"第3场"));
-        assertEquals(4,requests.size(),stream);
+        assertEquals(2,requests.size(),stream);
+        assertTrue(stream.contains("跳过本轮模型决策") && stream.contains("执行 · 交叉核对"));
+        assertTrue(requests.get(0).contains("剩余决策次数") && requests.get(0).contains("待核对"));
         assertTrue(requests.get(1).contains("胜局无样本"));
-        assertTrue(requests.get(2).contains("5:31") && requests.get(2).contains("时间线不可用"));
-        assertTrue(requests.get(3).contains("候选练习"));
+        assertTrue(requests.get(1).contains("5:31") && requests.get(1).contains("时间线不可用"));
+        assertTrue(requests.get(1).contains("候选练习") && requests.get(1).contains("补刀差缺测"));
         assertTrue(stream.contains("event: citation") && stream.contains("event: done"));
         assertEquals(2,reads.get());
         out.reset();
@@ -279,21 +281,34 @@ final class ReviewAgentTest {
         assertTrue(queue.isEmpty() && out.toString().contains("结束取证") && out.toString().contains("event: done"));
         assertTrue(out.toString().contains("本次未调度") && out.toString().contains("无攻略引用"));
         assertFalse(out.toString().contains("event: citation") || out.toString().contains("event: card"));
-        assertEquals(4,reads.get());
+        assertEquals(6,reads.get());
+        out.reset();
+        int offset=requests.size();
+        queue.addAll(List.of("时间线","英雄攻略","练习"));
+        agent.run(new ReviewAgent.Query("secret","赵信补刀为什么落后",null,true),new Sse(out));
+        assertTrue(queue.isEmpty() && requests.get(offset+1).contains("补刀差缺测"));
+        assertEquals(8,reads.get());
+        out.reset();
+        int full=requests.size();
+        queue.addAll(List.of("时间线","胜负对比","结束","练习"));
+        agent.run(new ReviewAgent.Query("secret","赵信胜负对比",null,true),new Sse(out));
+        assertEquals(full+4,requests.size());
+        assertTrue(queue.isEmpty() && out.toString().contains("结束取证"));
+        assertEquals(10,reads.get());
         out.reset();
         var local=new LocalReviewQueue(agent::queued);
         var jobs=new ReviewJobs(local,180_000);
         try {
             int before=requests.size();
-            queue.addAll(List.of("胜负对比","时间线","英雄攻略","第二项"));
+            queue.addAll(List.of("胜负对比","第二项"));
             var task=new ReviewJobs.Submit(UUID.randomUUID(),query);
             jobs.enqueue(task);
             var page=ReviewJobsTest.await(jobs,task,"done");
-            assertEquals(4,page.events().stream().filter(e->e.type().equals("usage")).count());
+            assertEquals(2,page.events().stream().filter(e->e.type().equals("usage")).count());
             assertEquals(page,jobs.enqueue(task));
             var last=jobs.read(new ReviewJobs.Cursor(task.id(),page.next()-1),false);
             assertEquals("done",last.events().get(0).type());
-            assertEquals(before+4,requests.size());
+            assertEquals(before+2,requests.size());
             assertTrue(queue.isEmpty());
         } finally { local.close(); }
         var failed=new DeepSeek(store,knowledge,body->new DeepSeek.Reply(429,""));

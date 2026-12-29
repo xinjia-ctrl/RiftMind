@@ -22,7 +22,7 @@ final class TacticalReview {
         var window=decline(review);
         return window==null ? "" : window.fact();
     }
-    private static Decline decline(MatchReview review) {
+    static Decline decline(MatchReview review) {
         int best=0,run=0;
         Decline window=null;
         var points=review.trend();
@@ -78,7 +78,7 @@ final class TacticalReview {
             "从 "+clock(Math.max(0,first-30))+" 回看，确认谁先动手、最近队友能否到场。若被先手，找出第一次看到威胁的时间。",false);
     }
 
-    private static Check investigate(Game game,int number,MatchReview review,Decline window) {
+    static Check investigate(Game game,int number,MatchReview review,Decline window) {
         var facts=new ArrayList<>(List.of(window.fact()));
         Integer a=window.start().csDiff(), b=window.end().csDiff();
         boolean behind=a!=null && b!=null && b<a;
