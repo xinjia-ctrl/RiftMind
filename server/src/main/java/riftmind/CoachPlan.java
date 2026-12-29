@@ -44,11 +44,11 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
     }
 
     static CoachPlan build(String q,Coach.Context ctx,boolean gank,List<String> proposed,boolean laning) {
-        return build(q,ctx,gank,proposed,laning,()->"打法");
+        return build(q,ctx,gank,proposed,laning,Optional::empty,false);
     }
 
     static CoachPlan build(String q,Coach.Context ctx,boolean gank,List<String> proposed,boolean laning,
-                           java.util.function.Supplier<String> inferGuide) {
+                           java.util.function.Supplier<Optional<String>> inferGuide,boolean local) {
         var allowed = options(ctx);
         var required = new LinkedHashSet<String>();
         var positions = new TreeMap<Integer,String>();
@@ -85,6 +85,9 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
             required.add("反选");
         boolean valid = !proposed.isEmpty() && proposed.size()<=LIMIT && allowed.containsAll(proposed)
             && new HashSet<>(proposed).size()==proposed.size();
+        // A local suggestion cannot displace a single-hero guide supported by retrieval.
+        if (local && valid && required.isEmpty() && !gank && ctx.ally()!=null && ctx.enemy()==null)
+            inferGuide.get().ifPresent(required::add);
         var order = new LinkedHashSet<String>();
         // 明确问题优先保留所有指定项，开放问题允许模型组合多个工具。
         if (valid) for (var kind : proposed)
@@ -92,7 +95,7 @@ record CoachPlan(String mode, List<String> steps, List<String> skipped) {
         String mode = order.isEmpty() ? "规则规划" : "DeepSeek + 规则校验";
         order.addAll(required);
         if (order.isEmpty() && !gank && ctx.ally()!=null) {
-            String fallback=ctx.enemy()!=null ? "对线" : inferGuide.get();
+            String fallback=ctx.enemy()!=null ? "对线" : inferGuide.get().orElse("打法");
             if (!fallback.equals("对线") && !fallback.equals("打法")) mode="检索辅助规划";
             order.add(fallback);
         }

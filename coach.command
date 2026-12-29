@@ -28,7 +28,11 @@ for n in {1..60}; do
   if curl -fsS --max-time 2 http://127.0.0.1:18167/health >/dev/null 2>&1; then
     kill -0 "$runner" || exit 1
     export RIFTMIND_COACH=true
-    if [[ "${1:-}" == --riot ]]; then
+    if [[ "${1:-}" == --smoke ]]; then
+      (cd server && RIFTMIND_TEST_QWEN=true mvn -B -ntp -Dtest=PlannerTest#liveQwen test)
+    elif [[ "${1:-}" == --evaluate ]]; then
+      (cd server && RIFTMIND_TEST_QWEN=true mvn -B -ntp -Dtest=PlannerTest#liveQwen+evaluateQwen test)
+    elif [[ "${1:-}" == --riot ]]; then
       ./riot.command
     elif [[ "${1:-}" == --keyword ]]; then
       shift

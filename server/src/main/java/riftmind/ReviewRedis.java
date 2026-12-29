@@ -22,10 +22,13 @@ final class ReviewRedis implements DisposableBean {
     private final RedisClient client;
     private final StatefulRedisConnection<String,String> connection;
     private final String prefix;
+    private final int concurrency;
     ReviewRedis(Environment env) throws IOException {
         int port=env.getRequiredProperty("RIFTMIND_REDIS_PORT",Integer.class);
         String namespace=env.getProperty("RIFTMIND_REDIS_NAMESPACE","local");
         if (!namespace.matches("[a-zA-Z0-9_-]{1,48}")) throw new IllegalArgumentException("Redis 命名空间无效");
+        concurrency=env.getProperty("RIFTMIND_REDIS_CONCURRENCY",Integer.class,1);
+        if (concurrency<1 || concurrency>4) throw new IllegalArgumentException("RIFTMIND_REDIS_CONCURRENCY 必须为 1 至 4");
         prefix="riftmind:v59:"+namespace+":";
         var uri=RedisURI.Builder.redis("127.0.0.1",port).withTimeout(Duration.ofSeconds(2));
         String password=env.getProperty("RIFTMIND_REDIS_PASSWORD","");
@@ -40,7 +43,7 @@ final class ReviewRedis implements DisposableBean {
     }
     List<String> transition(String op,String id,String token,String input,String extra) {
         var commands=connection.sync();
-        String[] keys={prefix}, args={op,id,token,input,extra};
+        String[] keys={prefix}, args={op,id,token,input,extra,Integer.toString(concurrency)};
         try {
             return commands.evalsha(digest,ScriptOutputType.MULTI,keys,args);
         } catch (RedisNoScriptException missing) {

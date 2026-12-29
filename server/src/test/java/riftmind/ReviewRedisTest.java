@@ -28,8 +28,64 @@ public class ReviewRedisTest {
             try { check(a,b); }
             finally { b.destroy(); }
         } finally { a.destroy(); }
+        env.withProperty("RIFTMIND_REDIS_NAMESPACE","parallel-"+UUID.randomUUID());
+        var single=new ReviewRedis(env);
+        try {
+            env.withProperty("RIFTMIND_REDIS_CONCURRENCY","2");
+            var left=new ReviewRedis(env);
+            try {
+                var right=new ReviewRedis(env);
+                try { parallel(left,right,single); }
+                finally { right.destroy(); }
+            } finally { left.destroy(); }
+        } finally { single.destroy(); }
+        env.withProperty("RIFTMIND_REDIS_CONCURRENCY","5");
+        assertThrows(IllegalArgumentException.class,()->new ReviewRedis(env));
         System.out.println("Redis shared queue tests passed");
     }
+    static void parallel(ReviewRedis a,ReviewRedis b,ReviewRedis single) throws Exception {
+        var entered=new CountDownLatch(2);
+        var release=new CountDownLatch(1);
+        Runner blocked=(query,out)->{
+            entered.countDown();
+            try { release.await(); } catch (InterruptedException ex) { return; }
+            out.emit("done","完成");
+        };
+        var first=task("并行一");
+        var second=task("并行二");
+        try (var left=new DistributedReviews(a,blocked); var right=new DistributedReviews(b,blocked)) {
+            left.submit(first,30000);
+            right.submit(first,30000);
+            right.submit(second,30000);
+            assertTrue(entered.await(6,TimeUnit.SECONDS));
+            assertEquals("running",left.read(new Cursor(first.id(),0),false).state());
+            assertEquals("running",left.read(new Cursor(second.id(),0),false).state());
+            var backlog=List.of(task("等待一"),task("等待二"),task("等待三"));
+            for (var item:backlog) left.submit(item,30000);
+            assertEquals(429,assertThrows(ResponseStatusException.class,()->right.submit(task("满"),30000)).getStatusCode().value());
+            assertTrue(a.transition("claim","","third","10000","").isEmpty());
+            assertEquals("503",single.transition("submit",UUID.randomUUID().toString(),"snapshot","{}","30000").get(0));
+            assertEquals("cancelled",right.read(new Cursor(first.id(),0),true).state());
+            assertTrue(single.transition("claim","","wrong","10000","").isEmpty());
+            release.countDown();
+            waitFor(left,second.id(),"done");
+            for (var item:backlog) waitFor(left,item.id(),"done");
+            assertEquals("cancelled",left.read(new Cursor(first.id(),0),false).state());
+        } finally { release.countDown(); }
+
+        var gone=UUID.randomUUID().toString();
+        var live=UUID.randomUUID().toString();
+        for (String id:List.of(gone,live)) a.transition("submit",id,"snapshot","{}","30000");
+        assertEquals(gone,a.transition("claim","","old","150","").get(0));
+        assertEquals(live,b.transition("claim","","current","10000","").get(0));
+        Thread.sleep(250);
+        assertEquals("failed",b.transition("read",gone,"","0","").get(1));
+        assertTrue(a.transition("emit",gone,"old","{}","done").isEmpty());
+        assertEquals(List.of("ok"),b.transition("renew",live,"current","10000",""));
+        assertEquals(List.of("ok"),b.transition("emit",live,"current","{}","done"));
+        assertEquals("200",single.transition("submit",UUID.randomUUID().toString(),"snapshot","{}","30000").get(0));
+    }
+
     static void check(ReviewRedis a,ReviewRedis b) throws Exception {
         var games=List.of(ReviewAgentTest.game("JP1_123","Gnar",true));
         a.cache("snapshot",games);

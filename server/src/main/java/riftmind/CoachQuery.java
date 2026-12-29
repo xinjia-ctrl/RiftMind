@@ -96,7 +96,7 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
             routing+="禁用";
         String subject=ctx.ally();
         var plan=CoachPlan.build(routing,ctx,gank,List.copyOf(formats.keySet()),false,
-            ()->knowledge==null ? "打法" : knowledge.inferGuide(c,q,subject));
+            ()->knowledge==null ? Optional.empty() : knowledge.inferGuide(c,q,subject),localAttempt);
         if (localAttempt && plan.mode().startsWith("DeepSeek"))
             plan=new CoachPlan("本机 Qwen + 规则校验",plan.steps(),plan.skipped());
         else if (localAttempt && plan.mode().equals("规则规划"))
