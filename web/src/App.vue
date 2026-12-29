@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {personal,username,saveIssue,saving,flush,logout} from './account.ts'
+import {personal,username,saveIssue,saving,flush,logout,usage,remoteChange,checkMessage,checkUpdates,loadLatest} from './account.ts'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   hero,
@@ -165,6 +165,10 @@ function clearSelection() {
     <div class="wrap">
       <strong>{{username}}</strong>
       <span role="status" :class="{failed:saveIssue}">{{saveIssue || (saving ? '正在保存…' : '已保存到账号')}}</span>
+      <span v-if="usage" title="按外部请求次数计算，每日 UTC 零点重置">今日已用 · Riot {{usage.riotUsed}}/{{usage.riotLimit}} · DeepSeek {{usage.deepseekUsed}}/{{usage.deepseekLimit}}</span>
+      <span v-if="checkMessage" role="status">{{checkMessage}}</span>
+      <button v-if="remoteChange && !saveIssue && !saving" @click="loadLatest()">载入其他设备的更新</button>
+      <button v-else @click="checkUpdates(true)">检查同步</button>
       <button v-if="saveIssue" @click="flush()">重试保存</button>
       <button @click="logout()">退出登录</button>
     </div>

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.access.DailyQuota;
+
 import java.io.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -10,7 +12,12 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class ReviewAgent {
     public record Query(String snapshot,String question,Memory memory,Boolean react,
-                        ReviewMemory.Training training,ReviewMemory.Previous previous) {
+                        ReviewMemory.Training training,ReviewMemory.Previous previous,UUID owner) {
+        public Query(String snapshot,String question,Memory memory,Boolean react,
+                     ReviewMemory.Training training,ReviewMemory.Previous previous) {
+            this(snapshot,question,memory,react,training,previous,null);
+        }
+        Query forOwner(UUID id) { return new Query(snapshot,question,memory,react,training,previous,id); }
         Query(String snapshot,String question,Memory memory,Boolean react) { this(snapshot,question,memory,react,null,null); }
         Query(String snapshot,String question,Memory memory) { this(snapshot,question,memory,false); }
         Query(String snapshot,String question) { this(snapshot,question,null); }
@@ -71,7 +78,9 @@ public class ReviewAgent {
     }
 
     void queued(Query query,EventSink out) throws IOException {
-        execution.queued(query,out,session->execute(query,session));
+        try (var scope=DailyQuota.bind(query.owner())) {
+            execution.queued(query,out,session->execute(query,session));
+        }
     }
 
     private void execute(Query query,ReviewExecution.Session out) throws IOException {

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.access.DailyQuota;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.*;
@@ -32,7 +34,10 @@ final class Sse implements EventSink {
     }
 
     static ResponseEntity<StreamingResponseBody> response(Stream stream) {
+        var owner=DailyQuota.owner();
         return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).cacheControl(CacheControl.noStore())
-            .body(output->stream.publish(new Sse(output)));
+            .body(output->{
+                try (var scope=DailyQuota.bind(owner)) { stream.publish(new Sse(output)); }
+            });
     }
 }

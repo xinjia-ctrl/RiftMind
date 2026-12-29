@@ -16,6 +16,7 @@
 | --- | --- |
 | 直接体验新版 | 在浏览器打开根目录 `index.html`，或在已启动的服务上打开 [演示页](http://127.0.0.1:8098/#demo) |
 | 多人共用本机、分别保存训练数据 | [启动多用户模式](docs/accounts.md)，运行 `./accounts.command` 并访问 [8099 登录页](http://127.0.0.1:8099/) |
+| 另一台电脑同步训练记录 | 在第二台电脑运行 `./connect.command`，需要已有的 SSH 权限。[同步、加密与配额说明](docs/accounts.md) |
 | 浏览内置攻略 | `./start.command --readonly` |
 | 查询日服战绩和本机训练 | `./riot.command`，首次需要 Riot API Key |
 | 使用云端智能复盘 | `./deepseek.command`，需要 Riot 和 DeepSeek 密钥 |

@@ -38,7 +38,7 @@ public final class AccountGate extends OncePerRequestFilter {
     private static final String BACKUP = LOGIN + ".backup";
     private final AccountStore store;
     private static final Set<String> ROUTES = Set.of(
-        "/account/logout", "/account/state", "/api/v1/training/backup",
+        "/account/status", "/account/logout", "/account/state", "/api/v1/training/backup",
         "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/heroes", "/api/v1/matchups",
         "/api/v1/draft", "/api/v1/draft/brief", "/api/v1/draft/analysis", "/api/v1/battle-card",
         "/api/v1/knowledge", "/api/v1/riot/history", "/api/v1/riot/review", "/api/v1/deepseek",
@@ -47,6 +47,11 @@ public final class AccountGate extends OncePerRequestFilter {
         "/api/v1/coach/agent/jobs/cancel");
 
     AccountGate(AccountStore store) { this.store = store; }
+
+    public static Vault vault(HttpServletRequest request) {
+        var login = (Login)request.getAttribute(LOGIN);
+        return login == null ? null : login.user().vault();
+    }
 
     public static String backupPath(HttpServletRequest request) {
         return (String) request.getAttribute(BACKUP);
@@ -91,6 +96,8 @@ public final class AccountGate extends OncePerRequestFilter {
             req.setAttribute(BACKUP, store.backup(login.user()));
         }
         if (login != null) req.setAttribute(LOGIN,login);
-        chain.doFilter(req,res);
+        try (var scope=DailyQuota.bind(login==null ? null : login.user().id())) {
+            chain.doFilter(req,res);
+        }
     }
 }

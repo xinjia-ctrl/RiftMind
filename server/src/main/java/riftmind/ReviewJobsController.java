@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.access.DailyQuota;
+
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,7 +27,9 @@ final class ReviewJobsController {
     public ResponseEntity<Page> submit(@RequestBody Submit request,HttpServletRequest http) {
         CloudAccess.checkOrigin(http);
         if (request.query()!=null) riftmind.access.AccountGate.requireSnapshot(http,request.query().snapshot());
-        return reply(jobs.enqueue(new Submit(jobId(http,request.id()),request.query())));
+        // Discard any owner supplied in a request before handing work to another thread.
+        var query=request.query()==null ? null : request.query().forOwner(DailyQuota.owner());
+        return reply(jobs.enqueue(new Submit(jobId(http,request.id()),query)));
     }
     @PostMapping(value="/read",consumes="application/json")
     public ResponseEntity<Page> poll(@RequestBody Cursor cursor,HttpServletRequest http) {

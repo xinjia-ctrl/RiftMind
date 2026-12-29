@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,readFile,readdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
@@ -64,6 +64,15 @@ try {
   }
   await enter('alice',true)
   await training()
+  const other = await browser.newContext()
+  other.setDefaultTimeout(10000)
+  await other.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
+  const device=await other.newPage()
+  await device.goto(origin)
+  await device.getByLabel('用户名').fill('alice')
+  await device.getByLabel('密码').fill(password)
+  await device.getByRole('button',{name:'登录',exact:true}).click()
+  await device.getByText('今日已用',{exact:false}).waitFor()
   const stale=await context.newPage()
   await stale.goto(origin)
   await stale.locator('.identity').waitFor()
@@ -73,6 +82,15 @@ try {
   await page.getByRole('button',{name:'记录目标',exact:true}).click()
   const nonce=(await saved).request().headers()['x-riftmind-session']
   assert.ok(nonce)
+  await device.getByText('检查同步').click()
+  device.once('dialog',dialog=>dialog.accept())
+  await device.getByText('载入其他设备的更新').click()
+  await device.getByRole('navigation').getByText('训练中心').click()
+  await device.getByLabel('Riot ID',{exact:true}).fill(riot)
+  await device.locator('summary').filter({hasText:'待练目标与手动打卡'}).click()
+  await device.locator('.history .training summary').first().click()
+  await device.locator('.history .training').getByText(goal,{exact:true}).waitFor()
+  await other.close()
   assert.equal(await stale.evaluate(async()=> (await fetch('/account/state',{method:'POST',
     headers:{'X-Revision':'0','Content-Type':'application/json'},body:'{}'})).status),409)
   const payload=JSON.stringify({rows:[{id:'private-sample'}],history:[]})
@@ -102,6 +120,11 @@ try {
   await training()
   await page.locator('.history .training').getByText(goal,{exact:true}).waitFor()
   assert.deepEqual(await backup('read'),a)
+  for(const file of await readdir(root)) {
+    const bytes=await readFile(join(root,file))
+    for(const secret of [goal,riot.toLowerCase(),'private-sample',password]) assert.equal(bytes.includes(secret),false)
+  }
+  console.log('Encrypted workspace and cross-device update passed')
   console.log('Account login, stale tabs, backup ownership and training persistence passed')
 } finally {
   await browser?.close()

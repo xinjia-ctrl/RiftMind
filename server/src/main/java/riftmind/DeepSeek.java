@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.access.DailyQuota;
+
 import riftmind.agent.ModelResult;
 
 import java.io.IOException;
@@ -54,6 +56,8 @@ public class DeepSeek {
     private final CatalogStore store;
     private final Knowledge knowledge;
     private final Transport transport;
+    @Autowired(required=false)
+    private DailyQuota quota;
     private final Semaphore slot=new Semaphore(1);
 
     @Autowired
@@ -139,6 +143,8 @@ public class DeepSeek {
         if (!slot.tryAcquire()) return error("已有云端分析正在进行，请稍后再试。");
         try {
             if (Thread.currentThread().isInterrupted()) return error("请求已中断。");
+            if (quota!=null && !quota.reserve(DailyQuota.Provider.DEEPSEEK))
+                return error("今日 DeepSeek 调用额度已用完。");
             var reply=transport.post(body);
             if (reply.status()!=200) return error(switch (reply.status()) {
                 case 401,403 -> "请检查 DeepSeek 密钥和权限。";
