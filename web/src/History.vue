@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionData,username} from './account.ts'
 import Home from './Home.vue'
 import {overview,restore,type Overview} from './home'
 import {eligibleSample,positions as roles} from './plan'
@@ -31,7 +32,7 @@ const emit=defineEmits<{navigate:[view:number];demo:[index:number];brief:[ally:s
 const modes:Record<number,string> = {420:'单双排',440:'灵活排位',450:'极地大乱斗',400:'匹配征召',430:'匹配'}
 const key='rm.home.v1'
 const summary=ref<Overview>()
-try { summary.value=restore(sessionStorage.getItem(key)) } catch {}
+try { summary.value=restore(sessionData().getItem(key)) } catch {}
 const riotId=ref(summary.value?.account ?? '')
 const queue=ref(summary.value?.queue ?? 0)
 const reviewBox=ref<HTMLDetailsElement>()
@@ -110,7 +111,7 @@ function clear() {
   added.value=0
   result.value=undefined
   summary.value=undefined
-  try { sessionStorage.removeItem(key) } catch {}
+  try { sessionData().removeItem(key) } catch {}
   error.value=last.value=''
 }
 watch(riotId,selectTrainingAccount,{immediate:true,flush:'sync'})
@@ -191,7 +192,7 @@ async function search() {
     }))
     result.value={games,skipped:data.skipped,snapshot:data.snapshot}
     summary.value=overview(riotId.value,queue.value,games,Date.now())
-    try { sessionStorage.setItem(key,JSON.stringify(summary.value)) } catch {}
+    try { sessionData().setItem(key,JSON.stringify(summary.value)) } catch {}
     last.value=new Date().toLocaleTimeString('zh-CN')
     const latest=latestRift(games)
     if(!auto.value || !games.some(g=>g.id===selectedId.value)) selectedId.value=latest?.id??''
@@ -256,7 +257,7 @@ async function search() {
       <button v-if="training && !summary" type="button" class="sync" :disabled="busy || !riotId.trim()" @click="localOnly=true">读取本机画像</button>
       <button v-if="collecting" type="button" class="sync" @click="stop">停止批量读取</button>
     </form>
-    <small v-if="!offline">从最近 5 场亚洲赛区对局中筛选日服（JP1）。{{training?'画像保存在当前浏览器，换账号后需重新读取。':'默认只读取最近一场峡谷时间线，不调用付费模型。'}}</small>
+    <small v-if="!offline">从最近 5 场亚洲赛区对局中筛选日服（JP1）。{{training?(username?'画像按登录账号和 Riot ID 分开保存。':'画像保存在当前浏览器，换账号后需重新读取。'):'默认只读取最近一场峡谷时间线，不调用付费模型。'}}</small>
     <small v-if="last || progress || auto" role="status">{{ auto?'正在自动同步 · ':'' }}{{last?'最近更新 '+last+'　':''}}{{progress}}</small>
     <p role="alert" v-if="error">{{error}}{{result?' 当前仍显示上次查询的结果。':''}}</p>
     <div v-show="training">
@@ -278,7 +279,7 @@ async function search() {
       <ul v-if="logs.length" class="logs"><li v-for="(line,i) in logs" :key="i">{{line}}</li></ul>
       <Profile v-if="summary || localOnly" :key="riotId.trim().toLowerCase()" ref="profile" :queue="queue" :account="riotId" />
       <details class="drawer">
-        <summary>待练目标与手动打卡 · {{trainingAccount || '访客（含旧版共用记录）'}}</summary>
+        <summary>待练目标与手动打卡 · {{trainingAccount || (username ? '账号通用' : '访客（含旧版共用记录）')}}</summary>
         <Training :key="trainingAccount" v-if="training" />
       </details>
     </div>
@@ -309,15 +310,15 @@ async function search() {
       </details>
       <ConversationList v-if="riotId.trim() && !offline" ref="conversations" :account="riotId" :games="result?.games ?? []" @resume="ask($event)" />
       <details v-if="!standalone" class="drawer">
-        <summary>自动同步与后台复盘{{auto?' · 页面同步中':background?' · 后台运行中':''}}</summary>
+        <summary>{{username?'页面自动同步':'自动同步与后台复盘'}}{{auto?' · 页面同步中':background?' · 后台运行中':''}}</summary>
         <label class="remember"><input type="checkbox" v-model="remember" :disabled="auto || busy || !riotId.trim()" />
           页面同步时自动加入本机画像并更新三场训练计划（含首次同步的已有对局）
         </label>
         <button v-if="!auto" type="button" class="sync" :disabled="offline || busy || background || !riotId.trim()" @click="start">开启页面同步与复盘</button>
         <small v-if="remember" role="status">每轮只收录有效且未保存的峡谷对局。本轮新增 {{added}} 场。</small>
         <small>页面同步每轮结束 3 分钟后再查，关闭或刷新页面即停止。启用云端教练时可能产生调用费用。</small>
-        <Background ref="worker" :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible || training" @active="background=$event" />
-        <ReviewStats />
+        <Background v-if="!username" ref="worker" :account="riotId" :queue="queue" :blocked="auto || busy" :visible="visible || training" @active="background=$event" />
+        <ReviewStats v-if="!username" />
       </details>
       <template v-if="result">
         <p v-if="result.skipped">有 {{ result.skipped }} 场详情缺失，未计入统计。</p>

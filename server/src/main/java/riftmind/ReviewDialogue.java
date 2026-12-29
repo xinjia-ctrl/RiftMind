@@ -32,6 +32,7 @@ public class ReviewDialogue {
     @PostMapping(consumes="application/json")
     public ResponseEntity<Reply> follow(@RequestBody Query query,HttpServletRequest request) {
         if (Boolean.TRUE.equals(query.cloud())) CloudAccess.checkOrigin(request);
+        riftmind.access.AccountGate.requireSnapshot(request,query.snapshot());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(answer(query));
     }
 

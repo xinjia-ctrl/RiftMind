@@ -1,3 +1,4 @@
+import {personal} from './account.ts'
 import {withStorageLock} from './storageLock'
 import {onScopeDispose,ref,shallowRef} from 'vue'
 import {useProfileSync} from './profileSync'
@@ -8,10 +9,10 @@ import {exclusion,groups,metricNames,startPlan,track,validPlan,type Plan} from '
 type State={rows:Sample[];plan?:Plan;history:Plan[]}
 
 function read([profile,active,archive]:string[]):State{
-  const rows=JSON.parse(localStorage.getItem(profile)??'[]')
-  const raw=localStorage.getItem(active)
+  const rows=JSON.parse(personal().getItem(profile)??'[]')
+  const raw=personal().getItem(active)
   return validated({rows,plan:raw===null?undefined:JSON.parse(raw),
-    history:JSON.parse(localStorage.getItem(archive)??'[]')})
+    history:JSON.parse(personal().getItem(archive)??'[]')})
 }
 
 function validated({rows,plan,history}:State):State{
@@ -30,13 +31,13 @@ function commit(keys:string[],before:State|undefined,next:State){
   const values=[next.rows,next.plan,next.history]
   const undo:(()=>void)[]=[]
   function write(key:string,value:string|null){
-    if(value===null)localStorage.removeItem(key)
-    else localStorage.setItem(key,value)
+    if(value===null)personal().removeItem(key)
+    else personal().setItem(key,value)
   }
   try{
     values.forEach((value,i)=>{
       if(previous && value===previous[i])return
-      const key=keys[i],raw=localStorage.getItem(key)
+      const key=keys[i],raw=personal().getItem(key)
       write(key,!value || (Array.isArray(value)&&!value.length)?null:JSON.stringify(value))
       undo.push(()=>write(key,raw))
     })

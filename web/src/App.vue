@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {personal,username,saveIssue,saving,flush,logout} from './account.ts'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   hero,
@@ -43,13 +44,13 @@ const search = ref<HTMLInputElement>(),
 const saved = ref(new Set<string>()),
   saveError = ref(false)
 try {
-  saved.value = new Set(JSON.parse(localStorage.getItem('rm.saved') || '[]'))
+  saved.value = new Set(JSON.parse(personal().getItem('rm.saved') || '[]'))
 } catch {}
 function toggle(id: string) {
   if (saved.value.has(id)) saved.value.delete(id)
   else saved.value.add(id)
   try {
-    localStorage.setItem('rm.saved', JSON.stringify([...saved.value]))
+    personal().setItem('rm.saved', JSON.stringify([...saved.value]))
   } catch {
     saveError.value = true
   }
@@ -160,6 +161,14 @@ function clearSelection() {
 }
 </script>
 <template>
+  <div v-if="username" class="identity">
+    <div class="wrap">
+      <strong>{{username}}</strong>
+      <span role="status" :class="{failed:saveIssue}">{{saveIssue || (saving ? '正在保存…' : '已保存到账号')}}</span>
+      <button v-if="saveIssue" @click="flush()">重试保存</button>
+      <button @click="logout()">退出登录</button>
+    </div>
+  </div>
   <header>
     <div class="wrap bar">
       <button class="logo" @click="reset(8)">RiftMind</button>

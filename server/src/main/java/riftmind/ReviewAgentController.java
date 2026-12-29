@@ -31,6 +31,7 @@ final class ReviewAgentController {
     public ResponseEntity<StreamingResponseBody> start(@RequestBody Query query,HttpServletRequest request) {
         CloudAccess.checkOrigin(request);
         ReviewAgent.validate(query);
+        riftmind.access.AccountGate.requireSnapshot(request,query.snapshot());
         return Sse.response(out->agent.run(query,out));
     }
 }

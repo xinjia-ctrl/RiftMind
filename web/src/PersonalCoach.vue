@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import {computed,ref,watch} from 'vue'
 import {hero} from './data'
 import {groups,positions} from './plan'
@@ -49,7 +50,7 @@ const summary=computed(()=>group.value && personal(group.value,includeLocal.valu
           </div>
         </details>
       </details>
-      <label><input v-model="includeLocal" type="checkbox"> 附上这个英雄的英雄池定位和练习统计（本浏览器各账号共用）</label>
+      <label><input v-model="includeLocal" type="checkbox"> 附上这个英雄的英雄池定位和练习统计（{{username?'当前训练账号':'本浏览器各账号共用'}}）</label>
       <p v-if="includeLocal">{{ summary.rank==null?'未加入英雄池':ranks[summary.rank] }} ·
         {{ summary.topic ? summary.topic+'练习最近 '+summary.attempts+' 次达标 '+summary.hits+' 次':'暂无练习打卡' }}</p>
       <small>发送范围为英雄、位置、最近 {{ summary.games }} 场汇总、勾选的练习信息及打法和团战攻略。不会附带账号、对局编号、备注或训练原文。</small>

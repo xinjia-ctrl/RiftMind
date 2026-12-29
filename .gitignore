@@ -11,3 +11,4 @@ dist/
 .knowledge/
 __pycache__/
 review-history.sqlite*
+/server/accounts-data/

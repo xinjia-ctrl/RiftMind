@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionData} from './account.ts'
 import type {Conversation} from './conversations'
 import FollowUp from './FollowUp.vue'
 import {reviewEvents,receiptKey,restoreReceipt,receiptWindow,cancelReview,JobError,type QueueMode,type Receipt} from './reviewJobs'
@@ -84,8 +85,8 @@ const cancelling=ref(false)
 function rememberJob(value?:Receipt){
   receipt.value=value
   try{
-    if(value) sessionStorage.setItem(key.value,JSON.stringify(value))
-    else sessionStorage.removeItem(key.value)
+    if(value) sessionData().setItem(key.value,JSON.stringify(value))
+    else sessionData().removeItem(key.value)
   }catch{ /* the active page can still resume */ }
 }
 function forgetJob(){

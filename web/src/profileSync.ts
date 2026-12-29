@@ -1,3 +1,4 @@
+import {personal} from './account.ts'
 import {onScopeDispose,ref} from 'vue'
 
 type Snapshot={version:string;payload?:string|null}
@@ -43,7 +44,7 @@ export function useProfileSync(account:string, snapshot:()=>string|undefined) {
     pending=false
     enabled.value=false
     status.value=message
-    try{localStorage.removeItem(key)}catch{status.value='无法更新本机设置，请检查浏览器存储'}
+    try{personal().removeItem(key)}catch{status.value='无法更新本机设置，请检查浏览器存储'}
   }
 
   async function flush(){
@@ -54,21 +55,21 @@ export function useProfileSync(account:string, snapshot:()=>string|undefined) {
     let delay=350
     try{
       // Never advance a stale client's version by reading the remote head.
-      expected=localStorage.getItem(key)
+      expected=personal().getItem(key)
       if(!expected){enabled.value=false;return}
       const payload=localSnapshot()
       if(!payload){status.value='画像为空，保留服务备份';return}
       const saved=await request('save',expected,payload)
       if(disposed || !enabled.value)return
-      if(localStorage.getItem(key)!==expected){pending=true;return}
-      localStorage.setItem(key,saved.version)
+      if(personal().getItem(key)!==expected){pending=true;return}
+      personal().setItem(key,saved.version)
       failures=0
       status.value='已自动保存到本机服务'
       if(localSnapshot()!==payload)pending=true
     }catch(e){
       if(disposed || !enabled.value)return
       if(e instanceof Error && e.message==='conflict'){
-        if(localStorage.getItem(key)!==expected)pending=true
+        if(personal().getItem(key)!==expected)pending=true
         else stop('版本冲突，已停止自动保存。请核对本机与服务记录。')
       }else if(e instanceof Error && e.message==='invalid'){
         stop('服务拒绝写入，已停止自动保存。请检查数据和访问地址。')
@@ -94,7 +95,7 @@ export function useProfileSync(account:string, snapshot:()=>string|undefined) {
         status.value='已有不同的服务备份，请先恢复或手动核对后备份'
         return
       }
-      localStorage.setItem(key,remote.version)
+      personal().setItem(key,remote.version)
       enabled.value=true
       failures=0
       status.value='自动保存已开启'
@@ -104,7 +105,7 @@ export function useProfileSync(account:string, snapshot:()=>string|undefined) {
   }
 
   function resume(){
-    try{enabled.value=!!localStorage.getItem(key)}
+    try{enabled.value=!!personal().getItem(key)}
     catch{enabled.value=false}
     if(enabled.value)schedule()
     else {

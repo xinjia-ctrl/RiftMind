@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import Practice from './Practice.vue'
 import { computed, ref, watch } from 'vue'
 import { catalog, hero } from './data'
@@ -71,7 +72,7 @@ async function remove(row:Goal) {
         <textarea v-model="note" maxlength="160" rows="2" aria-label="下局目标" placeholder="下局要改什么？例如，纳尔留 E 躲青钢影二段钩索。"></textarea>
         <button class="btn primary" :disabled="!own || own===vs || !note.trim()" @click="save">{{ editing ? '保存修改' : '记录目标' }}</button>
         <button v-if="editing" @click="reset">取消</button>
-        <small>仅在当前浏览器保存，刷新后保留。</small>
+        <small>{{username?'保存在当前训练账号中。':'仅在当前浏览器保存，刷新后保留。'}}</small>
       </div>
       <p v-if="frequent">{{ own ? hero(own).name : '全部英雄' }} · 有 {{ frequent[1] }} 项「{{ frequent[0] }}」待练，下局可以先练这一项。</p>
       <section v-if="feedback.recommendations" class="feedback">

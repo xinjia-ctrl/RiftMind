@@ -26,7 +26,9 @@ final class TrainingBackupController {
                 || !("http://" + host).equals(http.getHeader("Origin"))
                 || !"1".equals(http.getHeader("X-RiftMind-Training")))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        if (store == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        var privatePath = riftmind.access.AccountGate.backupPath(http);
+        var target = privatePath == null ? store : new TrainingBackup(privatePath);
+        if (target == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         String account = request.account();
         String payload = request.payload();
         String expected = request.expected();
@@ -40,7 +42,7 @@ final class TrainingBackupController {
             default -> false;
         };
         if (!valid) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        var result = store.access(account.strip().toLowerCase(Locale.ROOT), expected, payload);
+        var result = target.access(account.strip().toLowerCase(Locale.ROOT), expected, payload);
         if (result == null) throw new ResponseStatusException(HttpStatus.CONFLICT);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }

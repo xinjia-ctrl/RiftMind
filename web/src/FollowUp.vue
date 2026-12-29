@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import {ref,computed,watch,onUnmounted,nextTick} from 'vue'
 import {hero,capabilities} from './data'
 import {matchNumber,saveConversation,type Conversation,type Turn} from './conversations'
@@ -66,7 +67,7 @@ async function save(){
   saving.value=true
   try{
     await saveConversation(props.account,props.games[number.value-1],turns.value)
-    if(token===generation){ notice.value='已保存到本浏览器，可在已保存的单局追问中查看。';emit('saved') }
+    if(token===generation){ notice.value='已保存，可在已保存的单局追问中查看。';emit('saved') }
   }catch{ if(token===generation) notice.value='保存失败，请检查浏览器存储权限和空间。' }
   finally{ if(token===generation) saving.value=false }
 }
@@ -112,7 +113,7 @@ async function ask(cloud=false,selected?:Turn['anchor']){
   <button v-if="turns.length || busy" @click="clear">清空对话</button>
   <button v-if="turns.length" type="button" :disabled="busy || saving" @click="save">{{saving?'保存中…':'保存这份对话'}}</button>
   <small v-if="notice" role="status">{{notice}}</small>
-  <small>切换场次清空当前对话。手动保存会在本浏览器记录账号、场次和最近 6 轮问答，包括云端解读。默认查本地时间线，缺少缓存时请求 Riot。</small>
+  <small>切换场次清空当前对话。手动保存会在{{username?'当前训练账号':'本浏览器'}}记录账号、场次和最近 6 轮问答，包括云端解读。默认查本地时间线，缺少缓存时请求 Riot。</small>
   <small v-if="fromOverview">已关联第{{number}}场复盘提到的资源事件，可直接问「那波该不该接？」或指定资源名称。</small>
   <div aria-live="polite">
     <article v-for="(t,i) in turns" :key="i">

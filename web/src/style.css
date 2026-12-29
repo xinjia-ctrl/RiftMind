@@ -182,3 +182,9 @@ nav .active:after{background:var(--teal)}
 #status summary:after{content:"⌄";margin-left:6px}
 .service-info{position:absolute;right:0;top:100%;z-index:5;background:white;padding:16px 18px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:14px/1.9 system-ui;width:min(285px,86vw);box-shadow:0 12px 24px #19384412;white-space:normal}
 .service-info small{display:block;color:var(--quiet);line-height:1.6;margin-top:6px}
+
+.identity{background:#e8efeb;color:#18564d;font-size:13px}
+.identity .wrap{display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:8px 0;flex-wrap:wrap}
+.identity strong{overflow-wrap:anywhere}
+.identity .failed{color:#a33728}
+.identity button{font-weight:600;text-decoration:underline;text-underline-offset:3px}

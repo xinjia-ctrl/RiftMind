@@ -30,4 +30,4 @@ export RIFTMIND_TEST_PG_PORT=$(local_port "$pg" 5432)
 export RIFTMIND_TEST_REDIS_PORT=$(local_port "$redis" 6379)
 unset RIFTMIND_SMOKE_DEEPSEEK RIFTMIND_SMOKE_RIOT
 bash verify.command
-(cd web && node browser.mjs)
+(cd web && node browser.mjs && node accounts.mjs)
