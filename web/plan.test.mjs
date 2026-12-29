@@ -264,3 +264,36 @@ test('长期画像只在当前多项弱点间提升反复下降项的优先级',
   assert.equal(trainingFocus(changed({early:true}),history,100).plan.metric,'safe')
   assert.equal(trainingFocus(changed({gap:50}),history,100).plan.metric,'cs')
 })
+
+import {rateMatch,matchFeedback,drillFor} from './src/plan.ts'
+test('逐局自评独立于指标，合并其他场次，拒绝过期覆盖并允许撤销',()=>{
+  const p={...plan,results:[{id:'a',started:11,value:-200},{id:'b',started:12,value:10},{id:'c',started:13,value:30}]}
+  assert.ok(validPlan(p))
+  assert.equal(matchFeedback(p).rated,0)
+  const first=rateMatch(p,p,'b',true)
+  assert.equal(rateMatch(first,p,'b',false),undefined)
+  assert.equal(rateMatch(first,{...first,start:9},'b',false),undefined)
+  const both=rateMatch(first,p,'a',false)
+  assert.deepEqual(matchFeedback(both),{rated:2,executed:1,yes:'+10 金',no:'-200 金'})
+  const undone=rateMatch(both,both,'a')
+  assert.deepEqual(undone.results[0],p.results[0])
+  assert.equal(matchFeedback(undone).rated,1)
+  assert.ok(!validPlan({...p,results:[{...p.results[0],executed:'false'}]}))
+  assert.deepEqual(matchFeedback({...p,metric:'safe',results:[{value:0,executed:true},{value:1,executed:true}]}),
+    {rated:2,executed:2,yes:'1/2 场零阵亡',no:undefined})
+})
+test('仅近期两轮重复执行同一动作且指标都未提高才建议换动作',()=>{
+  const round=start=>({...plan,start,results:[1,2,3].map(i=>({id:String(start+i),started:start+i,value:-400,executed:i!==3}))})
+  const group=groups(rows)[0]
+  const first=round(10),second=round(20)
+  const decide=(a,b,now=100)=>trainingFocus(group,[a,b],now).alternative
+  const next=decide(first,second)
+  assert.ok(next)
+  assert.notEqual(next.detail,drillFor(first))
+  assert.equal(decide(first,{...second,baseline:-500}),undefined)
+  assert.equal(decide(first,{...second,queue:440}),undefined)
+  assert.equal(decide(first,{...second,drill:'另一动作'}),undefined)
+  assert.equal(decide(first,first),undefined)
+  assert.equal(decide(first,second,31*86400000),undefined)
+  assert.equal(decide(first,rateMatch(second,second,'21',false)),undefined)
+})

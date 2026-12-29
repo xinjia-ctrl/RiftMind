@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.4.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.5.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -85,6 +85,11 @@ try {
       const rows=[1,2,3].map(i=>({id:'JP1_'+(i+1),started:started-i*86400000,champion:'Gnar',
         role:'TOP',queue:400,early:true,multi:0,hasTen:true,gap:-100}))
       localStorage.setItem('rm.profile.v1.sample#jp1',JSON.stringify(rows))
+      const plan={champion:'Gnar',role:'TOP',queue:0,metric:'safe',baseline:1,start:started-4*86400000,results:[]}
+      localStorage.setItem('rm.plan.v1.sample#jp1',JSON.stringify(plan))
+      const previous={...plan,start:started-9*86400000,results:[8,7,6].map(i=>({
+        id:'JP1_'+i,started:started-i*86400000,value:0,executed:true}))}
+      localStorage.setItem('rm.plan.v1.sample#jp1.history',JSON.stringify([previous]))
     },game.started)
     await page.reload()
     await page.getByRole('navigation').getByText('赛后复盘').click()
@@ -105,6 +110,18 @@ try {
     await audit.getByLabel('切换时段').selectOption('300')
     await audit.getByText(/对手本段没有击杀或助攻/).waitFor()
     console.log('Investigation evidence, event navigation and practice passed')
+    await page.getByRole('navigation').getByText('训练中心').click()
+    const ratings=page.locator('.practice .ratings')
+    for(const i of [1,2]){
+      await ratings.getByRole('group',{name:'第 '+i+' 场执行反馈'}).getByText('已执行',{exact:true}).click()
+      await ratings.getByText('逐局自评 · 已执行 '+i+' / 已评价 '+i+' 场').waitFor()
+    }
+    await ratings.getByRole('group',{name:'第 3 场执行反馈'}).getByText('未执行',{exact:true}).click()
+    await ratings.getByText(/自评执行率 67%/).waitFor()
+    await page.getByRole('button',{name:'归档本轮并查看新建议'}).click()
+    await page.getByRole('button',{name:/改练「没有信息时保留退路」/}).click()
+    await page.locator('.practice > p').filter({hasText:'敌方关键位置消失时'}).waitFor()
+    console.log('Per-match ratings, archive and alternative drill passed')
   }
 } finally {
   await browser?.close()

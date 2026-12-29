@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
+import MatchFeedback from './MatchFeedback.vue'
 import TrainingComparison from './TrainingComparison.vue'
 import {hero} from './data'
-import {historyForQueue,formatDelta,groups,positions,actionFor,formatMetric,metricNames,
+import {historyForQueue,formatDelta,groups,positions,actionFor,drillFor,formatMetric,metricNames,
   baselineFor,performance,startPlan,average,completedTrend,recommendationOutcomesFor,trainingFocus,trainingActionsFor,trainingProfileFor,counted,recommendationFor,recommendationFeedbackSnapshot,type Plan,type Metric} from './plan'
 import type {Sample} from './timeline'
 import type {Goal} from './training'
 
 const props=defineProps<{rows:Sample[];filter:string;plan?:Plan;history:Plan[];queue:number;goals:Goal[]}>()
-const emit=defineEmits<{start:[request:Plan];end:[expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}];check:[expected:Plan,checked:string[]]}>()
+const emit=defineEmits<{rate:[expected:Plan,id:string,executed?:boolean];start:[request:Plan];end:[expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}];check:[expected:Plan,checked:string[]]}>()
 const choices=computed(()=>groups(props.rows,props.filter))
 const selected=ref('')
 const custom=ref<Metric>()
@@ -40,10 +41,14 @@ watch(()=>[group.value && groupId(group.value),props.queue],()=>{custom.value=un
 const current=computed(()=>props.plan ?? (group.value && custom.value && baselineFor(group.value,custom.value) || suggestion.value))
 const after=(p:Plan)=>average(p.metric,p.results.map(r=>r.value))
 const compare=(p:Plan)=>after(p)>p.baseline?'提高':after(p)===p.baseline?'持平':'下降'
-function start() {
+function start(alternate=false) {
   if(!current.value || !group.value || props.plan) return
   const next=startPlan(group.value,current.value.metric,props.queue,Date.now())
   if(next) {
+    if(alternate && !custom.value && focusDecision.value?.alternative){
+      emit('start',{...next,drill:focusDecision.value.alternative.detail})
+      return
+    }
     const recommendation=recommendationFor(props.goals,next)
     emit('start',{...next,...(recommendation?{recommendation}:{})})
   }
@@ -96,7 +101,7 @@ defineExpose({selectRole})
     <div v-if="current" class="practice">
       <small>{{plan?(plan.results.length===3?'本轮已完成':'训练进行中'):custom && custom!==suggestion?.metric?'自选目标':'推荐目标'}} · {{label(current)}} · {{mode(plan?plan.queue:queue)}}</small>
       <h3>{{metricNames[current.metric]}} · 训练前 {{formatMetric(current.metric,current.baseline)}}</h3>
-      <p>{{actionFor(current.metric,current.role)}}</p>
+      <p v-if="!plan?.recommendation">{{plan?drillFor(plan):actionFor(current.metric,current.role)}}</p>
       <div v-if="plan" class="action-checklist">
         <b>本轮训练动作 · {{checkedActions.size}} / {{actions.length}} 已自评完成</b>
         <small>按实际对局情况勾选；这是玩家自评，不会从战绩数据自动推断执行情况。</small>
@@ -107,10 +112,11 @@ defineExpose({selectRole})
       </div>
       <div v-if="plan?.recommendation" class="linked-recommendation">
         <small>本轮关联复盘建议 · {{plan?.recommendation.topic}}</small>
-        <p>{{plan?.recommendation.text}}</p>
+        <p>{{plan.recommendation.text}}</p>
       </div>
       <template v-if="plan">
         <TrainingComparison :plan="plan"/>
+        <MatchFeedback v-if="plan.results.length" :plan="plan" editable @rate="(p,id,value)=>emit('rate',p,id,value)" />
         <small v-if="plan.results.length<3">只计入计划开始后新开的同英雄、同位置、符合计划模式且指标有效的对局。打完后更新战绩，再将新对局加入画像。</small>
         <small v-if="plan.queue && queue && plan.queue!==queue">本轮仅统计{{mode(plan.queue)}}，当前查询的模式不会计入本轮。</small>
         <button class="btn" @click="end">{{plan.results.length===3?'归档本轮并查看新建议':'取消计划'}}</button>
@@ -129,7 +135,8 @@ defineExpose({selectRole})
             <small>每项最多看 90 天内最近三轮，每过 30 天权重减半。三轮总权重至少为 1.5，且至少两轮下降、下降轮次权重过半时，才提高优先级。自评只用于提示练习动作。</small>
           </details>
         </template>
-        <button class="btn primary" @click="start">开始三场训练</button>
+        <button class="btn primary" @click="start()">开始三场训练</button>
+        <button v-if="!custom && focusDecision?.alternative" class="btn" @click="start(true)">改练「{{focusDecision.alternative.title}}」并开始</button>
         <button v-if="custom" @click="custom=undefined">恢复推荐</button>
         <small>可以点击上方有三场完整数据的个人指标更换目标。</small>
       </template>
@@ -179,9 +186,10 @@ defineExpose({selectRole})
         <summary>查看每轮记录</summary>
         <div v-for="h in visibleHistory" :key="h.start" class="history-row">
           <p>{{new Date(h.start).toLocaleDateString()}} · {{label(h)}} · {{mode(h.queue)}} · {{metricNames[h.metric]}}　{{formatMetric(h.metric,h.baseline)}} → {{formatMetric(h.metric,after(h))}}（{{compare(h)}}）</p>
+          <MatchFeedback v-if="h.results.some(r=>r.executed!==undefined)" :plan="h" />
           <small v-if="h.recommendation">关联建议 · {{h.recommendation.topic}}：{{h.recommendation.text}}</small>
           <small v-if="h.recommendation?.feedback">
-            归档时自评执行 {{h.recommendation.feedback.executed}} / {{h.recommendation.feedback.attempts}} 次
+            归档时待练清单累计自评执行 {{h.recommendation.feedback.executed}} / {{h.recommendation.feedback.attempts}} 次
             <template v-if="h.recommendation.feedback.attempts">（{{Math.round(100*h.recommendation.feedback.executed/h.recommendation.feedback.attempts)}}%）</template>
             · {{new Date(h.recommendation.feedback.capturedAt).toLocaleDateString()}} 截止
           </small>

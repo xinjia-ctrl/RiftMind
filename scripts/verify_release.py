@@ -1,4 +1,4 @@
-"""6.4 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""6.5 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-6.4.0.jar'
+JAR = TARGET / 'riftmind-6.5.0.jar'
 
 
 @contextmanager
