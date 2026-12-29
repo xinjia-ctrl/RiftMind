@@ -1,3 +1,4 @@
+import {sessionData} from './account.ts'
 type Page={state:string;next:number;events:{type:string;data:any}[]}
 export type QueueMode='local'|'redis'|'unknown'
 export type Receipt={id:string;react:boolean;started:number;mode?:QueueMode}
@@ -21,10 +22,10 @@ export function receiptKey(account:string,games:{id:string;player:number}[]){
 }
 export function restoreReceipt(key:string){
   try{
-    const value=JSON.parse(sessionStorage.getItem(key)??'null')
+    const value=JSON.parse(sessionData().getItem(key)??'null')
     if(typeof value?.id==='string' && typeof value.react==='boolean' && Date.now()-value.started<receiptWindow(value.mode).ms)
       return value as Receipt
-    sessionStorage.removeItem(key)
+    sessionData().removeItem(key)
   }catch{ /* session storage is optional */ }
 }
 function wait(ms:number,signal:AbortSignal){

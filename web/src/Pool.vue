@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import { computed, ref } from 'vue'
 import { catalog, hero, icon, lanes, matches } from './data'
 import { pool, poolError, focuses, ranks, addHero, removeHero, member } from './pool'
@@ -53,7 +54,7 @@ function starter() {
         </select>
       </label>
     </div>
-    <p class="hint" role="status">{{ poolError ? '浏览器保存失败，本次修改可能在刷新后丢失。' : '仅保存在当前浏览器和访问地址。常用位置排在前面，同位置按主力、备选、练习中排序。' }}</p>
+    <p class="hint" role="status">{{ username ? '英雄池保存在当前训练账号中。' : poolError ? '浏览器保存失败，本次修改可能在刷新后丢失。' : '仅保存在当前浏览器和访问地址。常用位置排在前面，同位置按主力、备选、练习中排序。' }}</p>
     <div v-if="!roster.length" class="intro">
       <h2>这局你准备拿谁？</h2>
       <p>搜索英雄加入排位英雄池，或从这三位上单开始。</p>

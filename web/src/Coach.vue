@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import CloudAdvice from './CloudAdvice.vue'
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import CoachStats from './CoachStats.vue'
@@ -175,7 +176,7 @@ function open(s:Source) {
       <button v-else class="btn primary" :disabled="!input.trim()">发送</button>
     </form>
     <small>对话刷新后清空。训练记录只在本机匹配。</small>
-    <CoachStats :busy="busy" />
+    <CoachStats v-if="!username" :busy="busy" />
     <Training :ally="context.ally ?? undefined" :enemy="context.enemy ?? undefined" />
   </section>
 </template>

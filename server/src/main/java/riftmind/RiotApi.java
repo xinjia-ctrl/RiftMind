@@ -13,7 +13,14 @@ public class RiotApi {
     public RiotApi(RiotHistory history) { this.history=history; }
 
     @PostMapping(value="/history",consumes="application/json")
-    public ResponseEntity<?> history(@RequestBody RiotHistory.Query query) {
+    public ResponseEntity<?> feed(@RequestBody RiotHistory.Query query, jakarta.servlet.http.HttpServletRequest request) {
+        var result = history(query);
+        if (result.getBody() instanceof RiotHistory.Feed feed)
+            riftmind.access.AccountGate.rememberSnapshot(request,feed.snapshot());
+        return result;
+    }
+
+    ResponseEntity<?> history(RiotHistory.Query query) {
         return respond(()->history.history(query));
     }
 

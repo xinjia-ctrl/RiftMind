@@ -1,3 +1,4 @@
+import {personal} from './account.ts'
 import { ref } from 'vue'
 import {withStorageLock} from './storageLock'
 import { recordAttempt, readAttempts, type Attempt } from './practice'
@@ -14,7 +15,7 @@ const guestKey = 'rm.training.v1'
 export const goals = ref<Goal[]>([])
 export const unsaved = ref(false)
 function loadGoals(key:string):Goal[] {
-  const saved = JSON.parse(localStorage.getItem(key) || '[]')
+  const saved = JSON.parse(personal().getItem(key) || '[]')
   const valid=saved.filter((g:Goal) => g && typeof g.id === 'string' && hero(g.ally) &&
       (g.enemy === '' || hero(g.enemy)) && topics.includes(g.topic) && typeof g.text === 'string' &&
       (g.source === undefined || g.source === 'review' || g.source === 'manual') &&
@@ -52,7 +53,7 @@ async function change(update:(latest:Goal[])=>boolean){
       if(key!==activeKey)return false
       const latest=loadGoals(key)
       const ok=update(latest)
-      if(ok)localStorage.setItem(key,JSON.stringify(latest))
+      if(ok)personal().setItem(key,JSON.stringify(latest))
       goals.value=latest
       conflict.value=!ok
       unsaved.value=false

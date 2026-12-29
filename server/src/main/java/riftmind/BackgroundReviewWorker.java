@@ -7,6 +7,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.context.annotation.Profile("!accounts")
 final class BackgroundReviewWorker implements DisposableBean {
     private final BackgroundReviews reviews;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();

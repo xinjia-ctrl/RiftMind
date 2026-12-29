@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {username} from './account.ts'
 import {computed} from 'vue'
 import {hero,icon,standalone,capabilities} from './data'
 import {examples} from './demo'
@@ -111,7 +112,7 @@ const name=(id:string)=>hero(id)?.name ?? id
           <img v-for="m in pool.members.slice(0,5)" :key="m.id" :src="icon(m.id)" :alt="name(m.id)" :title="name(m.id)">
           <button class="btn primary" @click="emit('navigate',pool.members.length?4:3)">{{ pool.members.length?'排位选人':'添加常玩英雄' }} →</button>
         </div>
-        <small>待练目标与英雄池由本浏览器各账号共用。</small>
+        <small>{{username?'训练目标与英雄池保存在当前训练账号。':'待练目标与英雄池由本浏览器各账号共用。'}}</small>
       </section>
     </div>
   </div>

@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import riftmind.ReviewJobs.*;
+import static riftmind.access.AccountGate.jobId;
 
 @RestController
 @RequestMapping("/api/v1/coach/agent/jobs")
@@ -23,16 +24,17 @@ final class ReviewJobsController {
     @PostMapping(consumes="application/json")
     public ResponseEntity<Page> submit(@RequestBody Submit request,HttpServletRequest http) {
         CloudAccess.checkOrigin(http);
-        return reply(jobs.enqueue(request));
+        if (request.query()!=null) riftmind.access.AccountGate.requireSnapshot(http,request.query().snapshot());
+        return reply(jobs.enqueue(new Submit(jobId(http,request.id()),request.query())));
     }
     @PostMapping(value="/read",consumes="application/json")
     public ResponseEntity<Page> poll(@RequestBody Cursor cursor,HttpServletRequest http) {
         CloudAccess.checkOrigin(http);
-        return reply(jobs.read(cursor,false));
+        return reply(jobs.read(new Cursor(jobId(http,cursor.id()),cursor.after()),false));
     }
     @PostMapping(value="/cancel",consumes="application/json")
     public ResponseEntity<Page> cancel(@RequestBody Cursor cursor,HttpServletRequest http) {
         CloudAccess.checkOrigin(http);
-        return reply(jobs.read(cursor,true));
+        return reply(jobs.read(new Cursor(jobId(http,cursor.id()),cursor.after()),true));
     }
 }

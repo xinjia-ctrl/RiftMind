@@ -1,3 +1,4 @@
+import {personal} from './account.ts'
 import { reactive, ref, watch } from 'vue'
 import { catalog } from './data'
 
@@ -31,13 +32,13 @@ export function loadProfile(raw: string): Profile {
 export const poolError = ref(false)
 export const pool = reactive<Profile>({ lane: 0, focus: 0, members: [] })
 try {
-  Object.assign(pool, loadProfile(localStorage.getItem(key) || '{}'))
+  Object.assign(pool, loadProfile(personal().getItem(key) || '{}'))
 } catch {
   poolError.value = true
 }
 watch(pool, () => {
   try {
-    localStorage.setItem(key, JSON.stringify(pool))
+    personal().setItem(key, JSON.stringify(pool))
     poolError.value = false
   } catch {
     poolError.value = true
