@@ -60,8 +60,10 @@ final class RiotClient {
         requireKey();
         try {
             var res=exchange(path);
-            if (res.status()==401 || res.status()==403)
-                throw new Failure(503,"Riot 密钥已失效或权限不足，请检查密钥或运行 renew-riot.command。");
+            if (res.status()==401)
+                throw new Failure(503,"Riot 401 未通过身份验证，请运行 ./riot.command --check-riot 检查密钥。");
+            if (res.status()==403)
+                throw new Failure(503,"Riot 403 拒绝访问，请检查密钥有效期和 API 权限。");
             if (res.status()==404) throw new Failure(404,path.endsWith("/timeline")
                 ? "这场对局没有可用时间线，请换一场。":"未找到该账号，请核对游戏名和标签。");
             if (res.status()!=200) throw new Failure(502,"Riot 服务暂时不可用，请稍后重试。");

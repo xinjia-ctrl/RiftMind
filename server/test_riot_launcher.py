@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch, call
+from unittest.mock import patch, call, ANY
 import riot_launcher as app
 
 
@@ -12,6 +12,39 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(read.call_args_list,[call(app.ITEM),call(app.CLOUD_ITEM)])
             self.assertEqual(app.os.environ["DEEPSEEK_API_KEY"],"sk-test")
             self.assertEqual(app.os.environ["RIOT_API_KEY"],"RGAPI-test")
+
+    def test_check_only(self):
+        for code in (200, 404, 401, 403, 429, 500, 302):
+            with self.subTest(code=code), patch.object(app.sys,"argv",["riot.command","--check-riot"]), \
+                 patch.dict(app.os.environ,clear=True), patch.object(app,"stored",return_value="RGAPI-test"), \
+                 patch.object(app.http.client,"HTTPSConnection") as https, patch.object(app,"listener") as listen, \
+                 patch("builtins.print") as output:
+                conn=https.return_value
+                conn.getresponse.return_value.status=code
+                if code in (200,404):
+                    app.main()
+                    message=str(output.call_args)
+                else:
+                    with self.assertRaises(SystemExit) as error:
+                        app.main()
+                    message=str(error.exception)
+                self.assertIn(str(code),message)
+                self.assertNotIn("RGAPI-test",message)
+                https.assert_called_once_with("asia.api.riotgames.com",timeout=8,context=ANY)
+                self.assertTrue(https.call_args.kwargs["context"].check_hostname)
+                conn.request.assert_called_once()
+                conn.close.assert_called_once()
+                listen.assert_not_called()
+
+    def test_renew_riot_with_cloud(self):
+        with patch.object(app.sys,"argv",["riot.command","--deepseek","--renew-riot"]), \
+             patch.dict(app.os.environ,clear=True), patch.object(app,"listener",return_value=None), \
+             patch.object(app,"credential",side_effect=["RGAPI-new","sk-saved"]) as read, \
+             patch.object(app.os,"chdir"), patch.object(app.os,"execv"):
+            app.main()
+            self.assertEqual(read.call_args_list,[call(True),call(False,cloud=True)])
+            self.assertEqual(app.os.environ["RIOT_API_KEY"],"RGAPI-new")
+            self.assertEqual(app.os.environ["DEEPSEEK_API_KEY"],"sk-saved")
 
     def test_cloud_invalid_keeps_service(self):
         with patch.object(app.sys,"argv",["riot.command","--deepseek"]), patch.object(app,"listener",return_value=None), \
