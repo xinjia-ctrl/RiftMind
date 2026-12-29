@@ -11,11 +11,11 @@ import riftmind.Catalog.*;
 public class GuideApi {
     private final CatalogStore data;
     private final DraftService draft;
-    public record Capabilities(boolean riot,boolean deepseek,boolean vector) {}
+    public record Capabilities(boolean riot,boolean deepseek,boolean vector,boolean localCoach) {}
     private final Capabilities capabilities;
 
-    public GuideApi(CatalogStore data, DraftService draft, RiotClient riot, DeepSeek model, VectorIndex vectors) {
-        capabilities = new Capabilities(riot.configured(),model.configured(),vectors.enabled());
+    public GuideApi(CatalogStore data, DraftService draft, RiotClient riot, DeepSeek model, VectorIndex vectors, CoachModel planner) {
+        capabilities = new Capabilities(riot.configured(),model.configured(),vectors.enabled(),planner.local!=null);
         this.data = data;
         this.draft = draft;
     }

@@ -5,7 +5,7 @@ export type Match = (typeof seed.matches)[number]
 export const catalog = shallowRef(seed)
 export const lanes = ['全部', '上路', '打野', '中路', '下路', '辅助']
 export const source = ref('本地数据')
-export type Capabilities={riot:boolean;deepseek:boolean;vector:boolean}
+export type Capabilities={riot:boolean;deepseek:boolean;localCoach?:boolean;vector:boolean}
 export const capabilities=ref<Capabilities>()
 export const standalone=location.protocol==='file:'
 export async function checkCapabilities(){

@@ -29,6 +29,11 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
 
     static Understanding understand(Catalog c,Coach.Context ctx,String q,boolean gank,CoachModel model,
                                     Coach.Context previous,Knowledge knowledge) {
+        return understand(c,ctx,q,gank,model,previous,knowledge,null);
+    }
+
+    static Understanding understand(Catalog c,Coach.Context ctx,String q,boolean gank,CoachModel model,
+                                    Coach.Context previous,Knowledge knowledge,LocalPlanner local) {
         var mentioned=Knowledge.mentioned(c,q);
         var targets=targets(mentioned,ctx);
         var options=new ArrayList<String>();
@@ -52,6 +57,9 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
         List<String> proposed;
         try { proposed=model==null ? List.of() : model.plan(prompt,options); }
         catch (IOException unavailable) { proposed=List.of(); }
+        boolean localAttempt=local!=null && proposed.isEmpty() && ctx.ally()!=null &&
+            !listing(q) && !explaining(q) && !CoachDialogue.counterRequest(q) && !CoachDialogue.enemyPick(q);
+        if (localAttempt) proposed=local.plan(prompt,options);
         var roleLabels=proposed.stream().filter(roles::containsKey).toList();
         proposed=proposed.stream().filter(item->!roles.containsKey(item)).toList();
         var formats=new LinkedHashMap<String,Format>();
@@ -89,7 +97,11 @@ record CoachQuery(String intent, Format format, String rewritten, List<String> h
         String subject=ctx.ally();
         var plan=CoachPlan.build(routing,ctx,gank,List.copyOf(formats.keySet()),false,
             ()->knowledge==null ? "打法" : knowledge.inferGuide(c,q,subject));
-        if (model!=null && model.enabled() && plan.mode().equals("规则规划"))
+        if (localAttempt && plan.mode().startsWith("DeepSeek"))
+            plan=new CoachPlan("本机 Qwen + 规则校验",plan.steps(),plan.skipped());
+        else if (localAttempt && plan.mode().equals("规则规划"))
+            plan=new CoachPlan("本机 Qwen 未采纳 · 规则兜底",plan.steps(),plan.skipped());
+        else if (model!=null && model.enabled() && plan.mode().equals("规则规划"))
             plan=new CoachPlan("DeepSeek 未采纳 · 规则兜底",plan.steps(),plan.skipped());
         return new Understanding(plan,formats,targets,ctx);
     }

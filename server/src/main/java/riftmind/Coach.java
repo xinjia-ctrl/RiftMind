@@ -63,7 +63,7 @@ public class Coach {
                         out.emit("context",previous==null?new Context(null,null,null):previous);
                         out.emit("notice","当前只有 "+Knowledge.PATCH+" 版攻略，没有实时排位或版本数据。");
                     } else {
-                        respond(c,roles,previous,q,out,run,cloud ? model : null,evidence);
+                        respond(c,roles,previous,q,input.question(),out,run,cloud ? model : null,evidence);
                     }
                     String gap=CoachEvidence.gap(q,evidence,run);
                     if (!gap.isEmpty()) {
@@ -94,7 +94,7 @@ public class Coach {
         };
     }
 
-    private void respond(Catalog c, CoachSemantics.Roles roles, Context previous, String q, EventSink out, CoachMetrics.Run run,CoachModel planner,List<Doc> evidence) throws IOException {
+    private void respond(Catalog c, CoachSemantics.Roles roles, Context previous, String q, String raw, EventSink out, CoachMetrics.Run run,CoachModel planner,List<Doc> evidence) throws IOException {
 
         long planStart=System.nanoTime();
         boolean triple=roles.ids().size()==3;
@@ -151,7 +151,7 @@ public class Coach {
             var structured=new CoachPlan(source,tasks.steps(),tasks.skipped());
             understanding=new CoachQuery.Understanding(structured,Map.of(),List.of(),ctx);
         } else {
-            understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous,knowledge);
+            understanding=CoachQuery.understand(c,ctx,q,gank,planner,previous,knowledge,model==null?null:model.local);
         }
         ctx=understanding.context();
         out.emit("context",ctx);
@@ -180,7 +180,8 @@ public class Coach {
                 out.emit("notice","请补充对手，例如「对面青钢影」。");
                 continue;
             }
-            var query=CoachQuery.rewrite(c,ctx,understanding,q,tool,stage);
+            String focus=plan.steps().size()>1 ? CoachPlan.focus(raw,q,tool,stage) : q;
+            var query=CoachQuery.rewrite(c,ctx,understanding,focus,tool,stage);
             String subject=query.heroes().get(0);
             if (query.format()==CoachQuery.Format.EXPLAIN && query.heroes().size()<2) {
                 run.incomplete=true;

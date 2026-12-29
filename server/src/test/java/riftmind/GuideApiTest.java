@@ -35,7 +35,7 @@ public class GuideApiTest {
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
             mvc.perform(get("/api/v1/capabilities")).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control","no-store"))
-                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$.length()").value(4)).andExpect(jsonPath("$.localCoach").isBoolean())
                 .andExpect(jsonPath("$.riot").isBoolean()).andExpect(jsonPath("$.deepseek").isBoolean())
                 .andExpect(jsonPath("$.vector").isBoolean());
             mvc.perform(get("/index.html")).andExpect(status().isOk());

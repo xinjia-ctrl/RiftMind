@@ -14,7 +14,7 @@ final class CoachRoutingEvaluation {
         Files.createDirectories(Path.of("target"));
         Files.writeString(Path.of("target/coach-eval.tsv"),"dataset\tdirect\tcoach\ttotal\n");
         check(coach,knowledge,"cases",48,0);
-        check(coach,knowledge,"paraphrases",28,2);
+        check(coach,knowledge,"paraphrases",28,0);
         check(coach,knowledge,"routing",24,0);
     }
 
