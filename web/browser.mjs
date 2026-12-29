@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.2.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.3.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -68,6 +68,34 @@ try {
   await page.locator('.history .training').getByText(goal, { exact: true }).waitFor()
   await page.getByRole('button', { name: '重新练习' }).waitFor()
   console.log('Browser authentication and training persistence passed')
+  if (!ops) {
+    const score={role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000}
+    const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
+      champion:'Gnar',opponent:'Camille',...score,roster:{1:{champion:'Gnar',team:100,score},
+        6:{champion:'Camille',team:200,score:{...score,kills:1}}}}
+    const trend=[300,360,420,600].map((seconds,i)=>({seconds,gold:1500+i*100,cs:31+i,jungle:0,
+      goldDiff:[100,40,-420,-510][i],csDiff:[0,-1,-8,-9][i]}))
+    const report={trend,points:[trend[0],trend[3]],deaths:[],trades:[],
+      takedowns:[{actor:6,victim:4,kind:'KILL',seconds:405}],
+      events:[{kind:'HORDE',seconds:310,team:100,killer:1,assists:[]},{kind:'DRAGON',seconds:421,team:200,killer:6,assists:[]}]}
+    await page.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{riot:true,deepseek:false,vector:false}}))
+    await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0}}))
+    await page.route(origin+'/api/v1/riot/review',route=>route.fulfill({json:report}))
+    await page.reload()
+    await page.getByRole('navigation').getByText('赛后复盘').click()
+    await page.getByLabel('Riot ID',{exact:true}).first().fill('Sample#JP1')
+    await page.getByRole('button',{name:'复盘最近一局',exact:true}).first().click()
+    await page.getByRole('button',{name:'单局复盘 ↓'}).click()
+    const audit=page.locator('.audit')
+    await audit.getByText(/6:45 击杀/).waitFor()
+    await audit.getByRole('button',{name:/随后 30 秒内/}).click()
+    await page.locator('.review .events .list button[aria-pressed=true]').filter({hasText:'小龙'}).waitFor()
+    await audit.getByRole('button',{name:'加入本段练习 ＋'}).click()
+    await audit.getByRole('button',{name:'已在待练列表'}).waitFor()
+    await audit.getByLabel('切换时段').selectOption('300')
+    await audit.getByText(/对手本段没有击杀或助攻/).waitFor()
+    console.log('Investigation evidence, event navigation and practice passed')
+  }
 } finally {
   await browser?.close()
   if (server.exitCode === null && server.pid) {

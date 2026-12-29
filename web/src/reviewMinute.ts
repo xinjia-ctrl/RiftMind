@@ -1,15 +1,21 @@
 import {clock, segments, type Report} from './timeline.ts'
 import {purchases} from './shop.ts'
 
-// Keep comparisons inside the same early-game window as the coach.
-export function reviewMinute(report:Report, from:number, to:number) {
+export function declines(report:Report, from=0, to=Infinity) {
   const points=(report.trend??[]).filter(p=>p.seconds>=from && p.seconds<=to)
-  const worst=segments(points).flatMap(group=>group.slice(1).map((end,i)=>{
+  return segments(points).flatMap(group=>group.slice(1).map((end,i)=>{
     const start=group[i]
     return {start,end,drop:start.goldDiff-end.goldDiff}
-  })).filter(x=>x.drop>0).sort((a,b)=>b.drop-a.drop)[0]
+  })).filter(x=>x.drop>0).sort((a,b)=>b.drop-a.drop)
+}
+
+export function reviewMinute(report:Report, from:number, to:number) {
+  const worst=declines(report,from,to)[0]
   if(!worst) return
-  const {start,end,drop}=worst
+  return summarizeMinute(report,worst)
+}
+
+export function summarizeMinute(report:Report,{start,end,drop}:ReturnType<typeof declines>[number]) {
   const gained=end.cs-start.cs
   const change=start.csDiff==null || end.csDiff==null ? null : end.csDiff-start.csDiff
   const opponent=change==null ? null : gained-change

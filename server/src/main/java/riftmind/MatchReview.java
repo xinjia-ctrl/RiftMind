@@ -4,7 +4,29 @@ import java.util.*;
 import tools.jackson.databind.JsonNode;
 
 public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> events,List<Point> trend,
-                          List<Trade> trades) {
+                          List<Trade> trades,List<Takedown> takedowns) {
+    // Null denotes legacy reports without this channel. Keep deaths and objectives separate.
+    public MatchReview(List<Point> points,List<Integer> deaths,List<Event> events,List<Point> trend,List<Trade> trades) {
+        this(points,deaths,events,trend,trades,null);
+    }
+    public record Takedown(int seconds,int actor,int victim,String kind) {}
+
+    private static void collectTakedowns(JsonNode event,int player,int rival,List<Takedown> out) {
+        if (!"CHAMPION_KILL".equals(event.path("type").asString(""))) return;
+        int ms=integer(event,"timestamp"), victim=integer(event,"victimId"), killer=integer(event,"killerId");
+        if (ms<0 || victim<1 || victim>10) return;
+        for (int actor:new int[]{player,rival}) {
+            if (actor<=0 || actor>10 || actor==victim) continue;
+            if (actor==killer) out.add(new Takedown(ms/1000,actor,victim,"KILL"));
+            else for (var assist:event.path("assistingParticipantIds")) {
+                if (assist.isIntegralNumber() && assist.asInt()==actor) {
+                    out.add(new Takedown(ms/1000,actor,victim,"ASSIST"));
+                    break;
+                }
+            }
+        }
+    }
+
     public MatchReview(List<Point> points,List<Integer> deaths,List<Event> events,List<Point> trend) {
         this(points,deaths,events,trend,List.of());
     }
@@ -104,9 +126,11 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
         var trend = new TreeMap<Integer,Point>();
         var events = new ArrayList<Event>();
         var trades = new ArrayList<Trade>();
+        var takedowns = new ArrayList<Takedown>();
         boolean found=false;
         for (var frame : frames) {
             for (var event : frame.path("events")) {
+                collectTakedowns(event,player,opponent,takedowns);
                 var transaction=trade(event,player);
                 if (transaction!=null) trades.add(transaction);
                 var parsed=parseEvent(event,player);
@@ -128,8 +152,9 @@ public record MatchReview(List<Point> points, List<Integer> deaths, List<Event> 
             trend.putIfAbsent(minute,point);
             if (minute==5 || minute==10 || minute==15) points.putIfAbsent(minute,point);
         }
+        takedowns.sort(Comparator.comparingInt(Takedown::seconds));
         events.sort(Comparator.comparingInt(Event::seconds));
         var deaths=events.stream().filter(e->e.kind().equals("DEATH")).map(Event::seconds).toList();
-        return found ? new MatchReview(List.copyOf(points.values()),deaths,events,List.copyOf(trend.values()),reconcile(trades)) : null;
+        return found ? new MatchReview(List.copyOf(points.values()),deaths,events,List.copyOf(trend.values()),reconcile(trades),List.copyOf(takedowns)) : null;
     }
 }

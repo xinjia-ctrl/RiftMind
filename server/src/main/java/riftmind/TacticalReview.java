@@ -11,9 +11,20 @@ final class TacticalReview {
     private static String clock(int seconds) {
         return String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
     }
+    record Decline(MatchReview.Point start,MatchReview.Point end) {
+        String fact() {
+            return clock(start.seconds())+"–"+clock(end.seconds())+" 对位经济差下降 "+
+                (start.goldDiff()-end.goldDiff())+" 金";
+        }
+        boolean contains(int t) { return t>=start.seconds() && t<end.seconds(); }
+    }
     static String drop(MatchReview review) {
+        var window=decline(review);
+        return window==null ? "" : window.fact();
+    }
+    private static Decline decline(MatchReview review) {
         int best=0,run=0;
-        String cue="";
+        Decline window=null;
         var points=review.trend();
         for (int i=0;i<points.size();i++) {
             var end=points.get(i);
@@ -24,10 +35,10 @@ final class TacticalReview {
             int delta=start.goldDiff()-end.goldDiff();
             if (delta>best) {
                 best=delta;
-                cue=clock(start.seconds())+"–"+clock(end.seconds())+" 对位经济差下降 "+best+" 金";
+                window=new Decline(start,end);
             }
         }
-        return cue;
+        return window;
     }
     record Resource(String kind,int ordinal,String fact) {}
     static String objective(Game game,MatchReview review) {
@@ -58,15 +69,41 @@ final class TacticalReview {
         if (!objective.isEmpty()) return new Check(number,objective,
             "可能在队友到位前接战。时间先后不能证明这次阵亡导致丢资源。",
             "回看阵亡前 30 秒，暂停在第一次接触敌人时，数双方能立刻参战的人。若己方少人，标出最后能安全撤离的位置。",true);
-        String decline=drop(review);
-        if (!decline.isEmpty()) return new Check(number,decline,
-            "可能是支援损失发育，也可能是对手获得击杀收益。",
-            "对照区间起止两帧的补刀和击杀记录。若补刀差没有扩大，不把经济回落归因于漏刀。",false);
+        var window=decline(review);
+        if (window!=null) return investigate(game,number,review,window);
         if (review.deaths().size()!=game.deaths() || review.deaths().isEmpty()) return null;
         int first=Collections.min(review.deaths());
         return new Check(number,clock(first)+" 首次阵亡",
             "可能在缺少支援时接战，也可能是被迫交战。",
             "从 "+clock(Math.max(0,first-30))+" 回看，确认谁先动手、最近队友能否到场。若被先手，找出第一次看到威胁的时间。",false);
+    }
+
+    private static Check investigate(Game game,int number,MatchReview review,Decline window) {
+        var facts=new ArrayList<>(List.of(window.fact()));
+        Integer a=window.start().csDiff(), b=window.end().csDiff();
+        boolean behind=a!=null && b!=null && b<a;
+        if (a!=null && b!=null) facts.add("补刀差变化 "+(b-a)+" 刀");
+        else facts.add("补刀差缺测");
+        long deaths=review.deaths().stream().filter(window::contains).count();
+        if (review.deaths().size()==game.deaths()) facts.add("本段阵亡 "+deaths+" 次");
+        else facts.add("阵亡记录不完整");
+        var rival=game.roster().get(game.rival());
+        var score=rival==null?null:rival.score();
+        var fights=review.takedowns()==null ? List.<MatchReview.Takedown>of() :
+            review.takedowns().stream().filter(t->t.actor()==game.rival()).toList();
+        boolean verified=review.takedowns()!=null && score!=null && score.kills()!=null && score.assists()!=null &&
+            fights.stream().filter(t->"KILL".equals(t.kind())).count()==score.kills() &&
+            fights.stream().filter(t->"ASSIST".equals(t.kind())).count()==score.assists();
+        var active=fights.stream().filter(t->window.contains(t.seconds())).toList();
+        if (!active.isEmpty()) facts.add("对手本段有 "+active.size()+" 次击杀或助攻记录，最早在 "+clock(active.get(0).seconds()));
+        else facts.add(verified?"本段对手无击杀或助攻":"对手击杀与助攻缺少完整记录");
+        String farm=a==null || b==null?"补刀数量无法比较。":behind?"补刀差扩大，需核对兵线或营地。":"补刀数量变化不支持漏刀解释。";
+        String fight=!active.isEmpty()?"对手参战收益可能有关，具体金额未知。":
+            verified?"记录不支持对手在本段通过击杀或助攻获益。":"无法排除对手参战收益。";
+        String verify=deaths>0?"回看本段阵亡前的视野和撤退路线。":
+            !active.isEmpty()?"回看对手首次参与击杀前双方的位置与资源交换。":
+            "检查兵线、野怪和防御塔收益，避免把全部经济差归于单一事件。";
+        return new Check(number,String.join("，",facts),farm+fight,verify,false);
     }
 
     static Card retrieve(CoachTools tools,Catalog catalog,Game game,int number,MatchReview review,

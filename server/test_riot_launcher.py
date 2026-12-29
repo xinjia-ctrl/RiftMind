@@ -59,6 +59,7 @@ class LauncherTest(unittest.TestCase):
         for path, cmd, expected in [(cwd, java, True), ("n/another/server",java,False),
                                     (cwd,"java -jar target/riftmind-6.1.0.jar",True),
                                     (cwd,"/usr/bin/java -jar target/riftmind-6.2.0.jar",True),
+                                    (cwd,"java -jar target/riftmind-6.3.0.jar",True),
                                     (cwd,"java -jar target/other.jar",False),
                                     (cwd,"/bin/echo java -jar target/riftmind-6.1.0.jar",False),
                                     (cwd,"java -jar target/riftmind-6.1.0.jar --server.port=0",False),
