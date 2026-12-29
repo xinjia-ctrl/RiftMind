@@ -67,7 +67,7 @@ function save() {
       <p v-else>采样点未显示可比较的经济下滑，回看前期事件。</p>
       <p>这段时间你阵亡 {{ summary.windowDeaths }} 次，敌方拿下 {{ summary.enemyObjectives }} 个史诗野怪。事件先后不能证明因果关系。</p>
       <p v-if="summary.previous">此前画像中同英雄、同位置的 {{ summary.previous }} 场里，有 {{ summary.previousEarly }} 场在 10 分钟前阵亡。本场{{ summary.early?'在 10 分钟前有阵亡':'前 10 分钟零阵亡' }}。</p>
-      <small v-else>暂无本局之前的同英雄、同位置样本，本次只分析单局。</small>
+      <small v-else>本次未附加历史样本，本次只分析单局。</small>
       <details>
         <summary>攻略依据 · {{ result.advice.source.title }} · {{ result.patch }}</summary>
         <p>{{ result.advice.source.text }}</p>

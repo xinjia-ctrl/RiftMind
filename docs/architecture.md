@@ -1,4 +1,6 @@
-# RiftMind 6.3 架构与维护
+# RiftMind 6.4 架构与维护
+
+6.4 的长期记忆直接从画像重算。Profile 通过 personal() 保存分账号的 rm.recall.v1 偏好。recall.ts 以当前对局开局时间为基准，按 90 天窗口取最近 10 场。每条证据的权重为 2 的负（间隔天数 / 30）次方。满 3 场且权重和至少 1.5 才给自动建议或允许附加多场摘要，满 6 场且权重和至少 4 显示「较充分」。等级是产品规则，不能解读为统计概率。原始计数与均值不加权。memory.ts 复用 plan.recommend，以最近三场重算练习，之前三场仅作对照。多场请求排除整批 ID，并以同组最早一局为界。
 
 6.3 的 [关键时段调查](investigation.md) 由 MatchReview 解析事件，浏览器 investigation.ts 核对单局证据，TacticalReview 处理多场复盘的连续三分钟证据。
 

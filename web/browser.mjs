@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.3.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.4.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -81,11 +81,21 @@ try {
     await page.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{riot:true,deepseek:false,vector:false}}))
     await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0}}))
     await page.route(origin+'/api/v1/riot/review',route=>route.fulfill({json:report}))
+    await page.evaluate(started=>{
+      const rows=[1,2,3].map(i=>({id:'JP1_'+(i+1),started:started-i*86400000,champion:'Gnar',
+        role:'TOP',queue:400,early:true,multi:0,hasTen:true,gap:-100}))
+      localStorage.setItem('rm.profile.v1.sample#jp1',JSON.stringify(rows))
+    },game.started)
     await page.reload()
     await page.getByRole('navigation').getByText('赛后复盘').click()
     await page.getByLabel('Riot ID',{exact:true}).first().fill('Sample#JP1')
     await page.getByRole('button',{name:'复盘最近一局',exact:true}).first().click()
     await page.getByRole('button',{name:'单局复盘 ↓'}).click()
+    await page.locator('.recall').getByText(/下局核对 · 前 10 分钟零阵亡/).waitFor()
+    await page.locator('.recall').getByText('查看依据 · 本局前 3 场').click()
+    assert.equal(await page.locator('.recall details p').count(),3)
+    await page.locator('.recall').getByText('加入长期练习 ＋').click()
+    await page.locator('.recall').getByText('已在待练列表').waitFor()
     const audit=page.locator('.audit')
     await audit.getByText(/6:45 击杀/).waitFor()
     await audit.getByRole('button',{name:/随后 30 秒内/}).click()

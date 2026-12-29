@@ -1,5 +1,6 @@
 import {participation,type Sample,type Roster} from './timeline.ts'
-import {average,validPlan,type Plan} from './plan.ts'
+import {priorGames,strength,type Preference} from "./recall.ts"
+import {positions,recommend,actionFor,average,validPlan,type Plan} from './plan.ts'
 
 type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;queue?:number;player?:number;roster?:Roster}
 export type Observation={csDiff?:number|null;objectives?:number;secured?:number;exposed?:boolean;early:boolean;gap:number|null;multi:number}
@@ -25,8 +26,9 @@ export function recall(groups:{champion:string;role:string;games:Sample[]}[],cur
     const matched=current.filter(g=>g.mapId===11 && g.champion===champion && g.role===role)
     if(!matched.length) return []
     const start=Math.min(...matched.map(g=>g.started))
-    const past=games.filter(g=>!ids.has(g.id) && g.started<start).slice(0,10)
-    if(!past.length) return []
+    if(matched.some(g=>g.queue!==matched[0].queue))return []
+    const past=priorGames(games,{...matched[0],started:start},ids)
+    if(strength(past,start)==='不足') return []
     const summary:Memory={champion,role,...stats(past)}
     const {recent,prior}=trend(past)
     if(prior) summary.windows={
@@ -67,4 +69,14 @@ export function rememberLesson(previous:Lesson[],exercise:string,card?:{number:n
   if(!['打法','连招','团战','出装','对线'].includes(kind)) return previous
   return [{number:card.number,hero:card.hero,kind,exercise},
     ...previous.filter(l=>l.number!==card.number || l.kind!==kind)].slice(0,3)
+}
+
+export function practiceMemory(past:Sample[],game:Game,choice:Preference) {
+  if(choice==='off' || !Object.hasOwn(positions,game.role))return
+  const confidence=strength(past,game.started)
+  const {recent,prior,delta}=trend(past)
+  const group={champion:game.champion,role:game.role,games:past}
+  const metric=choice==='auto' ? confidence==='不足'?undefined:recommend(group)?.metric : choice
+  if(!metric && !past.length)return
+  return {confidence,recent,prior,delta,metric,action:metric?actionFor(metric,game.role):undefined}
 }
