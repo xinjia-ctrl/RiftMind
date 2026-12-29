@@ -62,6 +62,7 @@ class LauncherTest(unittest.TestCase):
                                     (cwd,"java -jar target/riftmind-6.3.0.jar",True),
                                     (cwd,"java -jar target/riftmind-6.4.0.jar",True),
                                     (cwd,"java -jar target/riftmind-6.5.0.jar",True),
+                                    (cwd,"java -jar target/riftmind-6.6.0.jar",True),
                                     (cwd,"java -jar target/other.jar",False),
                                     (cwd,"/bin/echo java -jar target/riftmind-6.1.0.jar",False),
                                     (cwd,"java -jar target/riftmind-6.1.0.jar --server.port=0",False),

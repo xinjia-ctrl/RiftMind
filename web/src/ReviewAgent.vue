@@ -47,6 +47,7 @@ const question=ref('我最近为什么输？下一场优先练什么？')
 const steps=ref<string[]>([])
 const progress=ref<{role:string;detail:string}[]>([])
 const facts=ref<string[]>([])
+const crossChecks=computed(()=>facts.value.filter(f=>f.startsWith('交叉核对 · ')).map(f=>f.slice('交叉核对 · '.length)))
 type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;purchases:string;task:string}
 type Card={gear?:Gear|null;number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
 const cards=ref<Card[]>([])
@@ -234,6 +235,10 @@ async function ask(resume=false){
       <input type="checkbox" v-model="react" :disabled="busy">
       逐步复盘（ReAct） · 根据每轮证据决定下一步，最多调用 4 次 DeepSeek
     </label>
+    <template v-if="react">
+      <small>读取时间线后自动核对经济、补刀或资源事件。只剩一个动作时跳过模型决策。</small>
+      <button class="preset" :disabled="busy" @click="question='经济回落时补刀差有没有扩大？敌方拿资源前我是否阵亡？'">填入经济与资源核对问题 →</button>
+    </template>
     <form @submit.prevent="ask(false)">
       <input v-model="question" aria-label="战绩复盘问题" maxlength="120" :disabled="busy">
       <button v-if="busy" class="btn" type="button" @click="pending?.abort()">停止等待</button>
@@ -262,6 +267,10 @@ async function ask(resume=false){
       <p v-if="report.checks?.length===0 && report.rows.some(r=>!r.win)">负局中没有足够的事件证据定位转折，仅凭阵亡统计无法确定败因。</p>
       <p class="answer" v-if="answer"><b>下局练习</b>　{{ answer }}</p>
     </section>
+    <details v-if="crossChecks.length" open>
+      <summary>时间线交叉核对 · {{crossChecks.length}} 条</summary>
+      <p v-for="(fact,i) in crossChecks" :key="i">{{fact}}</p>
+    </details>
     <details v-if="progress.length">
       <summary>复盘分工与进度</summary>
       <section class="team" aria-label="复盘分工" aria-live="polite">
