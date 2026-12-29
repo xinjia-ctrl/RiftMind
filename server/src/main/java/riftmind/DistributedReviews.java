@@ -10,7 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static riftmind.ReviewJobs.*;
 import static riftmind.ReviewRedis.JSON;
 
-/** One local consumer per instance. Redis grants a single renewable lease per namespace. */
+/** One local consumer per instance. Redis grants a renewable lease per active task. */
 final class DistributedReviews implements ReviewQueue {
     @FunctionalInterface
     interface Transitions {

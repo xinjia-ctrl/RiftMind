@@ -7,6 +7,45 @@ import org.springframework.mock.env.MockEnvironment;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlannerTest {
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="RIFTMIND_TEST_QWEN",matches="true")
+    void liveQwen() throws Exception {
+        var planner=LocalPlanner.loopback();
+        var tools=List.of("出装","连招","团战","打法");
+        int valid=0, hits=0;
+        for (String intent:tools) {
+            var labels=planner.plan("赵信的"+intent+"是什么",tools);
+            System.out.println("Qwen smoke "+intent+" -> "+labels);
+            if (!labels.isEmpty()) valid++;
+            if (labels.equals(List.of(intent))) hits++;
+        }
+        assertEquals(tools.size(),valid,"本机规划未返回合法工具");
+        assertTrue(hits>=3,"至少三题应精确命中指定工具");
+        var env=new MockEnvironment();
+        try (var store=new CatalogStore(env)) {
+            var kb=new Knowledge(store,new BattleCards(store),new VectorIndex(env));
+            var coach=new Coach(store,kb,new CoachModel(null,planner));
+            for (String intent:tools) {
+                var selected=new ArrayList<String>();
+                coach.ask(new Coach.Question("赵信的"+intent+"是什么",null),false).publish((type,obj)->{
+                    if (type.equals("tool")) selected.add((String)obj);
+                    if (type.equals("plan")) System.out.println("Coach smoke "+intent+" -> "+obj);
+                });
+                assertEquals(List.of(intent),selected);
+            }
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="RIFTMIND_TEST_QWEN",matches="true")
+    void evaluateQwen() throws Exception {
+        var env=new MockEnvironment();
+        try (var store=new CatalogStore(env)) {
+            var kb=new Knowledge(store,new BattleCards(store),new VectorIndex(env));
+            CoachRoutingEvaluation.run(store,kb,LocalPlanner.loopback());
+        }
+    }
+
     @Test void cooldownAndRecovery() {
         var time=new AtomicLong();
         var circuit=new ModelCircuit(time::get);
@@ -46,6 +85,14 @@ class PlannerTest {
         assertEquals("连招",CoachPlan.impliedTool("平a怎么挑飞敌人"));
         assertEquals("团战",CoachPlan.impliedTool("如何切入后排"));
         assertEquals("",CoachPlan.impliedTool("切后排出什么装备"));
+    }
+
+    @Test void localProposalCannotOverrideGuideEvidence() {
+        var ctx=new Coach.Context("Camille",null,null);
+        var proposal=List.of("团战");
+        assertEquals(List.of("连招"),CoachPlan.build("第二脚怎么踢",ctx,false,proposal,false,
+            ()->Optional.of("连招"),true).steps());
+        assertEquals(proposal,CoachPlan.build("怎么配合",ctx,false,proposal,false,Optional::empty,true).steps());
     }
 
     @Test void isolatedQueries() throws Exception {
