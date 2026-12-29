@@ -1,9 +1,11 @@
 """Restart this checkout's local RiftMind service without exposing the Riot key."""
 import getpass
+import http.client
 import os
 from pathlib import Path
 import re
 import signal
+import ssl
 import subprocess
 import sys
 import time
@@ -78,14 +80,45 @@ def credential(renew, cloud=False):
     return getpass.getpass(f"请输入 {label} API Key（仅本次使用）：").strip()
 
 
+def check_riot():
+    # Reuse launcher credentials without prompting for a new key or restarting Java.
+    key = os.getenv("RIOT_API_KEY", "").strip() or stored(ITEM)
+    if not re.fullmatch(r"RGAPI-[A-Za-z0-9-]+", key):
+        raise SystemExit("未找到格式正确的 Riot 密钥。")
+    context = ssl.create_default_context()
+    system_ca = Path("/etc/ssl/cert.pem")
+    if not context.get_ca_certs() and system_ca.is_file():
+        context.load_verify_locations(cafile=str(system_ca))
+    conn = http.client.HTTPSConnection("asia.api.riotgames.com", timeout=8, context=context)
+    try:
+        conn.request("GET", "/riot/account/v1/accounts/by-riot-id/RiftMindProbe93/JP1",
+                     headers={"X-Riot-Token": key})
+        status = conn.getresponse().status
+    except ssl.SSLCertVerificationError:
+        raise SystemExit("无法验证 Riot HTTPS 证书，请检查本机证书配置。") from None
+    except (OSError, http.client.HTTPException):
+        raise SystemExit("无法连接 Riot，未验证密钥。") from None
+    finally:
+        conn.close()
+    if status in (200, 404):
+        print(f"Riot Account-V1 HTTP {status}，测试查询未被拒绝。尚未验证真实对局。")
+        return
+    reason = {401: "未通过身份验证", 403: "拒绝访问，请检查密钥有效期和 API 权限",
+              429: "请求受限，请稍后再试"}.get(status, "无法验证密钥")
+    raise SystemExit(f"Riot Account-V1 HTTP {status}，{reason}。")
+
+
 def main():
-    if sys.argv[1:] not in ([],["--renew"],["--deepseek"],["--deepseek","--renew"]):
-        raise SystemExit("用法：./riot.command [--deepseek] [--renew]")
+    if sys.argv[1:] == ["--check-riot"]:
+        return check_riot()
+    if sys.argv[1:] not in ([],["--renew"],["--deepseek"],["--deepseek","--renew"],
+                            ["--deepseek","--renew-riot"]):
+        raise SystemExit("用法：./riot.command [--check-riot | --renew | --deepseek [--renew | --renew-riot]]")
     pid = listener()
     if pid is not None and not owned(pid):
         raise SystemExit("8098 被其他服务占用，未停止该进程。")
     cloud = "--deepseek" in sys.argv
-    key = credential(not cloud and "--renew" in sys.argv)
+    key = credential("--renew-riot" in sys.argv or (not cloud and "--renew" in sys.argv))
     if not re.fullmatch(r"RGAPI-[A-Za-z0-9-]+", key):
         raise SystemExit("密钥格式异常，原服务未停止。请双击 renew-riot.command 重新输入。")
     if cloud:

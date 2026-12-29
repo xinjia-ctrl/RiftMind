@@ -312,7 +312,11 @@ SSE 新增 `agent` 事件，含 `role` 和 `detail`。默认与逐步模式的 D
 
 更新代码后双击 `riot.command`，它会检查 8098 端口和当前项目路径，读取密钥，停止旧的 RiftMind Java 主进程，并以只读模式重新启动。启动完成后刷新网页。其他程序占用端口时会退出。使用 `java -jar` 启动的服务需自行停止。
 
-密钥过期时，在 Riot 网站重新生成后双击 `renew-riot.command`，选 y 更新钥匙串并重启。选 n 只用于本次，不会覆盖旧记录。可在「钥匙串访问」中搜索 `RiftMind.RiotAPI` 删除记录。脚本仅检查格式，密钥有效性以战绩查询为准。运行 `python3 server/test_riot_launcher.py` 可在不触碰真实钥匙串和进程的情况下测试重启逻辑。
+服务的 `/api/v1/capabilities` 仅表示已配置。运行 `./riot.command --check-riot` 可用启动器当前的环境变量或钥匙串密钥向 Account-V1 发起一次只读测试，不启动或停止服务，不写入钥匙串。此请求直接访问 Riot，消耗外部配额，不计入 Java 服务的本地计数。测试账号返回 404 仅说明没有收到鉴权拒绝，仍需用真实 Riot ID 验证战绩。401 表示未通过验证，403 表示访问被拒绝。已运行的服务可能仍使用启动时的旧密钥。
+
+若希望更新 Riot 并保持 DeepSeek 启用，运行 `./deepseek.command --renew-riot`，仅更新 Riot 密钥，DeepSeek 继续从环境变量或钥匙串读取。原有 `./deepseek.command --renew` 更新的是 DeepSeek 密钥。
+
+密钥过期时，在 Riot 网站重新生成后双击 `renew-riot.command`，选 y 更新钥匙串并重启。选 n 只用于本次，不会覆盖旧记录。可在「钥匙串访问」中搜索 `RiftMind.RiotAPI` 删除记录。普通启动只检查格式，密钥有效性以实际查询为准。运行 `python3 server/test_riot_launcher.py` 可在不触碰真实钥匙串和进程的情况下测试重启逻辑。
 
 `POST /api/v1/riot/history` 接收 `{"riotId":"游戏名#标签","queue":420}`（420 单双排、440 灵活排位、0 所有模式）。服务端通过亚洲路由的 Account-V1 查询 PUUID，再从 Match-V5 最近 5 条记录中筛选 JP1 并读取详情。每次最多 7 个外部请求。仅返回展示所需的对局数据，不返回 PUUID，不写入数据库。遇到限流按 Retry-After 暂停后续请求，开发密钥过期后需更换并重启。缺失密钥时其他攻略功能仍可使用。
 

@@ -60,7 +60,9 @@ public class RiotHistoryTest {
         var query=new Query("abc#JP1",0);
         for(int code : List.of(401,403,404,500)) {
             var error=new RiotHistory(path -> new Reply(code,"",""));
-            assertEquals(code==404 ? 404 : code==500 ? 502 : 503,new RiotApi(error).history(query).getStatusCode().value());
+            var response=new RiotApi(error).history(query);
+            assertEquals(code==404 ? 404 : code==500 ? 502 : 503,response.getStatusCode().value());
+            if (code==401 || code==403) assertTrue(response.getBody().toString().contains("Riot "+code));
         }
         var limited=new RiotHistory(path -> { calls.add(path); return new Reply(429,"","120"); });
         assertEquals(429,new RiotApi(limited).history(query).getStatusCode().value());
