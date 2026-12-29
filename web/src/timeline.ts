@@ -28,6 +28,10 @@ function decline(points:Point[]) {
   }
   return index ? {a:points[index-1],b:points[index],drop} : null
 }
+export function dropWindow(points:Point[]) {
+  const d=decline(points)
+  return d && {from:d.a.seconds,to:d.b.seconds}
+}
 export function biggestDrop(points:Point[]) {
   const d=decline(points)
   return d ? {interval:clock(d.a.seconds)+'–'+clock(d.b.seconds),drop:d.drop} : null

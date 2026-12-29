@@ -37,17 +37,24 @@ public class ReviewCoach {
         var candidates=new ArrayList<Advice>();
         boolean jungle="JUNGLE".equals(s.role());
         boolean farm=s.csChange()!=null && s.csChange()<0 && !"UTILITY".equals(s.role());
-        boolean safety=(s.early() && !farm) || (s.previous()>=3 && s.previousEarly()*2>=s.previous());
+        boolean repeated=s.windowDeaths()>=2;
+        boolean safety=repeated || (s.early() && !farm) || (s.previous()>=3 && s.previousEarly()*2>=s.previous());
         String focus=jungle ? "进河道前先看相邻两路能否支援，不能先到就保留撤退路线。" :
             "过河道前确认敌方打野位置，缺少视野时留好撤退技能。";
         if (farm && !safety) focus=jungle ? "抓人前先选好下一组野怪，没有机会就回到刷野路线。" :
             "支援前看下一波兵线的位置，回线后记录漏掉的补刀。";
+        if (repeated) focus=jungle
+            ? "阵亡后再次进河道或野区前，先确认相邻队友能否先到。无人支援就换区，记录下一次阵亡是否发生在同一片野区。"
+            : "阵亡回线后先等兵线靠近己方，确认对手位置再前压。记录接下来五分钟是否再次阵亡。";
+        else if (farm && !safety && !jungle && s.windowDeaths()==0)
+            focus="回看补刀差扩大时的兵线，有购买记录时对照购买前后。下局离开线上前先确认兵线去向，比较 5、10、15 分钟的补刀差。";
+        String title=repeated ? "多次阵亡止损" : farm && !safety ? "发育节奏" : "进场与撤退";
         if (pair && !jungle) {
             add(scope,tools,candidates,"对线",ally.name()+"打"+enemy+(s.early()?"撤退":"六级"),
-                List.of(ally.id(),s.opponent()),"对位处理",focus);
+                List.of(ally.id(),s.opponent()),repeated ? title : "对位处理",focus);
         }
         add(scope,tools,candidates,"打法",ally.name()+"打法",List.of(ally.id()),
-            farm && !safety ? "发育节奏" : "进场与撤退",focus);
+            title,focus);
         if (s.enemyObjectives()>0 || s.windowDeaths()>0 || !safety)
             add(scope,tools,candidates,"团战",ally.name()+"团战",List.of(ally.id()),
                 s.enemyObjectives()>0 ? "资源团准备" : "团战进场",

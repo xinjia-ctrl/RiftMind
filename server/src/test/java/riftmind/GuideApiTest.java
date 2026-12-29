@@ -109,8 +109,14 @@ public class GuideApiTest {
             reviews.perform(post("/api/v1/coach/review").contentType("application/json").content(summary))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
                 .andExpect(jsonPath("$.mode").value("规则复盘"))
-                .andExpect(jsonPath("$.advice.title").value("发育节奏"))
+                .andExpect(jsonPath("$.advice.title").value("多次阵亡止损"))
                 .andExpect(jsonPath("$.advice.source.id").value("XinZhao/打法"));
+            reviews.perform(post("/api/v1/coach/review").contentType("application/json").content("""
+                {"champion":"MissFortune","opponent":"Xayah","role":"BOTTOM","kills":3,"deaths":2,"assists":1,
+                 "windowDeaths":0,"enemyObjectives":1,"drop":520,"csChange":-12,"previous":0,"previousEarly":0,"early":false}
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.advice.action").value(org.hamcrest.Matchers.containsString("兵线")));
             reviews.perform(post("/api/v1/coach/review").contentType("application/json")
                 .content(summary.replace("\"previousEarly\":0","\"previousEarly\":2")))
                 .andExpect(status().isBadRequest());
