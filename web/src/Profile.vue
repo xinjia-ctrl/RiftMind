@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {personal,username} from './account'
+import {choices,preference,type Preference} from './recall'
+import {computed,ref,watch,onScopeDispose} from 'vue'
 import {summarize} from './timeline'
 import {useProfile} from './profileStore'
 import Weekly from './Weekly.vue'
@@ -10,6 +12,31 @@ import {goals} from './training'
 import {hero,standalone} from './data'
 const props=defineProps<{account:string;queue:number}>()
 const key=computed(()=>'rm.profile.v1.'+props.account.trim().toLowerCase())
+const preferenceKey='rm.recall.v1.'+props.account.trim().toLowerCase()
+const choice=ref<Preference>('off')
+const issue=ref(false)
+function readChoice(){
+  try {
+    choice.value=preference(personal().getItem(preferenceKey))
+    issue.value=false
+  } catch { choice.value='off';issue.value=true }
+}
+function changeChoice(event:Event){
+  const select=event.target as HTMLSelectElement
+  const next=preference(select.value)
+  try {
+    if(next==='auto')personal().removeItem(preferenceKey)
+    else personal().setItem(preferenceKey,next)
+    choice.value=next
+    issue.value=false
+  } catch { select.value=choice.value;issue.value=true }
+}
+readChoice()
+function syncChoice(event:StorageEvent){
+  if(!username && (event.key===null || event.key===preferenceKey))readChoice()
+}
+window.addEventListener?.('storage',syncChoice)
+onScopeDispose(()=>window.removeEventListener?.('storage',syncChoice))
 const plan=ref<InstanceType<typeof Plan>>()
 const {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
 const {enabled,busy:syncing,status:syncStatus}=auto
@@ -22,16 +49,27 @@ watch(rows,next=>{
   if(!next.some(r=>r.champion===filter.value))filter.value=''
 })
 function clear(){
-  if(confirm('清除本账号的复盘画像、三场计划和训练历史？手动训练目标会保留。'))void clearProfile()
+  if(confirm('清除本账号的复盘画像、三场计划和训练历史？训练偏好和手动训练目标会保留。'))void clearProfile()
 }
 function showMatch(champion:string,role:string){
   if(!scoped.value.some(g=>g.champion===champion))return
   filter.value=champion
   plan.value?.selectRole(champion,role)
 }
-defineExpose({add,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
+defineExpose({choice,add,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
 </script>
 <template>
+  <details class="preferences">
+    <summary>长期记忆 · {{choices[choice]}}</summary>
+    <label>复盘练习偏好
+      <select :value="choice" @change="changeChoice">
+        <option v-for="(name,id) in choices" :key="id" :value="id">{{name}}</option>
+      </select>
+    </label>
+    <p>偏好按 Riot ID {{username?'随登录账号保存':'保存在当前浏览器'}}，选择「根据近期表现」可删除手动偏好。偏好不发送给模型。</p>
+    <small>关闭后，单局深度复盘和多场教练不再召回历史对局摘要。画像统计、训练计划、已保存的问答仍保留。</small>
+    <p v-if="issue" role="alert">偏好读写失败，请检查存储权限后重试。</p>
+  </details>
   <aside v-if="rows.length || state.plan || state.history.length || error">
     <strong>我的复盘画像</strong>
     <select v-model="filter" aria-label="按英雄查看画像">

@@ -10,7 +10,7 @@ import type {Sample} from './timeline'
 import {capabilities,hero,version} from './data'
 import {equipment,type Items} from './equipment'
 type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;player:number;queue:number;roster:import('./timeline').Roster}
-const props=defineProps<{account:string;snapshot:string;scope:string;plan?:Plan;games:Game[];saved:Sample[]}>()
+const props=defineProps<{account:string;snapshot:string;scope:string;plan?:Plan;games:Game[];recallEnabled:boolean;saved:Sample[]}>()
 const emit=defineEmits<{saved:[];remember:[sample:Sample]}>()
 const dialogue=ref<InstanceType<typeof FollowUp>>()
 defineExpose({focus:(n:number)=>dialogue.value?.focus(n),resume:(row:Conversation)=>dialogue.value?.resume(row)})
@@ -19,7 +19,7 @@ const lessons=ref<Lesson[]>([])
 const previous=ref<Lesson>()
 const attachPlan=ref(false)
 const relevant=computed(()=>props.games.filter((_,i)=>!previous.value || previous.value.number===i+1))
-const memories=computed(()=>recall(groups(props.saved),props.games).filter(m=>
+const memories=computed(()=>recall(groups(props.recallEnabled?props.saved:[]),props.games).filter(m=>
   relevant.value.some(g=>g.champion===m.champion && g.role===m.role)))
 const training=computed(()=>{
   const plan=trainingSummary(props.plan,relevant.value)
@@ -213,7 +213,7 @@ async function ask(resume=false){
           </option>
         </select>
       </label>
-      <small v-if="memory">本次会附上同英雄同位置的跨模式摘要。此前 {{ memory.games }} 场中有 {{ memory.early }} 场在 10 分钟前阵亡，{{ memory.gap==null?'缺少经济数据':memory.compared+' 场的 10 分钟平均对位经济差为 '+memory.gap+' 金' }}。不包含对局编号。</small>
+      <small v-if="memory">本次会附上同英雄、同位置、同模式的前 90 天摘要。此前 {{ memory.games }} 场中有 {{ memory.early }} 场在 10 分钟前阵亡，{{ memory.gap==null?'缺少经济数据':memory.compared+' 场的 10 分钟平均对位经济差为 '+memory.gap+' 金' }}。不包含对局编号。</small>
       <small v-if="memory?.windows">
         再前三场 → 最近三场，前 10 分钟有阵亡 {{ memory.windows.priorEarly }} → {{ memory.windows.recentEarly }} 场。
         <template v-if="memory.windows.priorGold!=null && memory.windows.recentGold!=null">

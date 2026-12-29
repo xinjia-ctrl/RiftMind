@@ -10,7 +10,7 @@ import {once} from 'node:events'
 const root=await mkdtemp(join(tmpdir(),'riftmind-users-'))
 const invite=randomBytes(16).toString('hex')
 const password=randomBytes(16).toString('hex')
-const server=spawn('java',['-jar','target/riftmind-6.3.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
+const server=spawn('java',['-jar','target/riftmind-6.4.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
   cwd:'../server',stdio:['ignore','pipe','inherit'],
   env:{PATH:process.env.PATH,JAVA_HOME:process.env.JAVA_HOME,RIFTMIND_ACCOUNTS_DIR:root,RIFTMIND_SIGNUP_CODE:invite}
 })
@@ -82,6 +82,15 @@ try {
   await page.getByRole('button',{name:'记录目标',exact:true}).click()
   const nonce=(await saved).request().headers()['x-riftmind-session']
   assert.ok(nonce)
+  async function preference(tab){
+    await tab.getByRole('button',{name:'读取本机画像'}).click()
+    await tab.locator('.preferences summary').click()
+    return tab.getByLabel('复盘练习偏好')
+  }
+  const choice=await preference(page)
+  const synced=page.waitForResponse(r=>r.url()===origin+'/account/state'&&r.status()===204)
+  await choice.selectOption('ready')
+  await synced
   await device.getByText('检查同步').click()
   device.once('dialog',dialog=>dialog.accept())
   await device.getByText('载入其他设备的更新').click()
@@ -90,6 +99,7 @@ try {
   await device.locator('summary').filter({hasText:'待练目标与手动打卡'}).click()
   await device.locator('.history .training summary').first().click()
   await device.locator('.history .training').getByText(goal,{exact:true}).waitFor()
+  assert.equal(await (await preference(device)).inputValue(),'ready')
   await other.close()
   assert.equal(await stale.evaluate(async()=> (await fetch('/account/state',{method:'POST',
     headers:{'X-Revision':'0','Content-Type':'application/json'},body:'{}'})).status),409)
@@ -101,6 +111,7 @@ try {
   await stale.getByLabel('用户名').waitFor()
   await enter('bob',true)
   await training()
+  assert.equal(await (await preference(page)).inputValue(),'auto')
   assert.equal(await page.getByText(goal,{exact:true}).count(),0)
   assert.equal((await backup('read')).version,'0')
   assert.equal(await backup('save',a.version,payload),409)

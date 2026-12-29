@@ -3,11 +3,16 @@ import { computed, ref, nextTick, onUnmounted } from 'vue'
 import { addGoal, goals, unsaved } from './training'
 import { hero } from './data'
 
+import {priorGames,type Preference} from './recall'
+import {practiceMemory} from './memory'
+import {metricNames,type Metric} from './plan'
 import Debrief from './Debrief.vue'
 import Timeline from './Timeline.vue'
 import {clock,type Report,type Sample} from './timeline'
 import {focusFor,sampleFor,type Game} from './focus'
-const props=defineProps<{samples:Sample[];included?:boolean;game:Game}>()
+const props=defineProps<{choice:Preference;samples:Sample[];included?:boolean;game:Game}>()
+const past=computed(()=>props.choice==='off'?[]:priorGames(props.samples,props.game))
+const memory=computed(()=>practiceMemory(past.value,props.game,props.choice))
 const emit=defineEmits<{saveProfile:[sample:Sample]}>()
 const sample=computed(()=>report.value && sampleFor(props.game,report.value))
 const timeline=ref<InstanceType<typeof Timeline>>()
@@ -72,12 +77,15 @@ async function inspect(){
 }
 defineExpose({prepare,inspect,sample,gameId:computed(()=>props.game.id),report,loading,error,openAt})
 const focus=computed(()=>sample.value && report.value && focusFor(props.game,report.value))
-const added=computed(()=>goals.value.some(g=>!g.done && g.source==='review' &&
-  g.ally===props.game.champion && g.role===props.game.role && g.metric===focus.value?.metric && g.text===focus.value?.action))
-function save() {
-  if (!focus.value?.action || added.value) return
-  return addGoal({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:focus.value.metric,
-    text:focus.value.action,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
+type Drill={metric?:Metric;action?:string}
+function added(drill:Drill) {
+  return goals.value.some(g=>!g.done && g.source==='review' && g.ally===props.game.champion &&
+    g.role===props.game.role && g.metric===drill.metric && g.text===drill.action)
+}
+function save(drill:Drill) {
+  if (!drill.action || added(drill)) return
+  return addGoal({id:crypto.randomUUID(),ally:props.game.champion,enemy:'',topic:'其他',source:'review',role:props.game.role,metric:drill.metric,
+    text:drill.action,date:new Date().toLocaleDateString('zh-CN'),done:false,attempts:[]})
 }
 </script>
 
@@ -106,12 +114,29 @@ function save() {
       <Timeline ref="timeline" :game="game" :report="report" />
       <button v-if="sample" :disabled="included"
         @click="saveProfile">{{ included?'已加入复盘画像':'加入复盘画像（仅本机）' }}</button>
+      <details v-if="sample && memory" class="recall" open>
+        <summary>长期记忆 · {{choice==='auto'?'近期表现':'当前手动偏好'}} · 证据{{memory.confidence}}</summary>
+        <p v-if="memory.prior">再前三场 → 最近三场，前 10 分钟有阵亡 {{memory.prior.early}} → {{memory.recent.early}} 场。
+          <span v-if="memory.delta!=null">平均对位经济差变化 {{memory.delta>0?'+':''}}{{memory.delta}} 金。</span>
+        </p>
+        <p v-if="memory.metric"><b>下局核对 · {{metricNames[memory.metric]}}</b>　{{memory.action}}</p>
+        <p v-else>近期有效记录不足，暂不推荐长期练习。</p>
+        <button v-if="memory.action && hero(game.champion)" :disabled="added(memory)" @click="save(memory)">
+          {{added(memory)?'已在待练列表':'加入长期练习 ＋'}}
+        </button>
+        <small v-if="unsaved">目标保存失败，刷新后可能丢失。</small>
+        <details>
+          <summary>查看依据 · 本局前 {{past.length}} 场</summary>
+          <small>只看开局前 90 天内同英雄、同位置、同模式的最近 10 场。每 30 天证据权重减半。自动练习依据最近三场，手动偏好在训练中心设置。</small>
+          <p v-for="row in past" :key="row.id">{{new Date(row.started).toLocaleString('zh-CN')}} · {{row.early?'前 10 分钟有阵亡':'前 10 分钟零阵亡'}} · {{row.gap==null?'缺少经济差':row.gap+' 金'}}</p>
+        </details>
+      </details>
       <Debrief ref="coach" v-if="sample && hero(game.champion)"
-        :report="report" :game="game" :samples="samples" />
+        :report="report" :game="game" :samples="past" />
       <div class="personal" v-if="focus?.action">
         <p>{{ focus.title }}</p>
         <p>下局建议 · {{ focus.action }}</p>
-        <button v-if="hero(game.champion)" :disabled="added" @click="save">{{ added ? '已在待练列表' : '加入通用待练目标 ＋' }}</button>
+        <button v-if="hero(game.champion)" :disabled="added(focus)" @click="save(focus)">{{ added(focus) ? '已在待练列表' : '加入通用待练目标 ＋' }}</button>
         <small v-if="unsaved">浏览器保存失败，刷新后可能丢失。</small>
       </div>
     </section>
@@ -120,6 +145,9 @@ function save() {
 
 <style scoped>
 .review{grid-column:1/-1}
+.recall{margin:16px 0;padding:14px;background:#e8f1ed;border-radius:8px}
+.recall summary{cursor:pointer;color:var(--teal);font-weight:600}
+.recall p,.recall details{margin-top:8px;font-size:14px}
 button{color:var(--red);font-size:14px}
 button:disabled,small{color:var(--quiet)}
 section{background:#fff9;padding:12px 16px;margin-top:10px;border:1px solid var(--line)}

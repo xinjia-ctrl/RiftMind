@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {groups} from './src/plan.ts'
 import {trend,recall,samplesForReport,trainingSummary,rememberLesson} from './src/memory.ts'
-const game=(i,role='JUNGLE')=>({id:'JP1_'+i,started:i,champion:'XinZhao',role,mapId:11,hasTen:true,
+const game=(i,role='JUNGLE')=>({id:'JP1_'+i,started:i,champion:'XinZhao',role,mapId:11,queue:420,hasTen:true,
   early:i<4,gap:i>3?200:-100,multi:0})
 const rows=[1,2,3,4,5,6].map(i=>game(i))
 test('同位置连续两组三场互不重叠，经济缺失时不推断差值',()=>{
@@ -57,4 +57,37 @@ test('本批练习只保留三条，按场次方向去重，排除无引用或�
   assert.equal(list[0].kind,'对线')
   assert.equal(rememberLesson(list,'无引用'),list)
   assert.equal(rememberLesson(list,'未知',{...card,number:1,source:'Gnar/未知'}),list)
+})
+
+import {priorGames,preference,strength} from './src/recall.ts'
+import {practiceMemory} from './src/memory.ts'
+const day=86400000
+const current=game(100*day)
+const ago=(days,extra={})=>({...game(current.started-days*day),...extra})
+
+test('同模式召回按开局时间截断，排除本场、未来、过期、缺失和重复记录',()=>{
+  const data=[current,ago(-1),ago(91),ago(90),ago(3),ago(3),ago(2,{queue:440}),
+    ago(4,{hasTen:false}),ago(5,{id:current.id}),ago(6,{queue:undefined}),ago(7,{role:'TOP'})]
+  assert.deepEqual(priorGames(data,current),[ago(3),ago(90)])
+  assert.deepEqual(priorGames(data,{...current,queue:undefined}),[])
+  assert.equal(priorGames(Array.from({length:15},(_,i)=>ago(i+1)),current).length,10)
+})
+test('不足三场或证据衰减时拒绝自动建议，手动偏好不伪装成历史判断',()=>{
+  for(const past of [[ago(1,{early:true})],[ago(60),ago(61),ago(62)]]){
+    assert.equal(strength(past,current.started),'不足')
+    assert.equal(practiceMemory(past,current,'auto').metric,undefined)
+    assert.deepEqual(recall(groups(past),[current]),[])
+  }
+  assert.equal(practiceMemory([],current,'ready').metric,'ready')
+  assert.equal(practiceMemory(rows,current,'off'),undefined)
+  assert.equal(preference(null),'auto')
+  assert.equal(preference('constructor'),'off')
+})
+test('新证据修正旧建议，混合队列不能合成一份历史',()=>{
+  const old=[4,5,6].map(i=>ago(i,{early:true}))
+  const past=[1,2,3].map(i=>ago(i,{csDiff:-15})).concat(old)
+  assert.equal(practiceMemory(old,current,'auto').metric,'safe')
+  const updated=practiceMemory(past,current,'auto')
+  assert.deepEqual([updated.confidence,updated.metric,updated.prior.early,updated.recent.early],['较充分','cs',3,0])
+  assert.deepEqual(recall(groups(past),[current,{...current,queue:440}]),[])
 })

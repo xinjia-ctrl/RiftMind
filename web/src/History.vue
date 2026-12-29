@@ -305,7 +305,7 @@ async function search() {
       <details v-if="result && canAsk" class="drawer" ref="reviewBox">
         <summary>智能复盘与追问{{capabilities?.deepseek===false?' · 本地模式':''}}</summary>
         <ReviewAgent ref="reviewAgent" :account="riotId" @saved="conversations?.refresh()" :key="JSON.stringify([riotId,queue])" :snapshot="result.snapshot"
-          :scope="result.games.map(g=>g.id).join(',')" :plan="profile?.active" :games="result.games" :saved="profile?.rows ?? []"
+          :scope="result.games.map(g=>g.id).join(',')" :plan="profile?.active" :games="result.games" :saved="profile?.rows ?? []" :recall-enabled="!!profile && !profile.error && profile.choice!=='off'"
           @remember="profile?.add($event)" />
       </details>
       <ConversationList v-if="riotId.trim() && !offline" ref="conversations" :account="riotId" :games="result?.games ?? []" @resume="ask($event)" />
@@ -339,7 +339,7 @@ async function search() {
               @click="$emit('brief',g.champion,g.opponent)">查看作战卡 →</button>
           </div>
           <Scoreboard v-if="g.roster?.[g.player]?.score" :game="g" />
-          <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id && r.queue!=null)" @save-profile="profile?.add($event)" />
+          <Review ref="reviews" v-if="g.player>0 && g.player<=10" :game="g" :choice="profile && !profile.error ? profile.choice : 'off'" :samples="profile?.rows ?? []" :included="profile?.rows.some(r=>r.id===g.id && r.queue!=null)" @save-profile="profile?.add($event)" />
         </article>
       </template>
     </div>
