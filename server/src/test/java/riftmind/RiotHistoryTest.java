@@ -73,12 +73,35 @@ public class RiotHistoryTest {
         assertEquals(5,calls.size());
         assertEquals(503,new RiotApi(new RiotHistory((RiotClient.Transport)null)).history(query).getStatusCode().value());
     }
+    @Test void checkRivalAgainstScore() {
+        var score=new Score("TOP",1,0,0,null,null,null,List.of(),null,null,null);
+        var game=new Game("JP1_1",1000,900,400,"Gnar","Camille","TOP",false,0,0,0,60,1,6,11,
+            Map.of(1,new Pick("Gnar",100),6,new Pick("Camille",200,score)));
+        var points=new ArrayList<MatchReview.Point>();
+        for(int i=0;i<4;i++) points.add(new MatchReview.Point(300+60*i,1200+i*20,25+i,0,-100*i,i));
+        var old=new MatchReview(List.of(),List.of(),List.of(),points);
+        var unknown=TacticalReview.check(game,1,old);
+        assertTrue(unknown.hypothesis().contains("无法排除"));
+        assertTrue(unknown.hypothesis().contains("不支持漏刀"));
+        for (int t:List.of(300,480)) {
+            var report=new MatchReview(List.of(),List.of(),List.of(),points,List.of(),
+                List.of(new MatchReview.Takedown(t,6,2,"KILL")));
+            var check=TacticalReview.check(game,1,report);
+            assertTrue(check.fact().contains(t==300?"最早在 5:00":"无击杀或助攻"));
+            assertTrue(check.hypothesis().contains(t==300?"金额未知":"不支持对手"));
+        }
+    }
+
     @Test public void review() throws Exception {
         var service=new RiotHistory(path -> {
             assertEquals("/lol/match/v5/matches/JP1_42/timeline",path);
             return new Reply(200,"""
                 {"info":{"frames":[
                   {"timestamp":1200000,"events":[
+                    {"type":"CHAMPION_KILL","victimId":9,"timestamp":405000,"killerId":2,"assistingParticipantIds":[1,1,3]},
+                    {"type":"CHAMPION_KILL","victimId":8,"timestamp":500000,"killerId":1,"assistingParticipantIds":[1,3]},
+                    {"type":"CHAMPION_KILL","victimId":7,"timestamp":600000,"killerId":2},
+                    {"type":"CHAMPION_KILL","victimId":2,"timestamp":-1,"killerId":6},
                     {"type":"ITEM_SOLD","participantId":1,"timestamp":1199000,"itemId":1036},
                     {"type":"ITEM_UNDO","participantId":1,"timestamp":1199000,"beforeId":0,"afterId":1036},
                     {"type":"ITEM_UNDO","participantId":1,"timestamp":1199100,"beforeId":3078,"afterId":0}],
@@ -114,6 +137,12 @@ public class RiotHistoryTest {
         MockMvcBuilders.standaloneSetup(api).build().perform(post("/api/v1/riot/review")
             .contentType("application/json").content("{\"id\":\"JP1_42\",\"player\":1,\"rival\":6}"))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.takedowns.length()").value(3))
+            .andExpect(jsonPath("$.takedowns[0].actor").value(6))
+            .andExpect(jsonPath("$.takedowns[0].victim").value(1))
+            .andExpect(jsonPath("$.takedowns[0].seconds").value(268))
+            .andExpect(jsonPath("$.takedowns[1].kind").value("ASSIST"))
+            .andExpect(jsonPath("$.takedowns[2].kind").value("KILL"))
             .andExpect(jsonPath("$.trades.length()").value(6))
             .andExpect(jsonPath("$.trades[0].ms").value(101))
             .andExpect(jsonPath("$.trades[0].undone").value(false))

@@ -1,4 +1,6 @@
-# RiftMind 6.2 架构与维护
+# RiftMind 6.3 架构与维护
+
+6.3 的 [关键时段调查](investigation.md) 由 MatchReview 解析事件，浏览器 investigation.ts 核对单局证据，TacticalReview 处理多场复盘的连续三分钟证据。
 
 ## 复盘数据如何进入训练计划
 
