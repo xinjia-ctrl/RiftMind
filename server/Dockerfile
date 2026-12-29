@@ -1,5 +1,5 @@
 FROM eclipse-temurin:17-jre
 WORKDIR /app
-COPY target/riftmind-6.4.0.jar app.jar
+COPY target/riftmind-6.5.0.jar app.jar
 USER 10001:10001
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

@@ -4,7 +4,7 @@ import {onScopeDispose,ref,shallowRef} from 'vue'
 import {useProfileSync} from './profileSync'
 import {mergeSamples,type Sample} from './timeline'
 import {importIssue} from './focus'
-import {exclusion,groups,metricNames,startPlan,track,validPlan,type Plan} from './plan'
+import {exclusion,groups,rateMatch,metricNames,startPlan,track,validPlan,type Plan} from './plan'
 
 type State={rows:Sample[];plan?:Plan;history:Plan[]}
 
@@ -127,7 +127,7 @@ export function useProfile(account:string){
       const rows=s.rows.filter(r=>!request.queue || r.queue===request.queue)
       const group=groups(rows,request.champion).find(g=>g.role===request.role)
       const plan=group && startPlan(group,request.metric,request.queue??0,Date.now())
-      if(plan)return {...s,plan:{...plan,recommendation:request.recommendation}}
+      if(plan)return {...s,plan:{...plan,drill:request.drill,recommendation:request.recommendation}}
     })
   }
   function end(expected:Plan,feedback?:{attempts:number;executed:number;capturedAt:number}){
@@ -138,6 +138,13 @@ export function useProfile(account:string){
         ? {...p,recommendation:{...p.recommendation,feedback}} : p
       const history=p.results.length===3?[archived,...s.history.filter(h=>h.start!==p.start)].slice(0,50):s.history
       return {...s,history,plan:undefined}
+    })
+  }
+  const ratingIssue=ref(false)
+  async function rate(expected:Plan,id:string,executed?:boolean){
+    ratingIssue.value=!await change(s=>{
+      const plan=s.plan && rateMatch(s.plan,expected,id,executed)
+      if(plan)return {...s,plan}
     })
   }
   function updateActions(expected:Plan,checked:string[]){
@@ -192,5 +199,5 @@ export function useProfile(account:string){
       backupStatus.value=e instanceof Error && e.message==='conflict'?'备份已被其他页面修改，请重新核对':'操作失败，请检查本机服务与备份数据'
     }finally{backingUp.value=false}
   }
-  return {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear,refresh}
+  return {auto,backup,backupStatus,backingUp,state,error,add,start,end,rate,ratingIssue,updateActions,dismiss,clear,refresh}
 }

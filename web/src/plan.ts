@@ -44,8 +44,37 @@ export function actionFor(m:Metric,role:string){
 export type Plan = {
   queue?:number; before?:number[]; checkedActions?:string[];
   champion:string; role:string; metric:Metric; baseline:number; start:number
-  results:{id:string;started:number;value:number}[]
+  drill?:string
+  results:{id:string;started:number;value:number;executed?:boolean}[]
   recommendation?:{id:string;topic:string;text:string;feedback?:{attempts:number;executed:number;capturedAt:number}}
+}
+export function drillFor(p:Plan) {
+  return p.recommendation?.text ?? p.drill ?? actionFor(p.metric,p.role)
+}
+
+// A delayed write may merge with another match, never overwrite a newer rating of this match.
+export function rateMatch(latest:Plan,expected:Plan,id:string,executed?:boolean):Plan|undefined {
+  const row=latest.results.find(r=>r.id===id)
+  const prior=expected.results.find(r=>r.id===id)
+  if(!row || !prior || row.started!==prior.started || row.executed!==prior.executed ||
+    latest.start!==expected.start || latest.metric!==expected.metric || latest.role!==expected.role ||
+    latest.champion!==expected.champion || latest.queue!==expected.queue ||
+    drillFor(latest)!==drillFor(expected))return
+  const {executed:removed,...result}=row
+  const next=executed===undefined?result:{...result,executed}
+  return {...latest,drill:drillFor(latest),results:latest.results.map(r=>r===row?next:r)}
+}
+
+export function matchFeedback(p:Plan) {
+  const rated=p.results.filter(r=>r.executed!==undefined)
+  const executed=rated.filter(r=>r.executed).length
+  function observed(status:boolean) {
+    const values=rated.filter(r=>r.executed===status).map(r=>r.value)
+    if(!values.length)return
+    const n=average(p.metric,values)
+    return counted(p.metric)?n+'/'+values.length+' 场零阵亡':formatMetric(p.metric,n)
+  }
+  return {rated:rated.length,executed,yes:observed(true),no:observed(false)}
 }
 type Group = {champion:string;role:string;games:Sample[]}
 
@@ -166,6 +195,7 @@ export type FocusDecision = {
   reason:string
   memory:ReturnType<typeof memoryFor>[]
   baselineMetric?:Metric
+  alternative?:TrainingAction
   followUp?:string
 }
 
@@ -197,7 +227,16 @@ export function trainingFocus(group:Group,history:Plan[],now=Date.now()):FocusDe
     followUp=action?'上次练习这项指标时还有动作未勾选。这次可以先试试「'+action.title+'」。'
       :'上次已勾选全部动作，指标仍未提高。建议回看一场录像，核对动作时机。'
   }
-  return {plan,memory,baselineMetric:baseline?.metric,previous,decision:same?'continue':'switch',reason,followUp}
+  let alternative:TrainingAction|undefined
+  const pair=rounds.filter(r=>r.plan.metric===plan.metric).slice(0,2)
+  if(pair.length===2 && pair[0].plan.queue===pair[1].plan.queue &&
+    drillFor(pair[0].plan)===drillFor(pair[1].plan) &&
+    pair.every(r=>r.days<=halfLifeDays && r.delta<=0 && matchFeedback(r.plan).executed>=2)){
+    const actions=trainingActionsFor(plan.metric,plan.role)
+    alternative=actions[1].detail===drillFor(pair[0].plan)?actions[0]:actions[1]
+    followUp='最近两轮同一练习每轮至少两场自评已执行，指标均未提高。下轮换个动作试试「'+alternative.title+'」：'+alternative.detail
+  }
+  return {plan,memory,alternative,baselineMetric:baseline?.metric,previous,decision:same?'continue':'switch',reason,followUp}
 }
 
 export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
@@ -235,6 +274,7 @@ export function validPlan(p:any):p is Plan {
     p.metric==='kp'?n>=0 && n<=100:Math.abs(n)<=(p.metric==='gold'?100000:2000))
   if(p.before!==undefined && (!Array.isArray(p.before) || p.before.length!==3 ||
     !p.before.every((n:number)=>valid(n)) || average(p.metric,p.before)!==p.baseline)) return false
+  if(p.drill!==undefined && (typeof p.drill!=='string' || !p.drill.trim()))return false
   const recommendation=p.recommendation
   if(recommendation!==undefined && (!recommendation || typeof recommendation.id!=='string' ||
     typeof recommendation.topic!=='string' || typeof recommendation.text!=='string' ||
@@ -246,7 +286,7 @@ export function validPlan(p:any):p is Plan {
       !Number.isFinite(recommendation.feedback.capturedAt) || recommendation.feedback.capturedAt<=0)))) return false
   if(p.checkedActions!==undefined && (!Array.isArray(p.checkedActions) || new Set(p.checkedActions).size!==p.checkedActions.length || p.checkedActions.some((id:string)=>!trainingActionsFor(p.metric,p.role).some(action=>action.id===id)))) return false
   return valid(p.baseline,true) && p.results.every((r:any)=>r && typeof r.id==='string' &&
-    valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
+    (r.executed===undefined || typeof r.executed==='boolean') && valid(r.value) && r.started>p.start && Number.isFinite(r.started)) &&
     new Set(p.results.map((r:any)=>r.id)).size===p.results.length
 }
 

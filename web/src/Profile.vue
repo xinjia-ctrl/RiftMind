@@ -38,7 +38,7 @@ function syncChoice(event:StorageEvent){
 window.addEventListener?.('storage',syncChoice)
 onScopeDispose(()=>window.removeEventListener?.('storage',syncChoice))
 const plan=ref<InstanceType<typeof Plan>>()
-const {auto,backup,backupStatus,backingUp,state,error,add,start,end,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
+const {auto,backup,backupStatus,backingUp,state,error,add,start,end,rate,ratingIssue,updateActions,dismiss,clear:clearProfile,refresh}=useProfile(props.account.trim().toLowerCase())
 const {enabled,busy:syncing,status:syncStatus}=auto
 const rows=computed(()=>state.value.rows)
 const filter=ref('')
@@ -94,7 +94,8 @@ defineExpose({choice,add,rows,history:computed(()=>state.value.history),error,sh
         </div>
       </details>
     </div>
-    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" :goals="goals" @start="start" @end="end" @check="updateActions" />
+    <p v-if="ratingIssue && state.plan" role="alert">逐局自评未保存，请核对最新进度后重试。</p>
+    <Plan v-if="!error" ref="plan" :queue="queue" :rows="scoped" :filter="filter" :plan="state.plan" :history="state.history" :goals="goals" @start="start" @end="end" @rate="rate" @check="updateActions" />
     <details v-if="!error">
       <summary>训练周报与长期表现</summary>
       <Weekly :rows="scoped" :filter="filter" />
