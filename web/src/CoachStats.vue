@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {onUnmounted,ref,watch} from 'vue'
 import Trace,{type TraceData} from './Trace.vue'
-type Stats={requests:number;failures:number;interrupted:number;answered:number;partial:number;insufficient:number;p95Ms:number;
+type Usage={calls:number;failures:number;unreported:number;input:number;output:number;
+  cacheHit:number;cacheMiss:number;unclassified:number}
+type Stats={cloud?:Usage;requests:number;failures:number;interrupted:number;answered:number;partial:number;insufficient:number;p95Ms:number;
   lookups:number;hits:number;modelAnswers:number;fallbacks:number;recent:TraceData[]}
 const props=defineProps<{busy:boolean}>()
 const opened=ref(false)
@@ -34,6 +36,11 @@ onUnmounted(()=>pending?.abort())
     <summary>教练运行统计</summary>
     <button @click="refresh">刷新</button>
     <small>本机最近 100 次对话请求 · 服务重启后清空</small>
+    <section v-if="stats?.cloud?.calls" class="usage">
+      <b>DeepSeek · 本次服务启动以来的所有功能</b>
+      <p>已发起 {{ stats.cloud.calls }} 次，失败 {{ stats.cloud.failures }} 次。已知输入 {{ stats.cloud.input }} Token，输出 {{ stats.cloud.output }} Token。</p>
+      <small>输入缓存命中 {{ stats.cloud.cacheHit }}，未命中 {{ stats.cloud.cacheMiss }}，未分类 {{ stats.cloud.unclassified }}。另有 {{ stats.cloud.unreported }} 次未取得完整用量，费用以服务商账单为准。</small>
+    </section>
     <p v-if="failed" role="alert">暂时无法读取，请确认本地服务已更新。</p>
     <p v-else-if="!stats">正在读取…</p>
     <p v-else-if="!stats.requests">还没有记录，试着问一次对线问题。</p>
@@ -52,6 +59,8 @@ onUnmounted(()=>pending?.abort())
 </template>
 <style scoped>
 .stats{font-size:14px;margin:12px 0}
+.usage{padding:12px;background:var(--paper);border-left:3px solid var(--red)}
+.usage b{font-size:15px}
 button,summary{cursor:pointer;color:var(--red)}
 button{float:right}
 small{display:block;color:var(--quiet);margin:8px 0}

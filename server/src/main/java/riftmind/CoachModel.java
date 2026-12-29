@@ -34,6 +34,7 @@ public class CoachModel {
     CoachModel(DeepSeek cloud,@org.springframework.beans.factory.annotation.Value("${RIFTMIND_COACH:false}") boolean local) {
         this(cloud,local ? LocalPlanner.loopback() : null);
     }
+    CloudUsage.Totals usage() { return cloud==null ? null : cloud.usage(); }
     boolean enabled() { return cloud!=null && cloud.configured(); }
 
     List<String> plan(String question,List<String> tools) throws IOException {

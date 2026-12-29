@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.1.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-6.2.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']

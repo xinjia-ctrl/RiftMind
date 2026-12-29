@@ -8,7 +8,7 @@ final class CoachMetrics {
     record Step(String tool,long lookupMs,String retrieval,int hits,long answerMs,String selection) {}
     record Trace(String id,String outcome,long totalMs,long planMs,String planner,List<Step> steps) {}
     record Snapshot(int requests,int failures,int interrupted,int answered,int partial,int insufficient,long p95Ms,
-                    int lookups,int hits,int modelAnswers,int fallbacks,List<Trace> recent) {}
+                    int lookups,int hits,int modelAnswers,int fallbacks,List<Trace> recent,CloudUsage.Totals cloud) {}
     private final Deque<Trace> recent=new ArrayDeque<>();
 
     static long elapsed(long start) {
@@ -28,7 +28,8 @@ final class CoachMetrics {
         recent.addFirst(trace);
         if (recent.size()>100) recent.removeLast();
     }
-    synchronized Snapshot snapshot() {
+    Snapshot snapshot() { return snapshot(null); }
+    synchronized Snapshot snapshot(CloudUsage.Totals cloud) {
         int failed=0,interrupted=0,answered=0,partial=0,insufficient=0,lookups=0,hits=0,model=0,fallbacks=0;
         var times=new ArrayList<Long>();
         for (var trace:recent) {
@@ -50,6 +51,6 @@ final class CoachMetrics {
         Collections.sort(times);
         long p95=times.isEmpty()?0:times.get((int)Math.ceil(times.size()*0.95)-1);
         return new Snapshot(recent.size(),failed,interrupted,answered,partial,insufficient,p95,lookups,hits,model,fallbacks,
-            recent.stream().limit(10).toList());
+            recent.stream().limit(10).toList(),cloud);
     }
 }

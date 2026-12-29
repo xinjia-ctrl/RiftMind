@@ -2,7 +2,7 @@
   "name": "riftmind-web",
   "private": true,
   "type": "module",
-  "version": "6.1.0",
+  "version": "6.2.0",
   "scripts": {
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",

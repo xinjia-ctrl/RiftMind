@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CloudAdvice from './CloudAdvice.vue'
 import {computed,ref,watch,onUnmounted} from 'vue'
-import {evidence,type ReviewGame,type Report,type Sample} from './timeline'
+import {patchNote,evidence,type ReviewGame,type Report,type Sample} from './timeline'
 import {hero} from './data'
 import {addGoal,goals,unsaved} from './training'
 type Result={mode:string;patch:string;tools:string[];advice:{title:string;action:string;retrieval:string;
@@ -62,6 +62,7 @@ function save() {
     <template v-if="result">
       <small>{{ result.mode }} · 已查阅 {{ result.tools.join('、') }} · {{ result.advice.retrieval==='hybrid'?'混合检索':'关键词检索' }}</small>
       <h3>{{ facts.interval }} · {{ result.advice.title }}</h3>
+      <p v-if="patchNote(game.gamePatch,result.patch)" role="note">{{ patchNote(game.gamePatch,result.patch) }}</p>
       <p v-if="summary.drop">这段时间相对对位的经济差下降 {{ summary.drop }} 金<span v-if="summary.csChange!=null">，补刀差变化 {{ summary.csChange>0?'+':'' }}{{ summary.csChange }} 刀</span>。</p>
       <p v-else>采样点未显示可比较的经济下滑，回看前期事件。</p>
       <p>这段时间你阵亡 {{ summary.windowDeaths }} 次，敌方拿下 {{ summary.enemyObjectives }} 个史诗野怪。事件先后不能证明因果关系。</p>

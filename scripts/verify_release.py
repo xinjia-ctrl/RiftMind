@@ -1,0 +1,211 @@
+"""6.2 offline HTTP checks. No API credentials, production storage or paid model calls."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlencode
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / 'server/target'
+JAR = TARGET / 'riftmind-6.2.0.jar'
+
+
+@contextmanager
+def server():
+    if not JAR.is_file():
+        raise SystemExit('请先在 server 目录运行 mvn package')
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / 'startup.log'
+        env = {k: os.environ[k] for k in ('PATH', 'JAVA_HOME') if k in os.environ}
+        with log.open('w') as out:
+            proc = subprocess.Popen(['java', '-jar', str(JAR), '--server.port=0'], cwd=tmp,
+                                    env=env, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(450):
+                match = re.search(r'Tomcat started on port (\d+)', log.read_text(errors='replace'))
+                if match:
+                    yield int(match[1])
+                    return
+                if proc.poll() is not None:
+                    break
+                time.sleep(.1)
+            raise RuntimeError('临时实例启动失败')
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+def request(port, path, body=None):
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=15)
+    try:
+        conn.request('GET' if body is None else 'POST', '/api/v1/'+path,
+                     None if body is None else json.dumps(body),
+                     {'Content-Type': 'application/json', 'Origin': f'http://127.0.0.1:{port}'})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f'HTTP {response.status}')
+        data = response.read().decode()
+        return data if path == 'coach' else json.loads(data)
+    finally:
+        conn.close()
+
+
+def catalog_cases(catalog):
+    names = {h['id']: h['name'] for h in catalog['heroes']}
+    for i, (hero, name) in enumerate(names.items()):
+        kind = ('打法', '连招', '团战', '出装', '符文', '加点')[i % 6]
+        yield f'请介绍{name}的{kind}', f'{hero}/{kind}'
+    for i, pair in enumerate(catalog['matches']):
+        a, b = pair['ally'], pair['enemy']
+        stage = ('开局', '三级', '六级', '撤退')[i % 4]
+        yield f"我玩{names[a]}打{names[b]}，对线{stage}怎么处理", f'{a}/vs/{b}/{i%4}'
+
+
+def normalize(question):
+    return re.sub('[^a-z0-9一-龥]', '', question.lower()).replace('3级', '三级').replace(
+        '6级', '六级').replace('ban', '禁用').replace('打团', '团战').replace('怎么出装备', '出装').replace('怎么防抓', '防抓')
+
+
+def blind_cases(lines, development, valid_ids):
+    seen = {normalize(q) for q in development}
+    result = []
+    for i, line in enumerate(lines, 1):
+        fields = line.split('\t')
+        if len(fields) != 2:
+            raise ValueError(f'第 {i} 行需要两列')
+        question, expected = map(str.strip, fields)
+        key = normalize(question)
+        if not key or key in seen or len(question) > 120 or expected not in valid_ids:
+            raise ValueError(f'第 {i} 行重复、问题无效或标签不在知识库中')
+        seen.add(key)
+        result.append((question, expected))
+    if len(result) < 100:
+        raise ValueError('盲测至少需要 100 个独立问题')
+    return result
+
+
+def first_source(stream):
+    first, done = None, False
+    for block in stream.split('\n\n'):
+        event, _, data = block.partition('\ndata: ')
+        if event == 'event: sources' and first is None:
+            docs = json.loads(data)
+            first = docs[0]['id'] if docs else ''
+        if event == 'event: done':
+            done = json.loads(data) is True
+    if not done:
+        raise RuntimeError('教练响应未完整结束')
+    return first
+
+
+def evaluate(port, cases, blind=False):
+    hits = 0
+    for i, (question, expected) in enumerate(cases, 1):
+        actual = first_source(request(port, 'coach', {'question': question}))
+        hits += actual == expected
+        if not blind and actual != expected:
+            print('catalog miss', i, expected, actual)
+    return dict(total=len(cases), hits=hits)
+
+
+def percentile(values, fraction):
+    return sorted(values)[math.ceil(len(values)*fraction)-1]
+
+
+def measure(operation, count, workers, limit_ms):
+    for i in range(10):
+        operation(i)
+
+    def run(i):
+        start = time.perf_counter()
+        try:
+            operation(i)
+        except (OSError, RuntimeError, ValueError, KeyError, IndexError, http.client.HTTPException):
+            return None
+        return (time.perf_counter()-start)*1000
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        start = time.perf_counter()
+        samples = [v for v in pool.map(run, range(count)) if v is not None]
+        elapsed = time.perf_counter()-start
+    stats = {f'p{p}_ms': round(percentile(samples, p/100), 3) if samples else None for p in (50,95,99)}
+    return dict(**stats, requests=count, errors=count-len(samples), workers=workers,
+                success_rps=round(len(samples)/elapsed, 2), limit_ms=limit_ms,
+                passed=len(samples)==count and percentile(samples,.95)<=limit_ms)
+
+
+def benchmark(port, count, workers):
+    questions = [line.split('\t')[0] for line in (ROOT/'knowledge/cases.tsv').read_text().splitlines()]
+
+    def search(i):
+        query = urlencode(dict(q=questions[i % len(questions)], keywordOnly='true'))
+        if not request(port, 'knowledge?'+query)['hits']:
+            raise RuntimeError('无检索结果')
+
+    def review(i):
+        hero, enemy, role = [('XinZhao','Amumu','JUNGLE'), ('Gnar','Camille','TOP'),
+                             ('MissFortune','Xayah','BOTTOM'), ('Ahri','Akali','MIDDLE')][i % 4]
+        result = request(port, 'coach/review', dict(champion=hero, opponent=enemy, role=role,
+            kills=2, deaths=3, assists=4, windowDeaths=i%3, enemyObjectives=i%2, drop=500,
+            csChange=-10, previous=0, previousEarly=0, early=False))
+        advice = result['advice']
+        if advice['source']['hero'] != hero or not advice['action'].strip():
+            raise RuntimeError('复盘证据不匹配')
+
+    return {name: measure(task, count, workers, limit)
+            for name, task, limit in [('search',search,300), ('review',review,1000)]}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--requests', type=int, default=200)
+    parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--blind', type=Path)
+    args = parser.parse_args()
+    if not 100 <= args.requests <= 10000 or not 1 <= args.workers <= 16:
+        parser.error('请求数为 100–10000，并发数为 1–16')
+    output = TARGET / ('blind-62.json' if args.blind else 'verification-62.json')
+    output.unlink(missing_ok=True)
+    report = dict(time=datetime.now(timezone.utc).isoformat(), artifact=JAR.name)
+    with server() as port:
+        catalog = request(port, 'catalog')
+        cases = list(catalog_cases(catalog))
+        if args.blind:
+            path = args.blind.resolve()
+            if ROOT in path.parents:
+                parser.error('请由独立评测者提供仓库外的盲测文件')
+            known = [q for q, _ in cases]
+            for file in (ROOT/'knowledge').glob('*.tsv'):
+                known.extend(line.split('\t')[0] for line in file.read_text().splitlines())
+            ids = {h['id']+'/'+k for h in catalog['heroes'] for k in ('打法','连招','团战','出装','符文','加点')}
+            ids.update(f"{m['ally']}/vs/{m['enemy']}/{i}" for m in catalog['matches'] for i in range(4))
+            data = blind_cases(path.read_text(encoding='utf-8-sig').splitlines(), known, ids)
+            report['blind'] = evaluate(port,data,True)
+            passed = report['blind']['hits']*100 >= len(data)*95
+        else:
+            report['catalog'] = evaluate(port,cases)
+            report['load'] = benchmark(port,args.requests,args.workers)
+            passed = len(cases)>=300 and report['catalog']['hits']==len(cases) and all(
+                v['passed'] for v in report['load'].values())
+    report['passed'] = passed
+    output.write_text(json.dumps(report,indent=2)+'\n')
+    print(report)
+    return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

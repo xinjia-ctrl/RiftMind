@@ -58,6 +58,8 @@ public class DeepSeek {
     private final Transport transport;
     @Autowired(required=false)
     private DailyQuota quota;
+    private final CloudUsage meter=new CloudUsage();
+    CloudUsage.Totals usage() { return meter.totals(); }
     private final ModelCircuit circuit=new ModelCircuit();
     private final Semaphore slot=new Semaphore(1);
 
@@ -142,7 +144,8 @@ public class DeepSeek {
             "thinking",Map.of("type","disabled"),"stream",false,"messages",List.of(
                 Map.of("role","system","content",system),Map.of("role","user","content",JSON.writeValueAsString(data)))));
         if (!slot.tryAcquire()) return error("已有云端分析正在进行，请稍后再试。");
-        boolean attempted=false;
+        boolean attempted=false,success=false;
+        int prompt=-1,completion=-1,cached=-1;
         try {
             if (Thread.currentThread().isInterrupted()) return error("请求已中断。");
             if (!circuit.available()) return error("DeepSeek 连续失败，暂时暂停请求。");
@@ -162,9 +165,13 @@ public class DeepSeek {
             var choice=root.path("choices").path(0);
             var text=choice.path("message").path("content").asString("").strip();
             var usage=root.path("usage");
+            prompt=usage.path("prompt_tokens").asInt(-1);
+            completion=usage.path("completion_tokens").asInt(-1);
+            cached=usage.path("prompt_cache_hit_tokens").asInt(-1);
             if (text.isEmpty()) { circuit.failed(); return error("云端未返回有效建议。"); }
             circuit.success();
-            return new Answer(text,usage.path("prompt_tokens").asInt(-1),usage.path("completion_tokens").asInt(-1),
+            success=true;
+            return new Answer(text,prompt,completion,
                 "length".equals(choice.path("finish_reason").asString("")),"");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -173,6 +180,7 @@ public class DeepSeek {
             if (attempted) circuit.failed();
             return error("云端连接或响应异常，未自动重试。");
         } finally {
+            if (attempted) meter.record(success,prompt,completion,cached);
             slot.release();
         }
     }

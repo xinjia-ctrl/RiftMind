@@ -68,6 +68,18 @@ class PlannerTest {
         });
         for (int i=0;i<4;i++) assertFalse(cloud.complete("",Map.of(),40).error().isEmpty());
         assertEquals(3,calls.get());
+        assertEquals(new CloudUsage.Totals(3,3,3,0,0,0,0,0),cloud.usage());
+    }
+
+    @Test void reportUsageOnEmptyAndSuccessfulResponses() {
+        var calls=new AtomicInteger();
+        var cloud=new DeepSeek(null,null,body->new DeepSeek.Reply(200,"""
+            {"choices":[{"message":{"content":"%s"}}],
+             "usage":{"prompt_tokens":17,"completion_tokens":4,"prompt_cache_hit_tokens":11}}
+            """.formatted(calls.incrementAndGet()==1 ? "" : "OK")));
+        cloud.complete("test",Map.of(),16);
+        cloud.complete("test",Map.of(),16);
+        assertEquals(new CloudUsage.Totals(2,1,0,34,8,22,12,0),cloud.usage());
     }
 
     @Test void onlyAllowedLabels() {

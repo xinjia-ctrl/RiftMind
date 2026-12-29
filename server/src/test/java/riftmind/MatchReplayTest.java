@@ -12,7 +12,13 @@ class MatchReplayTest {
     record Counts(int total,int eligible,int advised,int grounded,int sameSource) {}
 
     static Counts replay(Path file) throws Exception {
-        var reports=new BackgroundReviewStore(file).load().orElseThrow().reports();
+        var reports=new ArrayList<BackgroundReviews.Report>();
+        if (Files.isDirectory(file)) {
+            try (var entries=Files.list(file)) {
+                for (var path:entries.filter(p->p.getFileName().toString().endsWith(".json")).sorted().toList())
+                    reports.addAll(new BackgroundReviewStore(path).load().orElseThrow().reports());
+            }
+        } else reports.addAll(new BackgroundReviewStore(file).load().orElseThrow().reports());
         var env=new MockEnvironment();
         var seen=new HashSet<String>();
         int advised=0, grounded=0, same=0;
@@ -49,7 +55,9 @@ class MatchReplayTest {
             "patch\ttotal\teligible\tadvised\tgrounded\tsame_source\n"+
             String.join("\t",Knowledge.PATCH,""+result.total(),""+result.eligible(),""+result.advised(),
                 ""+result.grounded(),""+result.sameSource())+"\n");
-        assertTrue(result.advised()>0,"没有生成建议的有效对局");
+        int minimum=Boolean.parseBoolean(System.getenv("RIFTMIND_RELEASE_REPLAY")) ? 50 : 1;
+        assertTrue(result.eligible()>=minimum,"有效对局不足 "+minimum+" 场");
+        assertEquals(result.eligible(),result.advised(),"部分有效对局没有生成建议");
         assertEquals(result.advised(),result.grounded());
     }
 }

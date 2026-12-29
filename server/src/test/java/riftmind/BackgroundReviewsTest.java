@@ -60,6 +60,10 @@ public class BackgroundReviewsTest {
         var report=restored.status().state().reports().get(0);
         assertEquals(756,report.stats().drop());
         assertEquals(new MatchReplayTest.Counts(1,1,1,1,0),MatchReplayTest.replay(file));
+        var snapshots=Files.createDirectory(dir.resolve("snapshots"));
+        Files.copy(file,snapshots.resolve("a.json"));
+        Files.copy(file,snapshots.resolve("b.json"));
+        assertEquals(new MatchReplayTest.Counts(2,1,1,1,0),MatchReplayTest.replay(snapshots));
         assertEquals(-25,report.stats().csChange());
         assertEquals(1,report.stats().enemyObjectives());
         assertEquals(2,report.stats().windowDeaths());
