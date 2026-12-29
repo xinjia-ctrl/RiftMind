@@ -13,7 +13,17 @@ public class RiotHistory {
     public record Query(String riotId, int queue) {}
     public record Game(String id, long started, int seconds, int queue, String champion,
                        String opponent, String role, boolean win, int kills, int deaths, int assists, int cs, int player, int rival,
-                       int mapId, Map<Integer,Pick> roster) {}
+                       int mapId, Map<Integer,Pick> roster, String gamePatch) {
+        public Game(String id,long started,int seconds,int queue,String champion,String opponent,String role,
+                    boolean win,int kills,int deaths,int assists,int cs,int player,int rival,int mapId,Map<Integer,Pick> roster) {
+            this(id,started,seconds,queue,champion,opponent,role,win,kills,deaths,assists,cs,player,rival,mapId,roster,null);
+        }
+    }
+    static String gamePatch(String version) {
+        if (!version.matches("[0-9]{1,3}[.][0-9]{1,3}([.][0-9]{1,10}){0,3}")) return null;
+        var parts=version.split("[.]");
+        return parts[0]+"."+parts[1];
+    }
     public record Score(String role,Integer kills,Integer deaths,Integer assists,Integer cs,
                         Integer gold,Integer damage,List<Integer> items,
                         Integer physicalTaken,Integer magicTaken,Integer trueTaken) {}
@@ -153,7 +163,8 @@ public class RiotHistory {
                 info.path("queueId").asInt(),me.path("championName").asString(),opponent,role,
                 me.path("win").asBoolean(),me.path("kills").asInt(),me.path("deaths").asInt(),
                 me.path("assists").asInt(),me.path("totalMinionsKilled").asInt()+me.path("neutralMinionsKilled").asInt(),
-                me.path("participantId").asInt(),rival,info.path("mapId").asInt(),roster);
+                me.path("participantId").asInt(),rival,info.path("mapId").asInt(),roster,
+                gamePatch(info.path("gameVersion").asString("")));
         }
         return null;
     }

@@ -66,7 +66,12 @@ export function summarize(rows:Sample[]) {
   }
 }
 
-export type ReviewGame={id:string;started:number;champion:string;opponent:string;role:string;player:number;
+export function patchNote(game:string|null|undefined,guide:string) {
+  if(!game) return '对局版本未知，无法核对攻略适用性。'
+  if(game===guide.split('.').slice(0,2).join('.')) return ''
+  return '对局版本 '+game+' 与攻略版本 '+guide+' 不一致。装备与技能建议仅供参考，请优先核对本局时间线。'
+}
+export type ReviewGame={gamePatch?:string|null;id:string;started:number;champion:string;opponent:string;role:string;player:number;
   roster:Roster;kills:number;deaths:number;assists:number;seconds:number}
 export function evidence(game:ReviewGame,report:Report,rows:Sample[]) {
   const {champion,opponent,role,kills,deaths,assists}=game

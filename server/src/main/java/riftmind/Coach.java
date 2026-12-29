@@ -25,7 +25,7 @@ public class Coach {
     private final CoachModel model;
     private final CoachMetrics metrics=new CoachMetrics();
 
-    CoachMetrics.Snapshot metrics() { return metrics.snapshot(); }
+    CoachMetrics.Snapshot metrics() { return metrics.snapshot(model==null ? null : model.usage()); }
 
     public Coach(CatalogStore store, Knowledge knowledge, CoachModel model) {
         this.store = store;

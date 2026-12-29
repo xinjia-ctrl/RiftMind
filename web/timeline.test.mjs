@@ -29,7 +29,7 @@ test('画像按对局去重、按时间截断并排除缺失经济差',()=>{
   assert.equal(full.at(-1).started,3)
 })
 
-import {evidence} from './src/timeline.ts'
+import {patchNote,evidence} from './src/timeline.ts'
 test('复盘只使用此前同英雄同位置记录，对齐经济和事件区间',()=>{
   const game={id:'this',champion:'XinZhao',role:'JUNGLE',started:100,seconds:1101,
     roster:{1:{team:100}},player:1,deaths:6,kills:3,assists:2}
@@ -112,4 +112,10 @@ test('资源窗口优先且只关联最近阵亡，记录不完整时禁用关�
 test('十分钟整不算前期，零阵亡不生成建议',()=>{
   assert.equal(deathReview({events:[lossAt(600)],deaths:[600],points:[]},match).deaths[0].early,false)
   assert.equal(deathReview({events:[],deaths:[],points:[]},{...match,deaths:0}).priority,undefined)
+})
+
+test('对局与攻略按主次版本比较，旧记录缺少版本时明确提示',()=>{
+  assert.equal(patchNote('16.24','16.24.1'),'')
+  assert.match(patchNote('16.2','16.24.1'),/不一致/)
+  assert.match(patchNote(null,'16.24.1'),/未知/)
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {hero} from './data'
-import {clock,type Report} from './timeline'
+import {patchNote,clock,type Report} from './timeline'
 import {matchingReports,type Game} from './focus'
 import Timeline from './Timeline.vue'
 
@@ -106,6 +106,7 @@ defineExpose({matching,canPause:computed(()=>data.value?.state.enabled && !busy.
               <span v-if="r.stats.drop">相对经济减少 {{ r.stats.drop }} 金。</span>
               <span v-if="r.stats.csChange!=null">补刀差变化 {{ r.stats.csChange }} 刀。</span>
             </p>
+            <p v-if="patchNote(r.game.gamePatch,r.coaching.patch)" role="note">{{ patchNote(r.game.gamePatch,r.coaching.patch) }}</p>
             <p><b>{{ r.coaching.mode }}</b>　{{ r.coaching.advice.action }}</p>
             <small>{{ r.coaching.patch }} · {{ r.coaching.advice.source.title }}　{{ r.coaching.advice.source.text }}</small>
             <Timeline :game="r.game" :report="r.timeline" />

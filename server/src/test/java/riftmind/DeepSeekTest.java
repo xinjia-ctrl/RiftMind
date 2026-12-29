@@ -20,6 +20,7 @@ final class DeepSeekTest {
         assertEquals(new DeepSeek.Answer("先看兵线",726,600,true,""),coach.ask(input));
         var summary=new ReviewCoach.Summary("Gnar","","TOP",2,1,4,1,0,200,-3,5,1,true);
         assertEquals("先看兵线",coach.ask(new DeepSeek.Input(null,ids,summary,"0:00–5:00",null,null)).text());
+        assertEquals(new CloudUsage.Totals(2,0,0,1452,1200,0,0,1452),coach.usage());
         var catalog=store.current();
         var previous=new Coach.Context("Gnar","Camille","LeeSin");
         var swapped=Coach.resolve(catalog,"换边看开局",previous);
