@@ -10,7 +10,7 @@ import {once} from 'node:events'
 const root=await mkdtemp(join(tmpdir(),'riftmind-users-'))
 const invite=randomBytes(16).toString('hex')
 const password=randomBytes(16).toString('hex')
-const server=spawn('java',['-jar','target/riftmind-7.2.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
+const server=spawn('java',['-jar','target/riftmind-7.3.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
   cwd:'../server',stdio:['ignore','pipe','inherit'],
   env:{PATH:process.env.PATH,JAVA_HOME:process.env.JAVA_HOME,RIFTMIND_ACCOUNTS_DIR:root,RIFTMIND_SIGNUP_CODE:invite}
 })

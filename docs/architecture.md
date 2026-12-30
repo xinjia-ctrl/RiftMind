@@ -1,4 +1,4 @@
-# RiftMind 7.2 架构与维护
+# RiftMind 7.3 架构与维护
 
 7.0 的 journey.ts 统一判断首页场次状态、训练计划与当前比赛的关联，以及刷新后的摘要匹配。History 持有查询结果和选中场次，Home 只提交选择意图。RoundProgress 与 MatchFeedback 共用 RatingControls，所有反馈通过 profileStore 的同一条加锁更新路径保存。未增加持久化对局标识或第二份自评数据。Chrome 回归覆盖从首页选第二场、复盘自评、训练中心返回、刷新并倒序重新定位、归档改练与首页核对。
 

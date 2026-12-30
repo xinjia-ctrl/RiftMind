@@ -57,9 +57,9 @@ final class GuideRanking {
         "打法",List.of("怎么玩","思路","怎么操作"));
     private static final Map<String,List<String>> STAGES=Map.of(
         "开局",List.of("刚上线","一级","出门","开局"),
-        "三级",List.of("三级","到三","升三"),
-        "六级",List.of("六级","有大招","到六","升六"),
-        "撤退",List.of("撤退","该走","后撤","该退","撤离","别打"));
+        "三级",List.of("三级","到三","升三","三个基础技能齐","三个小技能齐"),
+        "六级",List.of("六级","有大招","到六","升六","有大了","解锁大招"),
+        "撤退",List.of("撤退","该走","后撤","该退","撤离","别打","该收手","不能继续追","别追","停止追击"));
     static int stageIndex(String query,String stage) {
         return STAGES.get(stage).stream().mapToInt(query::indexOf).filter(i->i>=0).min().orElse(-1);
     }

@@ -99,6 +99,17 @@ class PlannerTest {
         assertEquals("",CoachPlan.impliedTool("切后排出什么装备"));
     }
 
+    @Test void colloquialStageAndBuildIntents() {
+        var pair=new Coach.Context("Gnar","Camille",null);
+        var solo=new Coach.Context("Gnar",null,null);
+        assertEquals(List.of("对线 · 六级","对线 · 撤退"),CoachPlan.build("解锁大招后何时停止追击",pair,false,List.of()).steps());
+        assertEquals(List.of("对线 · 三级"),CoachPlan.build("三个小技能齐了要换血吗",pair,false,List.of()).steps());
+        assertEquals(List.of("加点"),CoachPlan.build("技能点怎么分配",solo,false,List.of()).steps());
+        assertEquals(List.of("出装"),CoachPlan.build("五打五防守购物清单",solo,false,List.of()).steps());
+        assertEquals("团战",CoachPlan.impliedTool("五人抱团怎么站位"));
+        assertEquals(List.of("连招"),CoachPlan.build("追击时怎么连招",solo,false,List.of()).steps());
+    }
+
     @Test void localProposalCannotOverrideGuideEvidence() {
         var ctx=new Coach.Context("Camille",null,null);
         var proposal=List.of("团战");

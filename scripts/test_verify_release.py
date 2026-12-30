@@ -30,6 +30,21 @@ class VerificationTest(unittest.TestCase):
             self.assertNotIn(checks.normalize(question), known)
             known.add(checks.normalize(question))
 
+    def test_challenge_is_distinct_public_regression(self):
+        path = checks.ROOT/'knowledge/challenge73.tsv'
+        known = {checks.normalize(line.split('\t')[0]) for p in path.parent.glob('*.tsv')
+                 if p!=path for line in p.read_text().splitlines()}
+        rows = path.read_text().splitlines()
+        self.assertGreaterEqual(len(rows),24)
+        for line in rows:
+            q, label = line.split('\t')
+            self.assertNotIn(checks.normalize(q),known)
+            known.add(checks.normalize(q))
+            self.assertTrue(label)
+        question, label = rows[0].split('\t')
+        with self.assertRaisesRegex(ValueError,'第 1 行'):
+            checks.blind_cases([rows[0]],[question],{label})
+
     def test_blind_validation(self):
         rows = [f'问题{i}\tGnar/打法' for i in range(100)]
         def load(data):
