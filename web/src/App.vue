@@ -181,7 +181,7 @@ function clearSelection() {
           :aria-current="currentPage===page.id?'page':undefined" @click="reset(page.id)">{{page.name}}</button>
       </nav>
       <details id="status" :class="{ live: source === '本地服务' || source === 'MySQL' }">
-        <summary>{{poolError?'英雄池未保存':saveError?'收藏仅本次有效':view===10?'演示模式':standalone?'离线版':source}} · v7.1</summary>
+        <summary>{{poolError?'英雄池未保存':saveError?'收藏仅本次有效':view===10?'演示模式':standalone?'离线版':source}} · v7.2</summary>
         <div class="service-info">
           <b>当前配置</b>
           <p>攻略数据　{{source}}</p>

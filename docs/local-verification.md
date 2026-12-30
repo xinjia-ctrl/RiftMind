@@ -49,7 +49,7 @@ bash scripts/integration.sh
 
 ```bash
 (cd server && mvn -Pops clean verify)
-java -jar server/target/riftmind-7.1.0.jar --spring.profiles.active=ops
+java -jar server/target/riftmind-7.2.0.jar --spring.profiles.active=ops
 ```
 
 运维版启用 ECS 格式的框架日志。使用同一登录凭据访问 `/actuator/health` 和 `/actuator/prometheus`。普通构建不引入 Actuator。运行 `(cd web && node browser.mjs --ops)` 可验证运维版 JAR 的指标认证和健康检查。

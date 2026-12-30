@@ -11,6 +11,13 @@ class ReviewInvestigationTest {
         return new MatchReview.Event(time,"DRAGON",killer,0,List.of(),null,null);
     }
 
+    @Test void patchCautionsUseOriginalGameNumber() {
+        assertEquals("",ReviewTeam.patchCaution(2,"16.24","16.24.1"));
+        assertTrue(ReviewTeam.patchCaution(5,"16.2","16.24.1").startsWith("第5场 对局版本 16.2 与攻略版本 16.24 不一致"));
+        assertTrue(ReviewTeam.patchCaution(1,null,"16.24.1").contains("对局版本未知"));
+        assertTrue(ReviewTeam.patchCaution(1,"16.24","bad").contains("攻略版本未知"));
+    }
+
     @Test void resourceWindowIsStrictAndUnknownOwnersStayUnknown() {
         var events=List.of(dragon(600,6),dragon(660,6),dragon(661,6),dragon(690,1),dragon(710,0));
         var fact=ReviewInvestigation.examine("控龙",game,2,new MatchReview(List.of(),List.of(600),events));

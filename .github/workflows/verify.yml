@@ -71,6 +71,7 @@ jobs:
             server/target/site/jacoco/
             server/target/coach-eval.tsv
             server/target/verification-62.json
+            server/target/integration-manifest.json
 
       - name: Verify optional monitoring profile
         run: |

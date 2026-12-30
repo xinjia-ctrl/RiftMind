@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
-import {mkdtemp,rm,readFile,readdir} from 'node:fs/promises'
+import {mkdtemp,rm,readFile,readdir,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
@@ -10,7 +10,7 @@ import {once} from 'node:events'
 const root=await mkdtemp(join(tmpdir(),'riftmind-users-'))
 const invite=randomBytes(16).toString('hex')
 const password=randomBytes(16).toString('hex')
-const server=spawn('java',['-jar','target/riftmind-7.1.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
+const server=spawn('java',['-jar','target/riftmind-7.2.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
   cwd:'../server',stdio:['ignore','pipe','inherit'],
   env:{PATH:process.env.PATH,JAVA_HOME:process.env.JAVA_HOME,RIFTMIND_ACCOUNTS_DIR:root,RIFTMIND_SIGNUP_CODE:invite}
 })
@@ -132,6 +132,7 @@ try {
   await page.locator('.history .training').getByText(goal,{exact:true}).waitFor()
   assert.deepEqual(await backup('read'),a)
   // Use real account persistence, but never send a paid model request.
+  const scenarios=[]
   let submitted=0,reads=0,jobId
   const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
     champion:'Gnar',opponent:'Camille',role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000,roster:{}}
@@ -171,13 +172,19 @@ try {
   await page.locator('.agent .answer').filter({hasText:'原批次结论'}).waitFor()
   assert.equal(await page.getByText(/旧战绩不应挂接/).count(),0)
   assert.deepEqual([submitted,reads],[1,1])
+  scenarios.push('account-recovery')
   console.log('Account receipt survived reload and match change without resubmission')
   for(const file of await readdir(root)) {
     const bytes=await readFile(join(root,file))
     for(const secret of [goal,riot.toLowerCase(),'private-sample',password]) assert.equal(bytes.includes(secret),false)
   }
+  scenarios.push('workspace-sync','account-isolation')
   console.log('Encrypted workspace and cross-device update passed')
   console.log('Account login, stale tabs, backup ownership and training persistence passed')
+  const {version}=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'))
+  await writeFile(new URL('../server/target/account-checks.json',import.meta.url),JSON.stringify({
+    version,run:JSON.parse(process.env.RIFTMIND_BUILD||'{}').run,scenarios
+  }))
 } finally {
   await browser?.close()
   if(server.pid && server.exitCode===null){
