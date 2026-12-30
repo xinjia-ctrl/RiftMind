@@ -1,4 +1,4 @@
-"""7.2 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""7.3 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
 import release_evidence as evidence
 import csv
@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-7.2.0.jar'
+JAR = TARGET / 'riftmind-7.3.0.jar'
 
 
 @contextmanager
@@ -259,8 +259,11 @@ def main():
             passed = report['blind']['hits']*100 >= len(data)*95
         else:
             report['catalog'] = evaluate(port,cases)
+            # Public development questions are deliberately excluded from independent blind input.
+            challenge = [line.split('\t') for line in (ROOT/'knowledge/challenge73.tsv').read_text().splitlines()]
+            report['challenge73'] = evaluate(port,challenge)
             report['load'] = benchmark(port,args.requests,args.workers)
-            passed = len(cases)>=300 and report['catalog']['hits']==len(cases) and all(
+            passed = report['challenge73']['hits']==len(challenge)>=24 and len(cases)>=300 and report['catalog']['hits']==len(cases) and all(
                 v['passed'] for v in report['load'].values())
     if args.integrated:
         if integrated(TARGET,version) != report['integration']:

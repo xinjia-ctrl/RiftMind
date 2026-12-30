@@ -11,6 +11,21 @@ class ReviewInvestigationTest {
         return new MatchReview.Event(time,"DRAGON",killer,0,List.of(),null,null);
     }
 
+    @Test void localDrillsIncludePostMatchChecks() throws Exception {
+        var env=new org.springframework.mock.env.MockEnvironment();
+        try (var store=new CatalogStore(env)) {
+            var coach=new ReviewCoach(store,new Knowledge(store,new BattleCards(store),new VectorIndex(env)));
+            for (String role:List.of("TOP","JUNGLE")) {
+                for (int objectives:List.of(0,1)) {
+                    var summary=new ReviewCoach.Summary("Gnar","",role,1,0,1,0,objectives,0,null,0,0,false);
+                    var advice=coach.review(summary).advice();
+                    assertTrue(advice.action().contains("记录"),advice.action());
+                    assertEquals("Gnar",advice.source().hero());
+                }
+            }
+        }
+    }
+
     @Test void patchCautionsUseOriginalGameNumber() {
         assertEquals("",ReviewTeam.patchCaution(2,"16.24","16.24.1"));
         assertTrue(ReviewTeam.patchCaution(5,"16.2","16.24.1").startsWith("第5场 对局版本 16.2 与攻略版本 16.24 不一致"));
