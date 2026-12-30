@@ -11,7 +11,7 @@ const scenarios=[]
 function passed(name){scenarios.push(name);console.log(name)}
 if(!ops)await rm(evidence,{force:true})
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-7.0.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-7.1.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']

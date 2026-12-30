@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {reviewEvents,receiptKey,restoreReceipt,cancelReview} from './src/reviewJobs.ts'
+import {reviewEvents,receiptKey,currentJob,saveJob,clearJob,restoreReceipt,cancelReview} from './src/reviewJobs.ts'
 
 const signal=new AbortController().signal
 function mock(t,results){
@@ -71,4 +71,21 @@ test('按提交时的队列恢复，Redis 回执保留 24 小时，本地和未�
     assert.equal(restoreReceipt('key'),undefined)
     assert.equal(store.has('key'),false)
   }
+})
+
+test('回执跨战绩批次恢复，保留原顺序并隔离玩家和迟到清理',t=>{
+  const store=new Map()
+  globalThis.sessionStorage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+  t.after(()=>{delete globalThis.sessionStorage})
+  const key=ids=>receiptKey('a#jp',ids.map(id=>({id,player:1})))
+  const job={id:'old',react:true,started:Date.now(),batch:key([1,2])}
+  saveJob(' A#JP ',job)
+  for(const ids of [[1,2],[2,1],[3,1]])assert.deepEqual(currentJob('a#jp',key(ids)),job)
+  assert.equal(currentJob('other',receiptKey('other',[])),undefined)
+  const newer={...job,id:'new'}
+  saveJob('a#jp',newer)
+  clearJob('a#jp',job)
+  assert.deepEqual(currentJob('a#jp',key([2])),newer)
+  clearJob('a#jp',newer)
+  assert.equal(store.size,0)
 })

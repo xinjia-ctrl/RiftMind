@@ -25,7 +25,7 @@ test('开始前对局、其他位置、其他英雄与无对位数据均不计�
   for (const row of [sample(9),sample(10),sample(11,{role:'TOP'}),sample(12,{champion:'Gnar'}),sample(13,{gap:null,hasTen:true})])
     assert.equal(track(plan,row),plan)
 })
-test('同一场只统计一次，三场后冻结，恢复时检查数据',()=>{
+test('同一场只统计一次，晚于前三场的对局跳过，恢复时检查数据',()=>{
   const end=[13,11,11,12,14].reduce((p,i)=>track(p,sample(i,{gap:i})),plan)
   assert.deepEqual(end.results.map(r=>r.value),[11,12,13])
   assert.equal(plan.results.length,0)
@@ -296,4 +296,24 @@ test('仅近期两轮重复执行同一动作且指标都未提高才建议换�
   assert.equal(decide(first,first),undefined)
   assert.equal(decide(first,second,31*86400000),undefined)
   assert.equal(decide(first,rateMatch(second,second,'21',false)),undefined)
+})
+
+test('四场的 24 种导入顺序都选最早三场，同时间按 ID，保留已评分名单',()=>{
+  function permutations(ids){
+    return ids.length?ids.flatMap(id=>permutations(ids.filter(n=>n!==id)).map(rest=>[id,...rest])):[[]]
+  }
+  const orders=permutations([11,12,13,14])
+  assert.equal(orders.length,24)
+  for(const order of orders){
+    for(const tie of [false,true]){
+      const result=[...order,11].reduce((p,n)=>track(p,sample(n,{started:tie?11:n,gap:n})),plan)
+      assert.deepEqual(result.results.map(r=>r.value),[11,12,13])
+    }
+  }
+  const full=[12,13,14].reduce((p,n)=>track(p,sample(n)),plan)
+  for(const executed of [true,false]){
+    const rated={...full,results:full.results.map((r,i)=>i===2?{...r,executed}:r)}
+    assert.equal(track(rated,sample(11)),rated)
+  }
+  assert.equal(track(full,sample(11,{role:'TOP'})),full)
 })

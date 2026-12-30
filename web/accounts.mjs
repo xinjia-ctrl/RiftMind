@@ -10,7 +10,7 @@ import {once} from 'node:events'
 const root=await mkdtemp(join(tmpdir(),'riftmind-users-'))
 const invite=randomBytes(16).toString('hex')
 const password=randomBytes(16).toString('hex')
-const server=spawn('java',['-jar','target/riftmind-7.0.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
+const server=spawn('java',['-jar','target/riftmind-7.1.0.jar','--server.port=0','--spring.profiles.active=accounts'],{
   cwd:'../server',stdio:['ignore','pipe','inherit'],
   env:{PATH:process.env.PATH,JAVA_HOME:process.env.JAVA_HOME,RIFTMIND_ACCOUNTS_DIR:root,RIFTMIND_SIGNUP_CODE:invite}
 })
@@ -131,6 +131,47 @@ try {
   await training()
   await page.locator('.history .training').getByText(goal,{exact:true}).waitFor()
   assert.deepEqual(await backup('read'),a)
+  // Use real account persistence, but never send a paid model request.
+  let submitted=0,reads=0,jobId
+  const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
+    champion:'Gnar',opponent:'Camille',role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000,roster:{}}
+  await page.route(origin+'/api/v1/capabilities',route=>route.fulfill({json:{riot:true,deepseek:true}}))
+  await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0,snapshot:'snapshot'}}))
+  await page.route(origin+'/api/v1/riot/review',route=>route.fulfill({status:404}))
+  const jobs=origin+'/api/v1/coach/agent/jobs'
+  await page.route(jobs,route=>{
+    submitted++
+    jobId=route.request().postDataJSON().id
+    return route.fulfill({json:{state:'running',next:0,events:[]}})
+  })
+  await page.route(jobs+'/read',route=>{
+    if(game.id==='JP1_1')return route.fulfill({json:{state:'running',next:0,events:[]}})
+    assert.equal(route.request().postDataJSON().id,jobId)
+    reads++
+    const events=[{type:'facts',data:['旧战绩不应挂接']},{type:'done',data:'原批次结论'}]
+    return route.fulfill({json:{state:'done',next:2,events}})
+  })
+  async function review(){
+    await page.reload()
+    await page.getByRole('navigation').getByText('赛后复盘').click()
+    await page.getByLabel('Riot ID',{exact:true}).first().fill(riot)
+    await page.getByRole('button',{name:'复盘最近一局',exact:true}).first().click()
+    await page.locator('summary').filter({hasText:'智能复盘与追问'}).click()
+  }
+  await review()
+  await page.getByLabel('战绩复盘问题').fill('检查对局')
+  const stored=page.waitForResponse(r=>r.url()===origin+'/account/state'&&r.status()===204&&r.request().postData().includes('rm.job.v2.'))
+  await page.getByRole('button',{name:/请 DeepSeek 复盘/}).click()
+  await stored
+  await page.getByRole('button',{name:'停止等待'}).click()
+  game.id='JP1_2'
+  await review()
+  await page.getByText(/战绩或顺序已变化/).waitFor()
+  await page.getByRole('button',{name:'恢复原任务'}).click()
+  await page.locator('.agent .answer').filter({hasText:'原批次结论'}).waitFor()
+  assert.equal(await page.getByText(/旧战绩不应挂接/).count(),0)
+  assert.deepEqual([submitted,reads],[1,1])
+  console.log('Account receipt survived reload and match change without resubmission')
   for(const file of await readdir(root)) {
     const bytes=await readFile(join(root,file))
     for(const secret of [goal,riot.toLowerCase(),'private-sample',password]) assert.equal(bytes.includes(secret),false)
