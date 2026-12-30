@@ -116,6 +116,7 @@ defineExpose({selectRole})
       </div>
       <template v-if="plan">
         <TrainingComparison :plan="plan"/>
+        <small>按开局时间选最早三场。未评分时补录较早对局会替换最晚一场，满三场且已有执行反馈后锁定名单。</small>
         <MatchFeedback v-if="plan.results.length" :plan="plan" editable @rate="(p,id,value)=>emit('rate',p,id,value)" />
         <small v-if="plan.results.length<3">只计入计划开始后新开的同英雄、同位置、符合计划模式且指标有效的对局。打完后更新战绩，再将新对局加入画像。</small>
         <small v-if="plan.queue && queue && plan.queue!==queue">本轮仅统计{{mode(plan.queue)}}，当前查询的模式不会计入本轮。</small>

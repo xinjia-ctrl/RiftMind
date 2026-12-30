@@ -1,7 +1,7 @@
-import {sessionData} from './account.ts'
+import {sessionData,personal,username} from './account.ts'
 type Page={state:string;next:number;events:{type:string;data:any}[]}
 export type QueueMode='local'|'redis'|'unknown'
-export type Receipt={id:string;react:boolean;started:number;mode?:QueueMode}
+export type Receipt={id:string;react:boolean;started:number;mode?:QueueMode;batch?:string}
 
 // Use the queue at submission. Legacy receipts and unconfirmed modes keep the original window.
 export function receiptWindow(mode?:QueueMode){
@@ -20,12 +20,31 @@ export class JobError extends Error {
 export function receiptKey(account:string,games:{id:string;player:number}[]){
   return 'rm.job.v1.'+JSON.stringify([account.trim().toLowerCase(),games.map(g=>[g.id,g.player])])
 }
+const jobStore=()=>username?personal():sessionData()
+const slot=(account:string)=>'rm.job.v2.'+account.trim().toLowerCase()
+export function currentJob(account:string,batch:string){
+  const active=restoreReceipt(slot(account))
+  if(active)return active
+  const legacy=restoreReceipt(batch)
+  if(legacy)return {...legacy,batch}
+}
+export function saveJob(account:string,job:Receipt){
+  jobStore().setItem(slot(account),JSON.stringify(job))
+}
+export function clearJob(account:string,job:Receipt){
+  // A late response must not erase a more recent receipt.
+  const keys=[slot(account)]
+  if(typeof job.batch==='string' && job.batch.startsWith('rm.job.v1.'))keys.push(job.batch)
+  for(const key of keys){
+    if(key && restoreReceipt(key)?.id===job.id)jobStore().removeItem(key)
+  }
+}
 export function restoreReceipt(key:string){
   try{
-    const value=JSON.parse(sessionData().getItem(key)??'null')
-    if(typeof value?.id==='string' && typeof value.react==='boolean' && Date.now()-value.started<receiptWindow(value.mode).ms)
+    const value=JSON.parse(jobStore().getItem(key)??'null')
+    if(typeof value?.id==='string' && typeof value.react==='boolean' && Number.isFinite(value.started) && value.started<=Date.now() && Date.now()-value.started<receiptWindow(value.mode).ms)
       return value as Receipt
-    sessionData().removeItem(key)
+    if(value!=null)jobStore().removeItem(key)
   }catch{ /* session storage is optional */ }
 }
 function wait(ms:number,signal:AbortSignal){

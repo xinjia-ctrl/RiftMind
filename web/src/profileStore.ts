@@ -116,7 +116,7 @@ export function useProfile(account:string){
       const rows=mergeSamples(s.rows,sample)
       if(!rows.some(r=>r.id===sample.id))return
       const plan=s.plan && track(s.plan,sample)
-      message='已加入画像'+(s.plan?' · '+(plan===s.plan?exclusion(s.plan,sample):'计入本轮'):'')
+      message='已加入画像'+(s.plan?' · '+(plan===s.plan?exclusion(s.plan,sample):s.plan.results.length===3?'计入本轮，已替换最晚一场':'计入本轮'):'')
       return {...s,rows,plan}
     })
     return {saved,message:error.value?'本机保存失败':message||'未加入画像'}
@@ -144,7 +144,7 @@ export function useProfile(account:string){
   async function rate(expected:Plan,id:string,executed?:boolean){
     ratingIssue.value=!await change(s=>{
       const plan=s.plan && rateMatch(s.plan,expected,id,executed)
-      if(plan)return {...s,plan}
+      if(plan)return {...s,plan:executed===undefined?reconcile({...s,plan}):plan}
     })
   }
   function updateActions(expected:Plan,checked:string[]){

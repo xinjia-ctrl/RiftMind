@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import {sessionData} from './account.ts'
 import type {Conversation} from './conversations'
 import FollowUp from './FollowUp.vue'
-import {reviewEvents,receiptKey,restoreReceipt,receiptWindow,cancelReview,JobError,type QueueMode,type Receipt} from './reviewJobs'
+import {reviewEvents,receiptKey,currentJob,saveJob,clearJob,receiptWindow,cancelReview,JobError,type QueueMode,type Receipt} from './reviewJobs'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {recall,samplesForReport,trainingSummary,rememberLesson,type Lesson,type Observation} from './memory'
 import {groups,positions,formatMetric,metricNames,type Plan} from './plan'
@@ -72,7 +71,10 @@ const busy=ref(false)
 const react=ref(false)
 const usage=ref<{label:string;tokens:number[]}[]>([])
 const key=computed(()=>receiptKey(props.account,props.games))
-const receipt=ref<Receipt|undefined>(restoreReceipt(key.value))
+const receipt=ref<Receipt|undefined>(currentJob(props.account,key.value))
+const detached=computed(()=>receipt.value && receipt.value.batch!==key.value)
+const originalAnswer=ref('')
+const storageIssue=ref(false)
 const jobStatus=ref('')
 const mode=ref<QueueMode>('unknown')
 onMounted(async()=>{
@@ -84,11 +86,12 @@ onMounted(async()=>{
 })
 const cancelling=ref(false)
 function rememberJob(value?:Receipt){
-  receipt.value=value
   try{
-    if(value) sessionData().setItem(key.value,JSON.stringify(value))
-    else sessionData().removeItem(key.value)
-  }catch{ /* the active page can still resume */ }
+    if(value) saveJob(props.account,value)
+    else if(receipt.value) clearJob(props.account,receipt.value)
+    storageIssue.value=false
+  }catch{storageIssue.value=true}
+  receipt.value=value
 }
 function forgetJob(){
   if(confirm('移除恢复入口不会取消后台任务。重新发起可能重复计费，确认移除？')){rememberJob();reset()}
@@ -121,11 +124,11 @@ function reset(){
   citation.value=undefined
   report.value=undefined
   usage.value=[]
-  answer.value=error.value=''
+  originalAnswer.value=answer.value=error.value=''
   traceId.value=''
   busy.value=false
 }
-watch(key,()=>{selected.value='';attachPlan.value=false;forgetLessons();reset();receipt.value=restoreReceipt(key.value)},{flush:'sync'})
+watch(key,()=>{selected.value='';attachPlan.value=false;forgetLessons();reset();receipt.value=currentJob(props.account,key.value)},{flush:'sync'})
 watch(()=>[training.value?.champion,training.value?.role,training.value?.metric,props.plan?.start].join('/'),()=>{attachPlan.value=false})
 watch(()=>JSON.stringify(memory.value),reset)
 watch([question,react,previous,attachPlan],reset)
@@ -134,7 +137,7 @@ async function ask(resume=false){
   if(!resume && capabilities.value?.deepseek===false) return
   if(busy.value || (resume?!receipt.value:!!receipt.value || !question.value.trim())) return
   reset()
-  const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now(),mode:mode.value}
+  const job=receipt.value??{id:crypto.randomUUID(),react:react.value,started:Date.now(),mode:mode.value,batch:key.value}
   rememberJob(job)
   const controller=new AbortController()
   pending=controller
@@ -149,6 +152,16 @@ async function ask(resume=false){
       if(pending===controller) jobStatus.value=text
     })){
       if(pending!==controller) return
+      // Event numbers refer to the old ordered snapshot. Never feed them to current tools.
+      if(detached.value){
+        if(type==='done' || type==='error'){
+          if(type==='done') originalAnswer.value=data
+          else error.value=data
+          rememberJob()
+          return
+        }
+        continue
+      }
       switch(type){
         case 'trace': traceId.value=data.id; break
         case 'agent': progress.value.push(data); break
@@ -245,11 +258,14 @@ async function ask(resume=false){
       <button v-else-if="receipt" type="button" class="btn primary" :disabled="cancelling" @click="ask(true)">恢复原任务</button>
       <button v-else class="btn primary" :disabled="!question.trim() || capabilities?.deepseek===false">请 DeepSeek 复盘 · 最多 {{react?4:2}} 次</button>
     </form>
+    <small v-if="storageIssue" role="alert">任务回执未能保存或清理，请勿重复提交。</small>
+    <p v-if="originalAnswer" class="answer"><b>原战绩复盘 · 场次编号仅对应提交时的战绩</b><br>{{originalAnswer}}</p>
     <div v-if="receipt" class="job" role="status">
+      <small v-if="detached">战绩或顺序已变化。恢复只读原任务，不关联当前场次。</small>
       {{jobStatus || '有可恢复的任务'}} · {{receipt.react?'ReAct':'规划'}} · {{new Date(receipt.started).toLocaleTimeString()}}
       <button type="button" :disabled="cancelling" @click="cancel">取消任务</button>
       <button v-if="!busy" type="button" :disabled="cancelling" @click="forgetJob">移除恢复入口</button>
-      <small>停止等待不会取消任务。提交后 {{receiptWindow(receipt.mode).label}} 内可在本标签页恢复原任务，恢复时不会提交新问题。{{receipt.mode==='redis'?'执行节点失联时不会自动重跑。':''}}</small>
+      <small>停止等待不会取消任务。提交后 {{receiptWindow(receipt.mode).label}} 内可重新查询同一 Riot ID 恢复原任务（访客限本标签页），恢复时不会提交新问题。{{receipt.mode==='redis'?'执行节点失联时不会自动重跑。':''}}</small>
     </div>
     <small>本次最多调用 {{ react?4:2 }} 次 DeepSeek，发送问题、选中对局的统计、时间线摘要及相关攻略。分析败因时优先读取负局（最多 5 场），其他问题最多 2 场。手动关联的练习方向、画像与训练摘要也会发送。询问阵容或装备时还会发送双方英雄、本人结算装备、购买时点和承伤摘要。请勿在问题里填写账号或密钥。</small>
     <small v-if="traceId">本次执行编号：{{traceId}}</small>

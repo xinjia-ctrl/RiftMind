@@ -1,4 +1,4 @@
-"""7.0 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""7.1 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
 import csv
 import xml.etree.ElementTree as ET
@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-7.0.0.jar'
+JAR = TARGET / 'riftmind-7.1.0.jar'
 
 
 @contextmanager

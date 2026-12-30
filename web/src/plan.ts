@@ -239,9 +239,15 @@ export function trainingFocus(group:Group,history:Plan[],now=Date.now()):FocusDe
   return {plan,memory,alternative,baselineMetric:baseline?.metric,previous,decision:same?'continue':'switch',reason,followUp}
 }
 
+function matchOrder(a:{started:number;id:string},b:{started:number;id:string}){
+  return a.started-b.started || (a.id<b.id?-1:a.id>b.id?1:0)
+}
 export function exclusion(plan:Plan, game:Sample,now=Date.now()) {
   if (plan.results.some(r=>r.id===game.id)) return '已计入本轮'
-  if (plan.results.length>=3) return '本轮已满'
+  if (plan.results.length>=3) {
+    if (plan.results.some(r=>r.executed!==undefined)) return '本轮已有反馈，三场名单已锁定'
+    if (!validStart(game.started,now) || plan.results.every(r=>matchOrder(r,game)<=0)) return '本轮已满'
+  }
   if (!validStart(game.started,now)) return '开局时间无效'
   if (game.started<=plan.start) return '计划开始前的对局'
   if (game.champion!==plan.champion) return '英雄不同'
@@ -263,7 +269,7 @@ export function track(plan:Plan, game:Sample):Plan {
   if(exclusion(plan,game)) return plan
   const value=valueOfGame(game,plan.metric)
   if(value==null) return plan
-  return {...plan,results:[...plan.results,{id:game.id,started:game.started,value}].sort((a,b)=>a.started-b.started)}
+  return {...plan,results:[...plan.results,{id:game.id,started:game.started,value}].sort(matchOrder).slice(0,3)}
 }
 
 export function validPlan(p:any):p is Plan {
