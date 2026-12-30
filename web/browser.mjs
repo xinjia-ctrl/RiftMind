@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
+import {writeFile,readFile,rm} from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 
 const ops = process.argv.includes('--ops')
+const evidence=new URL('../server/target/browser-checks.json',import.meta.url)
+const scenarios=[]
+function passed(name){scenarios.push(name);console.log(name)}
+if(!ops)await rm(evidence,{force:true})
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-6.7.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-7.0.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -67,7 +72,7 @@ try {
   await training()
   await page.locator('.history .training').getByText(goal, { exact: true }).waitFor()
   await page.getByRole('button', { name: '重新练习' }).waitFor()
-  console.log('Browser authentication and training persistence passed')
+  passed('Browser authentication and training persistence passed')
   if (!ops) {
     const admin=await browser.newPage({httpCredentials:{username:'riftmind',password,origin}})
     admin.setDefaultTimeout(8000)
@@ -107,7 +112,7 @@ try {
     await admin.locator('#save').click()
     await admin.locator('#diff').getByText(/发布后.*模拟修订标题/).waitFor()
     await admin.close()
-    console.log('Patch comparison and mocked revision preview passed')
+    passed('Patch comparison and mocked revision preview passed')
     const score={role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000}
     const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
       champion:'Gnar',opponent:'Camille',...score,roster:{1:{champion:'Gnar',team:100,score},
@@ -126,8 +131,14 @@ try {
         {type:'done',data:'核对兵线'}]
       return route.fulfill({json:{state:'done',next:events.length,events}})
     })
-    await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:[game],skipped:0,snapshot:"test-snapshot"}}))
-    await page.route(origin+'/api/v1/riot/review',route=>route.fulfill({json:report}))
+    const older={...game,id:'JP1_4',started:game.started-3*86400000}
+    const history=[game]
+    await page.route(origin+'/api/v1/riot/history',route=>route.fulfill({json:{games:history,skipped:0,snapshot:"test-snapshot"}}))
+    const timelines=[]
+    await page.route(origin+'/api/v1/riot/review',route=>{
+      timelines.push(route.request().postDataJSON().id)
+      return route.fulfill({json:report})
+    })
     await page.evaluate(started=>{
       const rows=[1,2,3].map(i=>({id:'JP1_'+(i+1),started:started-i*86400000,champion:'Gnar',
         role:'TOP',queue:400,early:true,multi:0,hasTen:true,gap:-100}))
@@ -148,7 +159,7 @@ try {
     await page.getByRole('button',{name:/请 DeepSeek 复盘/}).click()
     await page.getByText('时间线交叉核对 · 1 条').waitFor()
     await page.getByText('第1场 · 补刀差变化 -8 刀',{exact:true}).waitFor()
-    console.log('ReAct investigation with mocked queue passed')
+    passed('ReAct investigation with mocked queue passed')
     await page.getByRole('button',{name:'单局复盘 ↓'}).click()
     await page.locator('.recall').getByText(/下局核对 · 前 10 分钟零阵亡/).waitFor()
     await page.locator('.recall').getByText('查看依据 · 本局前 3 场').click()
@@ -163,19 +174,50 @@ try {
     await audit.getByRole('button',{name:'已在待练列表'}).waitFor()
     await audit.getByLabel('切换时段').selectOption('300')
     await audit.getByText(/对手本段没有击杀或助攻/).waitFor()
-    console.log('Investigation evidence, event navigation and practice passed')
-    await page.getByRole('navigation').getByText('训练中心').click()
+    passed('Investigation evidence, event navigation and practice passed')
+    history.push(older)
+    const nav=page.getByRole('navigation')
+    await nav.getByText('个人首页').click()
+    await page.getByRole('button',{name:'复盘最近一局',exact:true}).click()
+    await nav.getByText('个人首页').click()
+    await page.getByRole('button',{name:/打开第 2 场.*本轮待自评/}).click()
+    assert.equal(await page.locator('#selected-match').inputValue(),older.id)
+    await page.locator('.round').getByRole('button',{name:'已执行',exact:true}).click()
+    await page.locator('.round').getByText('回看第 1 场 · 已自评').waitFor()
+    await page.getByText('进入训练中心 →').click()
+    await page.locator('.round').getByText('回看第 1 场 · 已自评').click()
+    assert.equal(await page.locator('#selected-match').inputValue(),older.id)
+    await nav.getByText('个人首页').click()
+    await page.reload()
+    history.reverse()
+    await page.getByRole('button',{name:/打开第 2 场.*重新定位/}).click()
+    await page.locator('#selected-match').waitFor()
+    assert.equal(await page.locator('#selected-match').inputValue(),older.id)
+    await nav.getByText('训练中心').click()
+    passed('Home, review, linked feedback and refresh relocation passed')
     const ratings=page.locator('.practice .ratings')
-    for(const i of [1,2]){
-      await ratings.getByRole('group',{name:'第 '+i+' 场执行反馈'}).getByText('已执行',{exact:true}).click()
-      await ratings.getByText('逐局自评 · 已执行 '+i+' / 已评价 '+i+' 场').waitFor()
-    }
+    await ratings.getByText('逐局自评 · 已执行 1 / 已评价 1 场').waitFor()
+    await ratings.getByRole('group',{name:'第 2 场执行反馈'}).getByText('已执行',{exact:true}).click()
+    await ratings.getByText('逐局自评 · 已执行 2 / 已评价 2 场').waitFor()
     await ratings.getByRole('group',{name:'第 3 场执行反馈'}).getByText('未执行',{exact:true}).click()
     await ratings.getByText(/自评执行率 67%/).waitFor()
     await page.getByRole('button',{name:'归档本轮并查看新建议'}).click()
     await page.getByRole('button',{name:/改练「没有信息时保留退路」/}).click()
     await page.locator('.practice > p').filter({hasText:'敌方关键位置消失时'}).waitFor()
-    console.log('Per-match ratings, archive and alternative drill passed')
+    await nav.getByText('个人首页').click()
+    await page.locator('.home .training').getByText(/敌方关键位置消失时/).waitFor()
+    passed('Per-match ratings, archive and alternative drill passed')
+    await page.reload()
+    const before=timelines.length
+    history.shift()
+    await page.getByRole('button',{name:/打开第 1 场.*重新定位/}).click()
+    await page.getByText(/原对局不在最近列表/).waitFor()
+    assert.equal(timelines.length,before)
+    await page.setViewportSize({width:390,height:844})
+    assert.ok(await page.locator('.home').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    passed('Missing match and mobile home passed')
+    const {version}=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'))
+    await writeFile(evidence,JSON.stringify({version,scenarios}))
   }
 } finally {
   await browser?.close()

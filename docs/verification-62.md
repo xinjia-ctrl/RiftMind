@@ -1,5 +1,7 @@
 # 6.2 工程验证指南
 
+7.0 完整回归先运行 `bash scripts/integration.sh`，再运行 `python3 scripts/verify_release.py --integrated`。第二步汇总 Chrome 流程、Java 计数、行覆盖率和三组教练评测，版本不符或结果缺失时失败。沿用原有报告文件名。两步之间不要执行 Maven clean。浏览器使用模拟战绩和模型响应，外部盲测与真实回放需单独执行。
+
 ## 各项成绩如何解读
 
 | 项目 | 口径与门槛 | 执行方式 |

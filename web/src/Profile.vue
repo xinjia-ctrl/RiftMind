@@ -56,7 +56,7 @@ function showMatch(champion:string,role:string){
   filter.value=champion
   plan.value?.selectRole(champion,role)
 }
-defineExpose({choice,add,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
+defineExpose({choice,add,rate,ratingIssue,rows,history:computed(()=>state.value.history),error,showMatch,active:computed(()=>state.value.plan)})
 </script>
 <template>
   <details class="preferences">
