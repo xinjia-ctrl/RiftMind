@@ -1,5 +1,6 @@
-"""7.1 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""7.2 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
+import release_evidence as evidence
 import csv
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-7.1.0.jar'
+JAR = TARGET / 'riftmind-7.2.0.jar'
 
 
 @contextmanager
@@ -172,16 +173,45 @@ def benchmark(port, count, workers):
             for name, task, limit in [('search',search,300), ('review',review,1000)]}
 
 
+SCENARIOS = {
+    'browser-checks.json': {'training-persistence','patch-preview','guide-version','react',
+                            'investigation','journey','archive','mobile'},
+    'account-checks.json': {'account-recovery','workspace-sync','account-isolation'},
+}
+REQUIRED_SUITES = {'riftmind.'+name+'Test' for name in (
+    'BackgroundReviews','Editor','ExternalSmoke','GuideApi','JdbcTransaction','Planner',
+    'QuotaContext','Regression','ReviewInvestigation','ReviewJobState','RiotHistory',
+    'SqlCatalog','access.Accounts','access.LocalAccess','access.Protection','training.TrainingBackup')}
+REQUIRED_CASES = {('riftmind.RegressionTest','redis'), ('riftmind.ExternalSmokeTest','pgvectorIndex'),
+                  ('riftmind.ExternalSmokeTest','mysqlCatalog'),
+                  ('riftmind.ReviewInvestigationTest','patchCautionsUseOriginalGameNumber')}
+
+
 def integrated(target, version):
-    # Read only numeric counters and named browser scenarios, never test output or player data.
-    browser = json.loads((target/'browser-checks.json').read_text())
-    if browser['version'] != version or len(set(browser['scenarios'])) < 7:
-        raise ValueError('浏览器流程未完成或版本不匹配')
+    manifest = json.loads((target/evidence.MANIFEST).read_text())
+    evidence.validate(target,version,manifest)
+    scenarios = []
+    for file,required in SCENARIOS.items():
+        names = json.loads((target/file).read_text())['scenarios']
+        if not isinstance(names,list) or len(names)!=len(required) or set(names)!=required:
+            raise ValueError(f'{file} 浏览器场景清单不匹配')
+        scenarios.extend(names)
+    browser = dict(version=version, scenarios=scenarios)
     counts = dict(tests=0, failures=0, errors=0, skipped=0)
+    suites, cases = set(), set()
     for file in (target/'surefire-reports').glob('TEST-*.xml'):
         suite = ET.parse(file).getroot()
+        name = suite.attrib['name']
+        if name in suites or file.name != f'TEST-{name}.xml':
+            raise ValueError('Java 套件重复或报告文件名不符')
+        executed = [case for case in suite.findall('testcase') if case.find('skipped') is None]
+        if executed:
+            suites.add(name)
+            cases.update((name,case.attrib['name']) for case in executed)
         for key in counts:
             counts[key] += int(suite.attrib[key])
+    if not REQUIRED_SUITES <= suites or not REQUIRED_CASES <= cases:
+        raise ValueError('必跑 Java 套件或用例未执行')
     counter = ET.parse(target/'site/jacoco/jacoco.xml').find("counter[@type='LINE']")
     covered, missed = (int(counter.attrib[key]) for key in ('covered', 'missed'))
     counts['lineCoverage'] = round(100 * covered / (covered + missed), 2)
@@ -192,7 +222,8 @@ def integrated(target, version):
               and covered * 100 >= (covered + missed) * 85
               and all(key in coach and coach[key]['coach'] == coach[key]['total'] >= minimum
                       for key, minimum in [('cases',48),('paraphrases',28),('routing',24)]))
-    return dict(browser=browser, java=counts, coach=coach, passed=passed)
+    return dict(browser=browser, java=counts, coach=coach, passed=passed,
+                run=manifest['run'], revision=manifest['revision'], jar_sha256=manifest['build'][JAR.name])
 
 
 def main():
@@ -208,6 +239,9 @@ def main():
     output = TARGET / ('blind-62.json' if args.blind else 'verification-62.json')
     output.unlink(missing_ok=True)
     report = dict(time=datetime.now(timezone.utc).isoformat(), artifact=JAR.name)
+    if args.integrated:
+        version = json.loads((ROOT/'web/package.json').read_text())['version']
+        report['integration'] = integrated(TARGET,version)
     with server() as port:
         catalog = request(port, 'catalog')
         cases = list(catalog_cases(catalog))
@@ -229,7 +263,8 @@ def main():
             passed = len(cases)>=300 and report['catalog']['hits']==len(cases) and all(
                 v['passed'] for v in report['load'].values())
     if args.integrated:
-        report['integration'] = integrated(TARGET, json.loads((ROOT/'web/package.json').read_text())['version'])
+        if integrated(TARGET,version) != report['integration']:
+            raise ValueError('压测期间验收批次发生变化')
         report['scope'] = 'Automated regression only. Independent blind and 50-match replay are separate evaluations.'
         passed = passed and report['integration']['passed']
     report['passed'] = passed

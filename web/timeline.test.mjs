@@ -29,7 +29,7 @@ test('画像按对局去重、按时间截断并排除缺失经济差',()=>{
   assert.equal(full.at(-1).started,3)
 })
 
-import {patchNote,evidence} from './src/timeline.ts'
+import {guideWarnings,patchNote,evidence} from './src/timeline.ts'
 test('复盘只使用此前同英雄同位置记录，对齐经济和事件区间',()=>{
   const game={id:'this',champion:'XinZhao',role:'JUNGLE',started:100,seconds:1101,
     roster:{1:{team:100}},player:1,deaths:6,kills:3,assists:2}
@@ -118,4 +118,15 @@ test('对局与攻略按主次版本比较，旧记录缺少版本时明确提�
   assert.equal(patchNote('16.24','16.24.1'),'')
   assert.match(patchNote('16.2','16.24.1'),/不一致/)
   assert.match(patchNote(null,'16.24.1'),/未知/)
+  assert.equal(patchNote('16.24.123.4','16.24.1'),'')
+  assert.match(patchNote('16.24','invalid'),/攻略版本未知/)
+  assert.match(patchNote('16.24x','16.24.1'),/对局版本未知/)
+})
+
+test('混合版本按原场次编号匹配，乱序卡片跳过同版，缺失版本保留提示',()=>{
+  const games=[{gamePatch:'16.24'},{gamePatch:'16.23'},{}]
+  const notes=guideWarnings(games,[3,1,2].map(number=>({number,patch:'16.24.1'})))
+  assert.deepEqual(notes.map(row=>row.number),[3,2])
+  assert.match(notes[0].note,/未知/)
+  assert.match(notes[1].note,/16.23 与攻略版本 16.24.1 不一致/)
 })

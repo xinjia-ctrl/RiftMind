@@ -68,6 +68,15 @@ final class ReviewTeam {
 
     record Situation(Game game,int number,MatchReview review) {}
     record TacticsTask(List<Situation> games,String question,Memory memory) {}
+    static String patchCaution(int number,String game,String guide) {
+        String actual=game==null?null:RiotHistory.gamePatch(game);
+        String expected=guide==null?null:RiotHistory.gamePatch(guide);
+        if (actual!=null && actual.equals(expected)) return "";
+        String reason=actual==null?"对局版本未知":expected==null?"攻略版本未知":
+            "对局版本 "+actual+" 与攻略版本 "+expected+" 不一致";
+        return "第"+number+"场 "+reason+"，装备与技能建议仅供参考，优先核对本局时间线。";
+    }
+
     record Advice(List<TacticalReview.Card> cards,List<String> facts) {}
     static final class Tactics extends Specialist<TacticsTask,Advice> {
         private final Catalog catalog;
@@ -90,6 +99,8 @@ final class ReviewTeam {
                         continue;
                     }
                     cards.add(card);
+                    String caution=patchCaution(number,game.game().gamePatch(),card.patch());
+                    if (!caution.isEmpty()) facts.add(caution);
                     if (card.gear()!=null) {
                         var gear=card.gear();
                         facts.add("第"+number+"场 "+gear.lineup()+"。结算装备："+gear.inventory()+"。"

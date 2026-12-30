@@ -62,18 +62,56 @@ class VerificationTest(unittest.TestCase):
     def test_integrated_rejects_stale_and_incomplete_results(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        with TemporaryDirectory() as tmp:
+        ev = checks.evidence
+        version = json.loads((checks.ROOT/'web/package.json').read_text())['version']
+        with TemporaryDirectory() as tmp, patch.object(ev,'source',return_value={'commit':'abc','source':'def'}):
             root = Path(tmp)
-            (root/'browser-checks.json').write_text(json.dumps(dict(version='7',scenarios=list('abcdefg'))))
-            with self.assertRaises(ValueError):
-                checks.integrated(root, 'old')
+            jar = root/checks.JAR.name
+            jar.write_bytes(b'build')
             (root/'site/jacoco').mkdir(parents=True)
             (root/'site/jacoco/jacoco.xml').write_text('<report><counter type="LINE" covered="85" missed="15"/></report>')
-            (root/'surefire-reports').mkdir()
-            (root/'surefire-reports/TEST-demo.xml').write_text('<testsuite tests="2" skipped="1" errors="0" failures="0"/>')
+            suites = root/'surefire-reports'
+            suites.mkdir()
+            for name in checks.REQUIRED_SUITES:
+                cases = [case for suite,case in checks.REQUIRED_CASES if suite==name] or ['demo']
+                rows = ''.join(f'<testcase name="{case}"/>' for case in cases)
+                (suites/f'TEST-{name}.xml').write_text(
+                    f'<testsuite name="{name}" tests="{len(cases)}" skipped="0" errors="0" failures="0">{rows}</testsuite>')
             results = root/'coach-eval.tsv'
             base = 'dataset\tdirect\tcoach\ttotal\ncases\t48\t48\t48\nparaphrases\t26\t28\t28\n'
             results.write_text(base)
-            self.assertFalse(checks.integrated(root, '7')['passed'])
+            for filename,ids in checks.SCENARIOS.items():
+                (root/filename).write_text(json.dumps(dict(version=version,run='current',scenarios=sorted(ids))))
+            def seal():
+                data = dict(version=version,run='current',revision=ev.source(),build=ev.build_files(root,version),
+                            browser={name:ev.digest(root/name) for name in ev.BROWSERS})
+                (root/ev.MANIFEST).write_text(json.dumps(data))
+            def rejects():
+                with self.assertRaises(ValueError):
+                    checks.integrated(root,version)
+            seal()
+            self.assertFalse(checks.integrated(root,version)['passed'])
             results.write_text(base+'routing\t23\t24\t24\n')
-            self.assertTrue(checks.integrated(root, '7')['passed'])
+            rejects()
+            seal()
+            self.assertTrue(checks.integrated(root,version)['passed'])
+            with patch.object(ev,'source',return_value={'commit':'new','source':'def'}):
+                rejects()
+            jar.write_bytes(b'other')
+            rejects()
+            jar.write_bytes(b'build')
+            for filename in ev.BROWSERS:
+                report = root/filename
+                original = report.read_text()
+                for update in [dict(version='old'),dict(run='previous'),dict(scenarios=list('abcdefgh'))]:
+                    report.write_text(json.dumps({**json.loads(original),**update}))
+                    seal()
+                    rejects()
+                report.write_text(original)
+            smoke = suites/'TEST-riftmind.ExternalSmokeTest.xml'
+            smoke.write_text(smoke.read_text().replace('name="mysqlCatalog"/>','name="mysqlCatalog"><skipped/></testcase>'))
+            seal()
+            rejects()
+            smoke.unlink()
+            seal()
+            rejects()

@@ -5,10 +5,10 @@ import {reviewEvents,receiptKey,currentJob,saveJob,clearJob,receiptWindow,cancel
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {recall,samplesForReport,trainingSummary,rememberLesson,type Lesson,type Observation} from './memory'
 import {groups,positions,formatMetric,metricNames,type Plan} from './plan'
-import type {Sample} from './timeline'
+import {guideWarnings,type Sample} from './timeline'
 import {capabilities,hero,version} from './data'
 import {equipment,type Items} from './equipment'
-type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {mapId:number;player:number;queue:number;roster:import('./timeline').Roster}
+type Game=Pick<Sample,'id'|'started'|'champion'|'role'> & {gamePatch?:string|null;mapId:number;player:number;queue:number;roster:import('./timeline').Roster}
 const props=defineProps<{account:string;snapshot:string;scope:string;plan?:Plan;games:Game[];recallEnabled:boolean;saved:Sample[]}>()
 const emit=defineEmits<{saved:[];remember:[sample:Sample]}>()
 const dialogue=ref<InstanceType<typeof FollowUp>>()
@@ -50,6 +50,7 @@ const crossChecks=computed(()=>facts.value.filter(f=>f.startsWith('交叉核对 
 type Gear={lineup:string;inventory:string;overlap:string;pressure:string;encounter:string;purchases:string;task:string}
 type Card={gear?:Gear|null;number:number;hero:string;cue:string;method:string;patch:string;source:string;title:string;quote:string}
 const cards=ref<Card[]>([])
+const patchWarnings=computed(()=>guideWarnings(props.games,cards.value))
 const items=ref<Items>({})
 const displayItems=(text:string)=>text.replace(/装备 #(\d+)/g,(raw,id)=>items.value[id]?.name || raw)
 watch([()=>cards.value.some(c=>c.gear?.inventory.includes('装备 #')),version],async ([needed,patch],_,cleanup)=>{
@@ -311,6 +312,9 @@ async function ask(resume=false){
       <small v-else-if="report.rows.some(r=>r.sample)">有效场次已在本机画像中。</small>
       <small v-else>没有可保存的完整 10 分钟采样，可在单局复盘中查看。</small>
     </section>
+    <aside v-if="patchWarnings.length" class="patch-warning" role="note" aria-label="攻略版本提示">
+      <div v-for="row in patchWarnings" :key="row.number">第{{row.number}}场 · {{row.note}}</div>
+    </aside>
     <details v-if="cards.length">
       <summary>查看 {{cards.length}} 条攻略与练习依据</summary>
       <div class="references">
@@ -374,5 +378,6 @@ p{margin:8px 0;overflow-wrap:anywhere}
 .references section{border:1px solid var(--line);padding:14px;overflow-wrap:anywhere}
 .references strong{float:right;color:#225d56;font-size:14px}
 .references .picked{border-color:#225d56;background:#eff6f1}
+.patch-warning{margin:12px 0;padding:10px 14px;border-left:3px solid #bf8725;background:#fff7e6;color:#694716;font-size:14px;line-height:1.6}
 .answer{white-space:pre-wrap}
 </style>

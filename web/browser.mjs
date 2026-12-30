@@ -8,10 +8,10 @@ import { chromium } from 'playwright'
 const ops = process.argv.includes('--ops')
 const evidence=new URL('../server/target/browser-checks.json',import.meta.url)
 const scenarios=[]
-function passed(name){scenarios.push(name);console.log(name)}
+function passed(id,name){scenarios.push(id);console.log(name)}
 if(!ops)await rm(evidence,{force:true})
 const password = randomBytes(24).toString('hex')
-const server = spawn('java', ['-jar', 'target/riftmind-7.1.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
+const server = spawn('java', ['-jar', 'target/riftmind-7.2.0.jar', '--server.port=0', ...(ops ? ['--spring.profiles.active=ops'] : [])], {
   cwd: '../server',
   env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, RIFTMIND_LOCAL_TOKEN: password },
   stdio: ['ignore', 'pipe', 'inherit']
@@ -72,7 +72,7 @@ try {
   await training()
   await page.locator('.history .training').getByText(goal, { exact: true }).waitFor()
   await page.getByRole('button', { name: '重新练习' }).waitFor()
-  passed('Browser authentication and training persistence passed')
+  passed('training-persistence','Browser authentication and training persistence passed')
   if (!ops) {
     const admin=await browser.newPage({httpCredentials:{username:'riftmind',password,origin}})
     admin.setDefaultTimeout(8000)
@@ -80,7 +80,12 @@ try {
     await admin.goto(origin+'/admin.html#patch')
     const compareFiles=async()=>{
       await admin.getByText('或选择本机 Data Dragon 文件').click()
-      for(const [key,version,hp] of [['oldFile','16.23.1',10],['newFile','16.24.1',11]]){
+      const to=admin.locator('#to')
+      await admin.waitForFunction(()=>document.querySelector('#to')?.value)
+      const next=await to.inputValue()
+      const from=admin.locator('#from')
+      if(!await from.inputValue())await from.fill((Number(next.split('.')[0])-1)+'.24.1')
+      for(const [key,version,hp] of [['oldFile',await from.inputValue(),10],['newFile',next,11]]){
         await admin.locator('#'+key).setInputFiles({name:'champion.json',mimeType:'application/json',
           buffer:Buffer.from(JSON.stringify({type:'champion',version,data:{Gnar:{stats:{hp}}}}))})
       }
@@ -112,9 +117,9 @@ try {
     await admin.locator('#save').click()
     await admin.locator('#diff').getByText(/发布后.*模拟修订标题/).waitFor()
     await admin.close()
-    passed('Patch comparison and mocked revision preview passed')
+    passed('patch-preview','Patch comparison and mocked revision preview passed')
     const score={role:'TOP',kills:0,deaths:0,assists:0,items:[],gold:5000,cs:80,damage:5000}
-    const game={id:'JP1_1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
+    const game={id:'JP1_1',gamePatch:'15.1',queue:400,started:Date.now(),seconds:960,mapId:11,player:1,rival:6,win:false,
       champion:'Gnar',opponent:'Camille',...score,roster:{1:{champion:'Gnar',team:100,score},
         6:{champion:'Camille',team:200,score:{...score,kills:1}}}}
     const trend=[300,360,420,600].map((seconds,i)=>({seconds,gold:1500+i*100,cs:31+i,jungle:0,
@@ -128,6 +133,7 @@ try {
       assert.equal(query.react,true)
       assert.match(query.question,/经济回落/)
       const events=[{type:'step',data:'执行 · 交叉核对'},{type:'facts',data:['交叉核对 · 第1场 · 补刀差变化 -8 刀']},
+        {type:'card',data:{number:1,hero:'纳尔',patch:'16.24.1',cue:'核对装备',method:'模拟',source:'Gnar',title:'攻略',quote:'核对时间线'}},
         {type:'done',data:'核对兵线'}]
       return route.fulfill({json:{state:'done',next:events.length,events}})
     })
@@ -159,7 +165,9 @@ try {
     await page.getByRole('button',{name:/请 DeepSeek 复盘/}).click()
     await page.getByText('时间线交叉核对 · 1 条').waitFor()
     await page.getByText('第1场 · 补刀差变化 -8 刀',{exact:true}).waitFor()
-    passed('ReAct investigation with mocked queue passed')
+    await page.getByRole('note',{name:'攻略版本提示'}).filter({hasText:'第1场 · 对局版本 15.1 与攻略版本 16.24.1 不一致'}).waitFor()
+    passed('guide-version','Per-match guide version warning passed')
+    passed('react','ReAct investigation with mocked queue passed')
     await page.getByRole('button',{name:'单局复盘 ↓'}).click()
     await page.locator('.recall').getByText(/下局核对 · 前 10 分钟零阵亡/).waitFor()
     await page.locator('.recall').getByText('查看依据 · 本局前 3 场').click()
@@ -174,7 +182,7 @@ try {
     await audit.getByRole('button',{name:'已在待练列表'}).waitFor()
     await audit.getByLabel('切换时段').selectOption('300')
     await audit.getByText(/对手本段没有击杀或助攻/).waitFor()
-    passed('Investigation evidence, event navigation and practice passed')
+    passed('investigation','Investigation evidence, event navigation and practice passed')
     history.push(older)
     const nav=page.getByRole('navigation')
     await nav.getByText('个人首页').click()
@@ -194,7 +202,7 @@ try {
     await page.locator('#selected-match').waitFor()
     assert.equal(await page.locator('#selected-match').inputValue(),older.id)
     await nav.getByText('训练中心').click()
-    passed('Home, review, linked feedback and refresh relocation passed')
+    passed('journey','Home, review, linked feedback and refresh relocation passed')
     const ratings=page.locator('.practice .ratings')
     await ratings.getByText('逐局自评 · 已执行 1 / 已评价 1 场').waitFor()
     await ratings.getByRole('group',{name:'第 2 场执行反馈'}).getByText('已执行',{exact:true}).click()
@@ -206,7 +214,7 @@ try {
     await page.locator('.practice > p').filter({hasText:'敌方关键位置消失时'}).waitFor()
     await nav.getByText('个人首页').click()
     await page.locator('.home .training').getByText(/敌方关键位置消失时/).waitFor()
-    passed('Per-match ratings, archive and alternative drill passed')
+    passed('archive','Per-match ratings, archive and alternative drill passed')
     await page.reload()
     const before=timelines.length
     history.shift()
@@ -215,9 +223,9 @@ try {
     assert.equal(timelines.length,before)
     await page.setViewportSize({width:390,height:844})
     assert.ok(await page.locator('.home').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-    passed('Missing match and mobile home passed')
+    passed('mobile','Missing match and mobile home passed')
     const {version}=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'))
-    await writeFile(evidence,JSON.stringify({version,scenarios}))
+    await writeFile(evidence,JSON.stringify({version,scenarios,run:JSON.parse(process.env.RIFTMIND_BUILD||'{}').run}))
   }
 } finally {
   await browser?.close()

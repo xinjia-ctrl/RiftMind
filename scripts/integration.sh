@@ -2,6 +2,8 @@
 # Only create disposable databases on random loopback ports.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+RIFTMIND_BUILD=$(python3 scripts/release_evidence.py begin)
+export RIFTMIND_BUILD
 containers=()
 cleanup() {
   for id in "${containers[@]:-}"; do
@@ -30,4 +32,6 @@ export RIFTMIND_TEST_PG_PORT=$(local_port "$pg" 5432)
 export RIFTMIND_TEST_REDIS_PORT=$(local_port "$redis" 6379)
 unset RIFTMIND_SMOKE_DEEPSEEK RIFTMIND_SMOKE_RIOT
 bash verify.command
+RIFTMIND_BUILD=$(python3 scripts/release_evidence.py built)
 (cd web && node browser.mjs && node accounts.mjs)
+python3 scripts/release_evidence.py finish
