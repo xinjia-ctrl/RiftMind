@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import riftmind.knowledge.QueryVectors;
 
 import java.sql.*;
@@ -11,7 +13,6 @@ import java.time.Duration;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
-import riftmind.Knowledge.Doc;
 
 @Service
 public class VectorIndex implements AutoCloseable {

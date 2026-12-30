@@ -1,13 +1,14 @@
-package riftmind;
+package riftmind.knowledge;
 
 import java.util.*;
-import riftmind.Knowledge.Doc;
-import riftmind.Knowledge.Rank;
-import riftmind.RetrievalChannels.Rankings;
+import riftmind.knowledge.RetrievalChannels.Rankings;
 
 /** One run owns its scores and explanations. Only the ordered processors are shared. */
-final class RetrievalPipeline {
-    record Result(List<Doc> hits,Map<String,Rank> ranks) {}
+public final class RetrievalPipeline {
+    @FunctionalInterface
+    public interface Reranker { List<Doc> rank(String query,List<Doc> candidates); }
+
+    public record Result(List<Doc> hits,Map<String,Rank> ranks) {}
 
     @FunctionalInterface
     private interface Processor { void apply(RetrievalPipeline run); }
@@ -32,17 +33,19 @@ final class RetrievalPipeline {
         this.heroCount=heroCount;
     }
 
-    static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount) {
+    public static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount) {
         return process(candidates,rankings,normalizedQuery,heroCount,null);
     }
 
-    static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount,GuideReranker reranker) {
+    public static Result process(List<Doc> candidates,Rankings rankings,String normalizedQuery,int heroCount,Reranker reranker) {
         var run=new RetrievalPipeline(candidates,rankings,normalizedQuery,heroCount);
         for (var step:STEPS) step.apply(run);
         if (reranker!=null) {
             // Keep explicit stage and topic matches above generic fallback guides.
             var ordered=reranker.rank(normalizedQuery,run.candidates);
-            if (!ordered.equals(run.candidates)) {
+            // A reranker may only permute the original documents, never replace their content.
+            if (ordered!=null && !ordered.equals(run.candidates) && ordered.size()==run.candidates.size()
+                    && new HashSet<>(ordered).equals(new HashSet<>(run.candidates))) {
                 run.candidates=ordered.stream()
                     .sorted(Comparator.comparingDouble((Doc d)->GuideRanking.boost(d,normalizedQuery,heroCount>=2).weight()).reversed())
                     .toList();
@@ -57,7 +60,7 @@ final class RetrievalPipeline {
         fuse(scores,rankings.vector());
     }
 
-    static void fuse(Map<String,Double> scores,List<String> ranking) {
+    public static void fuse(Map<String,Double> scores,List<String> ranking) {
         for (int i=0;i<ranking.size();i++) scores.merge(ranking.get(i),1.0/(60+i+1),Double::sum);
     }
 

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.io.IOException;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -69,7 +71,7 @@ public class CoachModel {
 
     record Summary(String text,List<String> ids,int inputTokens,int outputTokens,long ms) {}
 
-    Summary synthesize(String question,List<Knowledge.Doc> docs) {
+    Summary synthesize(String question,List<Doc> docs) {
         if (!enabled() || docs.isEmpty() || docs.size()>4) return null;
         var evidence=new ArrayList<String>();
         for (var doc:docs) {
@@ -91,7 +93,7 @@ public class CoachModel {
         var cited=new HashSet<String>();
         while (refs.find()) cited.add(refs.group(1));
         if (!expected.equals(cited)) return null;
-        return new Summary(text,docs.stream().map(Knowledge.Doc::id).toList(),
+        return new Summary(text,docs.stream().map(Doc::id).toList(),
             reply.inputTokens(),reply.outputTokens(),CoachMetrics.elapsed(start));
     }
 }

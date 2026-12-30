@@ -1,13 +1,27 @@
-package riftmind;
+package riftmind.knowledge;
 
 import java.util.*;
-import riftmind.Knowledge.Doc;
 
 /** Score Chinese bigrams within the filtered candidate set. Keep intent separate from text relevance. */
-final class GuideRanking {
+public final class GuideRanking {
+    private static final String KNOCKUP="(?:普攻|平a|普a).{0,10}(?:击飞|挑飞|打到空中|挑起)";
+    private static final String ENGAGE="切入?后排|队友跟进|五人抱团|五打五|5v5";
+
+    public static String normalize(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9一-龥]","")
+            .replace("3级","三级").replace("6级","六级").replace("ban","禁用")
+            .replace("怎么出装备","出装").replace("怎么防抓","防抓").replace("打团","团战");
+    }
+
+    public static String impliedTool(String q) {
+        if (q.matches(".*(装备|出装|买什么|出什么|符文|加点|技能点|神装|购物清单).*")) return "";
+        if (q.matches(".*"+KNOCKUP+".*")) return "连招";
+        return q.matches(".*(?:"+ENGAGE+").*") ? "团战" : "";
+    }
+
     private record Match(Doc doc,int length,Map<String,Integer> frequency) {}
 
-    static List<String> lexical(List<Doc> corpus,String query) {
+    public static List<String> lexical(List<Doc> corpus,String query) {
         var terms=new LinkedHashSet<String>();
         if (query.length()==1) terms.add(query);
         for (int i=1;i<query.length();i++) terms.add(query.substring(i-1,i+1));
@@ -15,7 +29,7 @@ final class GuideRanking {
         var matches=new ArrayList<Match>();
         double total=0;
         for (var doc:corpus) {
-            String title=Knowledge.normalize(doc.title()),body=Knowledge.normalize(doc.text());
+            String title=normalize(doc.title()),body=normalize(doc.text());
             int length=title.length()+body.length();
             total+=length;
             var tf=new HashMap<String,Integer>();
@@ -60,19 +74,19 @@ final class GuideRanking {
         "三级",List.of("三级","到三","升三","三个基础技能齐","三个小技能齐"),
         "六级",List.of("六级","有大招","到六","升六","有大了","解锁大招"),
         "撤退",List.of("撤退","该走","后撤","该退","撤离","别打","该收手","不能继续追","别追","停止追击"));
-    static int stageIndex(String query,String stage) {
+    public static int stageIndex(String query,String stage) {
         return STAGES.get(stage).stream().mapToInt(query::indexOf).filter(i->i>=0).min().orElse(-1);
     }
 
-    record Boost(String reason,double weight) {}
-    static Boost boost(Doc d,String q,boolean pair) {
+    public record Boost(String reason,double weight) {}
+    public static Boost boost(Doc d,String q,boolean pair) {
         if (pair && d.kind().equals("对线")) {
             for (var stage:STAGES.entrySet())
                 if (d.title().contains(" · "+stage.getKey()) && stage.getValue().stream().anyMatch(q::contains))
                     return new Boost("对线阶段 · "+stage.getKey(),0.10);
             return new Boost("指定对位",0.04);
         }
-        if ((d.kind().equals("连招") || d.kind().equals("团战")) && d.kind().equals(CoachPlan.impliedTool(q)))
+        if ((d.kind().equals("连招") || d.kind().equals("团战")) && d.kind().equals(impliedTool(q)))
             return new Boost("动作意图 · "+d.kind(),0.08);
         if (q.contains(d.kind()) || HINTS.getOrDefault(d.kind(),List.of()).stream().anyMatch(q::contains))
             return new Boost("问题类型 · "+d.kind(),0.05);

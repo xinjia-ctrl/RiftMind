@@ -1,11 +1,13 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+import riftmind.review.EventSink;
+
 import java.io.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import riftmind.Knowledge.Doc;
 
 @Service
 public class Coach {

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.review.ReviewExecution;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,7 +32,7 @@ final class SseLifecycleTest {
         var query=new ReviewAgent.Query("snapshot","断线测试");
         var modelCalls=new AtomicInteger();
         try {
-            assertThrows(IOException.class,()->execution.direct(query,disconnected,session->{
+            assertThrows(IOException.class,()->execution.direct(Boolean.TRUE.equals(query.react()),disconnected,session->{
                 session.emit("step","写入时发现客户端断开");
                 session.model("不得继续调用",()->{
                     modelCalls.incrementAndGet();

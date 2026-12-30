@@ -1,5 +1,9 @@
 package riftmind;
 
+import riftmind.agent.ReviewTools;
+import riftmind.review.EventSink;
+import riftmind.review.ReviewExecution;
+
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,11 +20,11 @@ final class ReviewAgentTest {
         var query=new ReviewAgent.Query("snapshot","复盘");
         var events=new ArrayList<String>();
         EventSink sink=(type,data)->events.add(type);
-        execution.direct(query,sink,session->{
-            execution.direct(query,sink,other->fail("并发请求应拒绝"));
+        execution.direct(Boolean.TRUE.equals(query.react()),sink,session->{
+            execution.direct(Boolean.TRUE.equals(query.react()),sink,other->fail("并发请求应拒绝"));
             Thread.currentThread().interrupt();
             try {
-                assertThrows(InterruptedIOException.class,()->execution.queued(query,sink,other->fail()));
+                assertThrows(InterruptedIOException.class,()->execution.queued(Boolean.TRUE.equals(query.react()),sink,other->fail()));
                 assertTrue(Thread.currentThread().isInterrupted());
             } finally { Thread.interrupted(); }
             assertTrue(session.model("规划工具",()->new DeepSeek.Answer("",0,0,false,"繁忙")).isEmpty());
@@ -36,7 +40,7 @@ final class ReviewAgentTest {
             public boolean interrupted() { return cancelledEvents.contains("step"); }
             public void emit(String type,Object data) { cancelledEvents.add(type); }
         };
-        assertThrows(InterruptedIOException.class,()->execution.queued(query,cancelled,session->{
+        assertThrows(InterruptedIOException.class,()->execution.queued(Boolean.TRUE.equals(query.react()),cancelled,session->{
             session.emit("step","准备调用");
             session.model("规划工具",()->fail("已取消的请求不能调用模型"));
         }));
@@ -44,8 +48,8 @@ final class ReviewAgentTest {
         assertEquals(1,metrics.snapshot().interrupted());
         assertEquals(1,metrics.snapshot().models());
 
-        execution.direct(query,sink,session->{ throw new IllegalStateException("private"); });
-        execution.queued(query,sink,session->session.complete("完成"));
+        execution.direct(Boolean.TRUE.equals(query.react()),sink,session->{ throw new IllegalStateException("private"); });
+        execution.queued(Boolean.TRUE.equals(query.react()),sink,session->session.complete("完成"));
         assertEquals(List.of("trace","error","trace","done"),events);
         assertEquals(4,metrics.snapshot().requests());
         assertEquals(1,metrics.snapshot().completed());
@@ -56,10 +60,10 @@ final class ReviewAgentTest {
         try {
             var metrics=new ReviewMetrics(path.toString());
             for(int i=0;i<105;i++) {
-                var run=new ReviewMetrics.Run();
+                var run=metrics.start(true);
                 if(i>=85) run.outcome="完成";
                 run.steps.add(new ReviewMetrics.Step("选择",12,true,true,10,2));
-                metrics.record(run,true);
+                run.finish();
             }
             for(int i=0;i<21;i++) metrics.evaluate();
             var stored=metrics.snapshot();
@@ -77,7 +81,7 @@ final class ReviewAgentTest {
                 assertEquals(120,rows.getInt(1));
             }
             var fallback=new ReviewMetrics(path.resolve("missing.sqlite").toString());
-            fallback.record(new ReviewMetrics.Run(),false);
+            fallback.start(false).finish();
             assertEquals("unavailable",fallback.snapshot().storage());
             assertEquals(1,fallback.snapshot().requests());
         } finally { java.nio.file.Files.deleteIfExists(path); }
@@ -87,15 +91,15 @@ final class ReviewAgentTest {
         return new Game(id,100,1500,420,champion,"","JUNGLE",win,2,1,3,180,1,6,11,Map.of());
     }
     static void run(CatalogStore store,Knowledge knowledge) throws Exception {
-        assertTrue(ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
-        assertEquals(List.of("时间线"),ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
+        assertTrue(ReviewTools.parsePlan("{\"tools\":[\"时间线\",\"写入\"]}").isEmpty());
+        assertEquals(List.of("时间线"),ReviewTools.parsePlan("{\"tools\":[\"时间线\",\"时间线\"]}"));
         archive();
         execution();
         var suite=ReviewEvaluation.checks();
         assertEquals(12,suite.size());
         for (var check:suite) assertTrue(check.passed(),check.name());
         var window=new ReviewMetrics();
-        for (int i=0;i<101;i++) window.record(new ReviewMetrics.Run(),false);
+        for (int i=0;i<101;i++) window.start(false).finish();
         assertEquals(100,window.snapshot().requests());
         assertEquals(10,window.snapshot().recent().size());
         regression(store,knowledge);

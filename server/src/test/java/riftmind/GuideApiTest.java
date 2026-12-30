@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.RetrievalPipeline;
+
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;

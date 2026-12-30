@@ -1,4 +1,4 @@
-package riftmind;
+package riftmind.agent;
 
 import io.agentscope.core.message.*;
 import io.agentscope.core.tool.*;
@@ -9,22 +9,22 @@ import tools.jackson.databind.*;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Request-scoped capabilities. Game selection and all arguments stay on the server. */
-final class ReviewTools {
+public final class ReviewTools {
     private static final JsonMapper JSON=JsonMapper.builder()
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
         .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).build();
-    static final Map<String,String> CATALOG=Map.of(
+    public static final Map<String,String> CATALOG=Map.of(
         "胜负对比","比较胜负场均阵亡",
         "时间线","查首次阵亡和经济差，供攻略分析资源、装备和关键事件",
         "英雄攻略","结合已有证据检索攻略和练习，执行后结束取证");
     // Only the server may schedule this read-only follow-up, outside the model action list.
-    static final String VERIFY="交叉核对";
+    public static final String VERIFY="交叉核对";
     private final Toolkit toolkit=new Toolkit();
     private final Set<String> remaining=new LinkedHashSet<>();
 
-    @FunctionalInterface interface Action { void collect(List<String> facts) throws IOException; }
+    @FunctionalInterface public interface Action { void collect(List<String> facts) throws IOException; }
 
-    ReviewTools(Action compare,Action timeline,Action guide,Action verify) {
+    public ReviewTools(Action compare,Action timeline,Action guide,Action verify) {
         register("胜负对比",compare);
         register("时间线",timeline);
         register("英雄攻略",guide);
@@ -51,9 +51,9 @@ final class ReviewTools {
         });
     }
 
-    boolean executed(String name) { return (CATALOG.containsKey(name) || VERIFY.equals(name)) && !remaining.contains(name); }
+    public boolean executed(String name) { return (CATALOG.containsKey(name) || VERIFY.equals(name)) && !remaining.contains(name); }
 
-    List<String> execute(String name) {
+    public List<String> execute(String name) {
         if (VERIFY.equals(name) && !executed("时间线")) throw new IllegalStateException("缺少时间线");
         if (!remaining.remove(name)) throw new IllegalArgumentException("未知或重复的工具");
         var use=new ToolUseBlock(UUID.randomUUID().toString(),name,Map.of(),"{}",Map.of());
@@ -63,7 +63,7 @@ final class ReviewTools {
         return List.of(JSON.readValue(text.getText(),String[].class));
     }
 
-    List<String> options(boolean needsTimeline) {
+    public List<String> options(boolean needsTimeline) {
         if (!remaining.contains("英雄攻略")) return List.of();
         var options=new ArrayList<>(remaining);
         options.remove(VERIFY);
@@ -72,7 +72,21 @@ final class ReviewTools {
         return options;
     }
 
-    static String decision(String raw,List<String> allowed) {
+    public static List<String> parsePlan(String text) {
+        try {
+            var items=JSON.readTree(text).path("tools");
+            if (!items.isArray() || items.size()>CATALOG.size()) return List.of();
+            var plan=new LinkedHashSet<String>();
+            for (var item:items) {
+                String tool=item.asString("");
+                if (!CATALOG.containsKey(tool)) return List.of();
+                plan.add(tool);
+            }
+            return List.copyOf(plan);
+        } catch (RuntimeException ignored) { return List.of(); }
+    }
+
+    public static String decision(String raw,List<String> allowed) {
         try {
             var root=JSON.readTree(raw);
             var name=root.path("action").asString("");

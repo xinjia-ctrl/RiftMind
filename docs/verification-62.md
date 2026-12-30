@@ -1,8 +1,8 @@
 # 6.2 工程验证指南
 
-7.3 完整回归先运行 `bash scripts/integration.sh`，再运行 `python3 scripts/verify_release.py --integrated`。第二步汇总 Chrome 流程、Java 计数、行覆盖率和三组教练评测，版本不符或结果缺失时失败。沿用原有报告文件名。
+7.4 完整回归先运行 `bash scripts/integration.sh`，再运行 `python3 scripts/verify_release.py --integrated`。第二步汇总 Chrome 流程、Java 计数、行覆盖率和三组教练评测，版本不符或结果缺失时失败。沿用原有报告文件名。
 
-集成脚本开始时会清除上次的通过记录，生成随机批次号，记录 Git 提交和主要源码摘要。无 Git 元数据的源码包仅记录源码摘要。Maven clean verify 后记录 JAR、Surefire、JaCoCo 和教练评测文件的 SHA-256。两组浏览器测试完成且批次一致后才写出 server/target/integration-manifest.json。汇总前后均检查清单，要求 8 个主流程、3 个账号场景、16 个必跑 Java 套件，以及 Redis、MySQL、pgvector 和版本提示用例实际运行。独立运行浏览器测试会更新报告，之后需要重跑集成脚本。清单用于查出误用旧结果，未进行签名。
+集成脚本开始时会清除上次的通过记录，生成随机批次号，记录 Git 提交和主要源码摘要。无 Git 元数据的源码包仅记录源码摘要。Maven clean verify 后记录 JAR、Surefire、JaCoCo 和教练评测文件的 SHA-256。两组浏览器测试完成且批次一致后才写出 server/target/integration-manifest.json。汇总前后均检查清单，要求 8 个主流程、3 个账号场景、17 个必跑 Java 套件，以及编译依赖边界、Redis、MySQL、pgvector 和版本提示用例实际运行。独立运行浏览器测试会更新报告，之后需要重跑集成脚本。清单用于查出误用旧结果，未进行签名。
 
 两步之间不要执行 Maven clean。浏览器使用模拟战绩和模型响应，外部盲测与真实回放需单独执行。
 

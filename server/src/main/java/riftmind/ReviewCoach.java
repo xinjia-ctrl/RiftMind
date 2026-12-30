@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.io.IOException;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -12,7 +14,7 @@ public class ReviewCoach {
     public record Summary(String champion,String opponent,String role,int kills,int deaths,int assists,
                           int windowDeaths,int enemyObjectives,int drop,Integer csChange,
                           int previous,int previousEarly,boolean early) {}
-    public record Advice(String title,String action,Knowledge.Doc source,String retrieval) {}
+    public record Advice(String title,String action,Doc source,String retrieval) {}
     public record Result(String mode,String patch,List<String> tools,Advice advice) {}
     private final CatalogStore store;
     private final Knowledge knowledge;

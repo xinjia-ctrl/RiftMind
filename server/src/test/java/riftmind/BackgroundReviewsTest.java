@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -36,7 +38,7 @@ public class BackgroundReviewsTest {
     }
     private static final ReviewCoach COACH=new ReviewCoach(null,null) {
         @Override public Result review(Summary s) {
-            var doc=new Knowledge.Doc("a","打法","XinZhao",null,"示例","提示");
+            var doc=new Doc("a","打法","XinZhao",null,"示例","提示");
             return new Result("规则","test",List.of("打法"),new Advice("练习","动作",doc,"keyword"));
         }
     };

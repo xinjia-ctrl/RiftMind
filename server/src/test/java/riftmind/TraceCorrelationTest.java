@@ -1,5 +1,8 @@
 package riftmind;
 
+import riftmind.review.EventSink;
+import riftmind.review.ReviewExecution;
+
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -9,7 +12,7 @@ final class TraceCorrelationTest {
         var execution=new ReviewExecution(metrics);
         var events=new ArrayList<ReviewJobs.Event>();
         EventSink sink=(type,data)->events.add(new ReviewJobs.Event(type,data));
-        execution.direct(new ReviewAgent.Query("snapshot","trace id",null,true),sink,
+        execution.direct(true,sink,
             session->session.complete("done"));
 
         assertEquals(List.of("trace","done"),events.stream().map(ReviewJobs.Event::type).toList());

@@ -1,4 +1,19 @@
-# RiftMind 7.3 架构与维护
+# RiftMind 7.4 架构与维护
+
+## 7.4 后端依赖边界
+
+保留单个 Spring Boot 应用。根包负责组装组件、HTTP 接口、模型和数据库适配。以下子包可分别测试。
+
+| 包 | 职责 | 跨包依赖 |
+| --- | --- | --- |
+| riftmind.knowledge | 文档与排名、查询规范化、关键词与向量召回、融合和重排 | 由 Knowledge 注入 Channel 和 Reranker。禁止反向引用教练规划器或具体向量客户端 |
+| riftmind.agent | 工具注册、顺序、允许动作、规划与单步 JSON 解析 | 通过 Action 接收本次请求的取证逻辑，不读取模型密钥或战绩快照 |
+| riftmind.review | 共享执行许可、取消、事件流、会话及任务状态 | 只从 agent 引用 ModelResult。ReviewMetrics 实现 Traces 和 Trace，负责写入统计 |
+| riftmind.training | 备份命令校验、归属选择、版本冲突和 SQLite 存储 | 可引用 Jdbc、AccountGate 和 Vault。路径和加密上下文必须同时存在才能使用个人库 |
+
+DomainBoundaryTest 使用 JDK 自带的 jdeps 检查编译后的类引用，随 Maven 测试和发布验收执行。它检查静态依赖，不解析反射调用。直接使用 Java 类型的调用方需将 Knowledge.Doc 和 Knowledge.Rank 的导入改为 riftmind.knowledge.Doc 和 riftmind.knowledge.Rank。HTTP JSON 字段、SSE 事件名、任务状态和训练数据库结构保持不变。
+
+## 历史设计决定
 
 7.0 的 journey.ts 统一判断首页场次状态、训练计划与当前比赛的关联，以及刷新后的摘要匹配。History 持有查询结果和选中场次，Home 只提交选择意图。RoundProgress 与 MatchFeedback 共用 RatingControls，所有反馈通过 profileStore 的同一条加锁更新路径保存。未增加持久化对局标识或第二份自评数据。Chrome 回归覆盖从首页选第二场、复盘自评、训练中心返回、刷新并倒序重新定位、归档改练与首页核对。
 

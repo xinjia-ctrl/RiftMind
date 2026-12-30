@@ -1,6 +1,7 @@
 package riftmind.training;
 
 import riftmind.Jdbc;
+import riftmind.training.BackupStore.Snapshot;
 import riftmind.access.Vault;
 
 import java.sql.*;
@@ -8,7 +9,6 @@ import java.util.UUID;
 
 /** One snapshot per local Riot ID. A deletion leaves a new revision to reject stale writes. */
 public final class TrainingBackup {
-    record Snapshot(String version, String payload) {}
     private final String url;
 
     private final Vault vault;

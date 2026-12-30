@@ -1,5 +1,10 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+import riftmind.knowledge.GuideRanking;
+import riftmind.knowledge.RetrievalChannels;
+import riftmind.knowledge.RetrievalPipeline;
+
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -28,7 +33,7 @@ public class RerankEvaluation {
 
     private static void capture(Map<String,Object> row,String mode,RetrievalPipeline.Result result,String target) {
         row.put(mode,position(result,target));
-        row.put(mode+"_hits",result.hits().stream().map(Knowledge.Doc::id).toList());
+        row.put(mode+"_hits",result.hits().stream().map(Doc::id).toList());
     }
 
     static void report(String mode,List<Integer> ranks) {
@@ -136,7 +141,7 @@ public class RerankEvaluation {
                     observation.put("channel",hybrid?"hybrid":"lexical");
                     observation.put("question",pair[0]);
                     observation.put("target",pair[1]);
-                    observation.put("in_scope",channelRank(docs.stream().map(Knowledge.Doc::id).toList(),pair[1])>0);
+                    observation.put("in_scope",channelRank(docs.stream().map(Doc::id).toList(),pair[1])>0);
                     observation.put("keyword_rank",channelRank(ranks.keyword(),pair[1]));
                     observation.put("vector_rank",channelRank(semantic,pair[1]));
                     observation.put("model_called",calls!=times.size());

@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.review.ReviewExecution;
+
 import riftmind.agent.ModelResult;
 
 import java.util.*;
@@ -7,7 +9,7 @@ import java.util.function.Supplier;
 import static riftmind.CoachMetrics.elapsed;
 
 /** One request owns its run. Only server-defined labels and numerical measures leave it. */
-final class ReviewMetrics {
+final class ReviewMetrics implements ReviewExecution.Traces {
     record Step(String name,long ms,boolean ok,boolean model,int input,int output) {}
     record Trace(String id,long started,String mode,String outcome,long ms,int fallbacks,List<Step> steps) {}
     record Evaluation(long time,List<ReviewEvaluation.Check> checks) {}
@@ -16,13 +18,23 @@ final class ReviewMetrics {
                     int tools,int models,int missing,long input,long output,List<Trace> recent,
                     List<ReviewEvaluation.Check> checks,String storage,Window latest,Window prior,
                     List<Evaluation> evaluations) {}
-    static final class Run {
+    @Override public Run start(boolean react) { return new Run(react); }
+
+    final class Run implements ReviewExecution.Trace {
+        private final boolean react;
+
+        private Run(boolean react) { this.react=react; }
+        @Override public String id() { return id; }
+        @Override public void fallback() { fallbacks++; }
+        @Override public void outcome(String value) { outcome=value; }
+        @Override public void finish() { record(this,react); }
+
         final String id=UUID.randomUUID().toString();
         final long start=System.nanoTime(), started=System.currentTimeMillis();
         final List<Step> steps=new ArrayList<>();
         String outcome="失败";
         int fallbacks;
-        <T> T measure(String name,boolean model,Supplier<T> task) {
+        @Override public <T> T measure(String name,boolean model,Supplier<T> task) {
             long before=System.nanoTime();
             int input=-1,output=-1;
             boolean ok=false;
@@ -77,7 +89,7 @@ final class ReviewMetrics {
         return new Window(batch.size(),times.length,times.length==0?0:times[(int)Math.ceil(times.length*0.95)-1],
             batch.stream().mapToInt(Trace::fallbacks).sum());
     }
-    synchronized void record(Run run,boolean react) {
+    private synchronized void record(Run run,boolean react) {
         add(recent,"trace",100,new Trace(run.id,run.started,react?"ReAct":"规划",
             run.outcome,elapsed(run.start),run.fallbacks,List.copyOf(run.steps)));
 

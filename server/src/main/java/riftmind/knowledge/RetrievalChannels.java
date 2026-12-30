@@ -1,28 +1,22 @@
-package riftmind;
+package riftmind.knowledge;
 
 import java.util.List;
 import java.util.concurrent.*;
-import riftmind.Knowledge.Doc;
 
 /** Both channels see the same catalog snapshot and filtered candidates. */
-final class RetrievalChannels implements AutoCloseable {
-    record Request(List<Doc> all,List<Doc> candidates,String raw,String normalized) {}
-    record Rankings(List<String> keyword,List<String> vector) {}
+public final class RetrievalChannels implements AutoCloseable {
+    public record Request(List<Doc> all,List<Doc> candidates,String raw,String normalized) {}
+    public record Rankings(List<String> keyword,List<String> vector) {}
 
     @FunctionalInterface
-    interface Channel { List<String> rank(Request request); }
+    public interface Channel { List<String> rank(Request request); }
 
     private final Channel keyword;
     private final Channel vector;
     private final ThreadPoolExecutor workers;
     private final long budgetNanos;
 
-    RetrievalChannels(VectorIndex index) {
-        this(r->GuideRanking.lexical(r.candidates(),r.normalized()),
-             r->index.search(r.all(),r.candidates(),r.raw()),4,4500);
-    }
-
-    RetrievalChannels(Channel keyword,Channel vector,int concurrency,long budgetMillis) {
+    public RetrievalChannels(Channel keyword,Channel vector,int concurrency,long budgetMillis) {
         this.keyword=keyword;
         this.vector=vector;
         budgetNanos=TimeUnit.MILLISECONDS.toNanos(budgetMillis);
@@ -34,7 +28,7 @@ final class RetrievalChannels implements AutoCloseable {
         });
     }
 
-    Rankings rank(Request request,boolean keywordOnly) {
+    public Rankings rank(Request request,boolean keywordOnly) {
         if (keywordOnly || Thread.currentThread().isInterrupted()) return local(request);
         long start=System.nanoTime();
         Future<List<String>> pending;

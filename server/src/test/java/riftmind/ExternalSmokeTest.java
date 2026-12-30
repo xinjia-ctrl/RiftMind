@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import com.sun.net.httpserver.HttpServer;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -74,8 +76,8 @@ class ExternalSmokeTest {
             }
         });
         http.start();
-        var docs = List.of(new Knowledge.Doc("a","打法","Ahri","","阿狸","打法"),
-                           new Knowledge.Doc("g","打法","Gnar","","纳尔","打法"));
+        var docs = List.of(new Doc("a","打法","Ahri","","阿狸","打法"),
+                           new Doc("g","打法","Gnar","","纳尔","打法"));
         try (var index = new VectorIndex(env, URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/embed"))) {
             index.prepare(docs);
             for (int i=0; i<200 && index.mode().equals("indexing"); i++) Thread.sleep(50);
