@@ -12,6 +12,14 @@ final class TrainingBackupTest {
         return "{\"rows\":[{\"id\":\""+id+"\"}],\"history\":[]}";
     }
 
+    @Test void missingPrivateCredentialsNeverSelectGuestStorage() {
+        var stores=new BackupStores("guest.sqlite");
+        assertNotNull(stores.resolve(null,null));
+        assertNull(stores.resolve("private.sqlite",null));
+        assertNull(stores.resolve("",null));
+        assertNull(new BackupStores("").resolve(null,null));
+    }
+
     @Test void roundTrip() throws Exception {
         var path = Files.createTempFile("training-", ".sqlite");
         var pool = Executors.newFixedThreadPool(2);
@@ -72,29 +80,29 @@ final class TrainingBackupTest {
     @Test void localOnly() throws Exception {
         var path = Files.createTempFile("training-api-", ".sqlite");
         try {
-            var api = new TrainingBackupController(path.toString());
+            var api = new TrainingBackupController(new BackupStores(path.toString()));
             var request = new MockHttpServletRequest();
             request.setLocalPort(8098);
             request.setRemoteAddr("127.0.0.1");
             request.addHeader("Host","127.0.0.1:8098");
             request.addHeader("Origin","http://127.0.0.1:8098");
-            var read = new TrainingBackupController.Request("player#jp1",null,null,"read");
+            var read = new BackupCommand("player#jp1",null,null,"read");
             assertEquals(403,assertThrows(ResponseStatusException.class,
                 () -> api.backup(request,read)).getStatusCode().value());
             request.addHeader("X-RiftMind-Training","1");
-            var invalid = new TrainingBackupController.Request("player#jp1","0","{}","save");
+            var invalid = new BackupCommand("player#jp1","0","{}","save");
             assertEquals(400,assertThrows(ResponseStatusException.class,
                 () -> api.backup(request,invalid)).getStatusCode().value());
-            var duplicate = new TrainingBackupController.Request("player#jp1","0",
+            var duplicate = new BackupCommand("player#jp1","0",
                 "{\"rows\":[{\"id\":\"one\"},{\"id\":\"one\"}],\"history\":[]}","save");
             assertEquals(400,assertThrows(ResponseStatusException.class,
                 () -> api.backup(request,duplicate)).getStatusCode().value());
-            var save = new TrainingBackupController.Request(" Player#JP1 ","0",
+            var save = new BackupCommand(" Player#JP1 ","0",
                 "{\"rows\":[],\"history\":[]}","save");
             var result = api.backup(request,save).getBody();
             assertNotNull(result);
             assertEquals(result,api.backup(request,read).getBody());
-            var stale = new TrainingBackupController.Request("player#jp1","0",null,"delete");
+            var stale = new BackupCommand("player#jp1","0",null,"delete");
             assertEquals(409,assertThrows(ResponseStatusException.class,
                 () -> api.backup(request,stale)).getStatusCode().value());
             request.setRemoteAddr("192.0.2.10");

@@ -37,7 +37,7 @@ def owned(pid):
     # Match this checkout's packaged launcher and its legacy classpath equivalent.
     if f"n{ROOT / 'server'}" not in cwd.splitlines():
         return False
-    return re.fullmatch(r"(?:/\S*/)?java (?:-jar target/riftmind-(?:6\.[1-7]|7\.[0123])\.0\.jar|-cp .+ riftmind\.RiftMind)", command) is not None
+    return re.fullmatch(r"(?:/\S*/)?java (?:-jar target/riftmind-(?:6\.[1-7]|7\.[01234])\.0\.jar|-cp .+ riftmind\.RiftMind)", command) is not None
 
 
 def stop_previous(pid):

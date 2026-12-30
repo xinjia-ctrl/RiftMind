@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.util.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -63,7 +65,7 @@ final class CoachOrderTest {
     private static void checkEvidence(CatalogStore store,Knowledge knowledge) throws IOException {
         var coach=new Coach(store,knowledge,new CoachModel(null) {
             @Override boolean enabled() { return true; }
-            @Override Summary synthesize(String q,List<Knowledge.Doc> docs) {
+            @Override Summary synthesize(String q,List<Doc> docs) {
                 return fail("部分依据不能用于生成完整建议");
             }
         });
@@ -86,17 +88,17 @@ final class CoachOrderTest {
         assertEquals(1,coach.metrics().insufficient());
         assertEquals(1,coach.metrics().answered());
         assertTrue(ask(coach,"纳尔打青钢影什么时候回城",false).contains("部分回答"));
-        var attack=new Knowledge.Doc("a","对线","A","B","六级","确认撤退路线再越塔");
-        var defense=new Knowledge.Doc("b","对线","A","B","六级","敌方打野配合越塔时提前撤退");
+        var attack=new Doc("a","对线","A","B","六级","确认撤退路线再越塔");
+        var defense=new Doc("b","对线","A","B","六级","敌方打野配合越塔时提前撤退");
         assertFalse(CoachEvidence.applicable("怎么防越塔",attack));
         assertTrue(CoachEvidence.applicable("怎么主动越塔",attack));
         assertEquals(1,CoachEvidence.coverage("被越塔怎么办",defense));
 
         // 场景证据必须覆盖问题本身，而不是仅仅命中同一英雄或阶段。
-        var freeze=new Knowledge.Doc("freeze","对线","Gnar","Camille","三级 · 控线","把兵线留在塔前，只补尾刀，避免把线推过去。");
-        var recall=new Knowledge.Doc("recall","对线","Gnar","Camille","六级 · 回城","先推线再回城补给，减少损失兵线。");
-        var ward=new Knowledge.Doc("ward","对线","Gnar","Camille","开局 · 视野","开局在河道入口插眼，观察敌方打野动向。");
-        var generic=new Knowledge.Doc("generic","对线","Gnar","Camille","六级 · 对线","六级后利用射程压制对手，注意自身状态。");
+        var freeze=new Doc("freeze","对线","Gnar","Camille","三级 · 控线","把兵线留在塔前，只补尾刀，避免把线推过去。");
+        var recall=new Doc("recall","对线","Gnar","Camille","六级 · 回城","先推线再回城补给，减少损失兵线。");
+        var ward=new Doc("ward","对线","Gnar","Camille","开局 · 视野","开局在河道入口插眼，观察敌方打野动向。");
+        var generic=new Doc("generic","对线","Gnar","Camille","六级 · 对线","六级后利用射程压制对手，注意自身状态。");
         assertEquals(1,CoachEvidence.coverage("纳尔打青钢影三级怎么冻线",freeze));
         assertEquals(1,CoachEvidence.coverage("纳尔打青钢影六级什么时候回城",recall));
         assertEquals(1,CoachEvidence.coverage("纳尔打青钢影开局在哪里插眼",ward));

@@ -1,8 +1,6 @@
 package riftmind.training;
 
 import java.sql.*;
-import java.util.HashSet;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -31,24 +29,6 @@ final class TrainingRecords {
     static boolean same(String left, String right) {
         if (java.util.Objects.equals(left, right)) return true;
         return left!=null && right!=null && JSON.readTree(left).equals(JSON.readTree(right));
-    }
-
-    static boolean valid(JsonNode state) {
-        var ids = new HashSet<String>();
-        var starts = new HashSet<Long>();
-        for (var row : state.path("rows")) {
-            if (!row.path("id").isString() || row.path("id").asString().isBlank()
-                    || !ids.add(row.path("id").asString())) return false;
-        }
-        for (var round : state.path("history")) {
-            if (round.has("queue") && (!round.path("queue").isIntegralNumber()
-                    || !java.util.Set.of(0L,420L,440L).contains(round.path("queue").asLong()))) return false;
-            if (!round.path("start").isIntegralNumber() || !starts.add(round.path("start").asLong())
-                    || !round.path("champion").isString() || !round.path("role").isString()
-                    || !round.path("metric").isString() || !round.path("results").isArray()
-                    || round.path("results").size()!=3) return false;
-        }
-        return true;
     }
 
     static String replace(Connection db, String account, String payload) throws SQLException {

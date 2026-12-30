@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -48,7 +50,7 @@ final class CoachEvaluation {
             var out=new ByteArrayOutputStream();
             coach.ask(new Coach.Question(item.question(),item.context()),true).publish(new Sse(out));
             var tools=new ArrayList<String>();
-            List<Knowledge.Doc> sources=List.of();
+            List<Doc> sources=List.of();
             int answers=0;
             String stream=out.toString(StandardCharsets.UTF_8);
             boolean done=false;
@@ -68,7 +70,7 @@ final class CoachEvaluation {
                             errors.add(prefix+"追踪步骤数与工具调用数不同");
                     }
                     case "event: tool" -> { tools.add(JSON.readValue(parts[1],String.class)); sources=List.of(); }
-                    case "event: sources" -> sources=List.of(JSON.readValue(parts[1],Knowledge.Doc[].class));
+                    case "event: sources" -> sources=List.of(JSON.readValue(parts[1],Doc[].class));
                     case "event: extract" -> {
                         if (tools.size()!=answers+1 || answers>=item.ids().size()) {
                             errors.add(prefix+"提取事件与工具步骤不匹配 "+(answers+1));
@@ -83,7 +85,7 @@ final class CoachEvaluation {
                         if (!sources.isEmpty() && (target.endsWith("/") ? sources.get(0).id().startsWith(target)
                             : sources.get(0).id().equals(target))) hits++;
                         else errors.add(prefix+(sources.isEmpty()?"未召回":"首条证据偏离")+" 预期 "+target+
-                            " 实际 "+sources.stream().map(Knowledge.Doc::id).limit(3).toList());
+                            " 实际 "+sources.stream().map(Doc::id).limit(3).toList());
                     }
                 }
             }

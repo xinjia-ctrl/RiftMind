@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.review.EventSink;
+
 import java.io.*;
 import java.util.*;
 import org.springframework.web.server.ResponseStatusException;

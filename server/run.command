@@ -8,4 +8,4 @@ fi
 export RIFTMIND_REVIEW_DB="${RIFTMIND_REVIEW_DB-$PWD/review-history.sqlite}"
 mvn -B -ntp -Dmaven.test.skip=true package
 echo "服务启动后访问 http://127.0.0.1:${SERVER_PORT:-8098}/ ，按 Control+C 停止。"
-exec java -jar target/riftmind-7.3.0.jar
+exec java -jar target/riftmind-7.4.0.jar

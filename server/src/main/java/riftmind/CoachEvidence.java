@@ -1,8 +1,9 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.util.*;
 import java.util.regex.Pattern;
-import riftmind.Knowledge.Doc;
 
 /** Check the original question, not the terms added by the tool planner. */
 final class CoachEvidence {

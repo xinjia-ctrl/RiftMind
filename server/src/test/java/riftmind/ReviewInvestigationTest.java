@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.agent.ReviewTools;
+
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +54,11 @@ class ReviewInvestigationTest {
         assertTrue(ReviewInvestigation.examine("发育",game,1,review).contains("缺测"));
     }
 
+    @Test void rejectAmbiguousModelPlans() {
+        assertTrue(ReviewTools.parsePlan("{\"tools\":[\"时间线\"],\"tools\":[\"英雄攻略\"]}").isEmpty());
+        assertTrue(ReviewTools.parsePlan("{\"tools\":[\"时间线\"]} {}").isEmpty());
+    }
+
     @Test void modelCannotScheduleLocalFollowUpOrRepeatIt() {
         var tools=new ReviewTools(f->{},f->f.add("时间线"),f->{},f->f.add("已核对"));
         assertFalse(tools.options(true).contains(ReviewTools.VERIFY));
@@ -59,6 +66,6 @@ class ReviewInvestigationTest {
         tools.execute("时间线");
         assertEquals(List.of("已核对"),tools.execute(ReviewTools.VERIFY));
         assertThrows(IllegalArgumentException.class,()->tools.execute(ReviewTools.VERIFY));
-        assertTrue(ReviewPlanner.parsePlan("{\"tools\":[\"交叉核对\"]}").isEmpty());
+        assertTrue(ReviewTools.parsePlan("{\"tools\":[\"交叉核对\"]}").isEmpty());
     }
 }

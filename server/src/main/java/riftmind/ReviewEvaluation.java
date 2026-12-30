@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.agent.ReviewTools;
+
 import java.util.*;
 import java.util.function.BooleanSupplier;
 
@@ -20,9 +22,9 @@ final class ReviewEvaluation {
     }
     private void run() {
         var allowed=List.of("时间线","胜负对比");
-        check("工具规划","保留顺序并去重",()->ReviewPlanner.parsePlan("{\"tools\":[\"时间线\",\"时间线\",\"英雄攻略\"]}")
+        check("工具规划","保留顺序并去重",()->ReviewTools.parsePlan("{\"tools\":[\"时间线\",\"时间线\",\"英雄攻略\"]}")
             .equals(List.of("时间线","英雄攻略")));
-        check("工具规划","拒绝未注册工具",()->ReviewPlanner.parsePlan("{\"tools\":[\"写入\"]}").isEmpty());
+        check("工具规划","拒绝未注册工具",()->ReviewTools.parsePlan("{\"tools\":[\"写入\"]}").isEmpty());
         check("工具规划","允许当前动作",()->ReviewTools.decision("{\"action\":\"时间线\"}",allowed).equals("时间线"));
         check("工具规划","拒绝提前结束",()->ReviewTools.decision("{\"action\":\"结束\"}",allowed).isEmpty());
         check("工具规划","拒绝附加参数",()->ReviewTools.decision("{\"action\":\"时间线\",\"id\":1}",allowed).isEmpty());

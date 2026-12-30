@@ -1,5 +1,10 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+import riftmind.knowledge.Rank;
+import riftmind.knowledge.RetrievalChannels;
+import riftmind.knowledge.RetrievalPipeline;
+
 import riftmind.knowledge.QueryVectors;
 
 import java.nio.file.*;
@@ -41,13 +46,13 @@ public class RetrievalEvaluation {
                 }
             }
             if (rank==1) first++;
-            else System.out.println(parts[0]+" rank="+rank+" "+hits.stream().map(Knowledge.Doc::id).limit(3).toList());
+            else System.out.println(parts[0]+" rank="+rank+" "+hits.stream().map(Doc::id).limit(3).toList());
             if (rank>0 && rank<=3) top3++;
             String target=parts[1];
             String intent=target.contains("/vs/")?"对线":target.contains("/ban/")?"禁用":
                 target.contains("/pick/")?"反选":catalogDocs.stream()
                     .filter(doc->target.endsWith("/")?doc.id().startsWith(target):doc.id().equals(target))
-                    .map(Knowledge.Doc::kind).findFirst().orElse("其他");
+                    .map(Doc::kind).findFirst().orElse("其他");
             byIntent.computeIfAbsent(intent,key->new ArrayList<>()).add(rank);
         }
         System.out.printf("keyword n=%d top1=%d top3=%d Recall@6=%d/%d MRR@6=%.4f%n",n,first,top3,
@@ -106,7 +111,7 @@ public class RetrievalEvaluation {
 
     private static void checkRerank() {
         var docs=java.util.stream.IntStream.range(0,14)
-            .mapToObj(i->new Knowledge.Doc("d"+i,"打法","Gnar",null,"标题","段落"+i)).toList();
+            .mapToObj(i->new Doc("d"+i,"打法","Gnar",null,"标题","段落"+i)).toList();
         var ranks=new RetrievalChannels.Rankings(List.of("d0"),List.of());
         var reranker=new GuideReranker((query,texts)->{
             assertEquals("问题",query);
@@ -120,6 +125,10 @@ public class RetrievalEvaluation {
         assertEquals(6,result.hits().size());
         assertEquals("d11",result.hits().get(0).id());
         var pair=docs.subList(0,2);
+        var replaced=new Doc("d0","打法","Gnar",null,"标题","替换原文");
+        for (var invalid:List.of(List.of(replaced,pair.get(1)),List.of(pair.get(1),pair.get(1)),List.of(pair.get(1)))) {
+            assertEquals(pair,RetrievalPipeline.process(pair,ranks,"问题",1,(q,d)->invalid).hits());
+        }
         for (String body:List.of("invalid","{}", """
             {"results":[{"index":0,"relevance_score":0},{"index":0,"relevance_score":1}]}
             ""","""
@@ -131,19 +140,19 @@ public class RetrievalEvaluation {
 
     private static void checkPipeline() {
         var docs=java.util.stream.IntStream.range(0,8)
-            .mapToObj(i->new Knowledge.Doc("d"+i,i==7?"团战":"打法","Gnar",null,"","")).toList();
+            .mapToObj(i->new Doc("d"+i,i==7?"团战":"打法","Gnar",null,"","")).toList();
         var ranks=new RetrievalChannels.Rankings(List.of("d5","d3"),List.of("outside","d3"));
         var general=RetrievalPipeline.process(docs,ranks,"开团",0);
         // A boost alone may qualify a guide. A channel cannot inject a document outside the scope.
         assertEquals(List.of(docs.get(7),docs.get(3),docs.get(5)),general.hits());
-        assertEquals(new Knowledge.Rank(null,null,"问题类型 · 团战"),general.ranks().get("d7"));
-        assertEquals(new Knowledge.Rank(2,2,""),general.ranks().get("d3"));
+        assertEquals(new Rank(null,null,"问题类型 · 团战"),general.ranks().get("d7"));
+        assertEquals(new Rank(2,2,""),general.ranks().get("d3"));
 
         var empty=new RetrievalChannels.Rankings(List.of(),List.of());
         var named=RetrievalPipeline.process(docs,empty,"纳尔",1);
         assertEquals(docs.subList(0,6),named.hits());
-        assertEquals(named.hits().stream().map(Knowledge.Doc::id).toList(),List.copyOf(named.ranks().keySet()));
-        assertEquals(new Knowledge.Rank(null,null,"英雄筛选"),named.ranks().get("d3"));
+        assertEquals(named.hits().stream().map(Doc::id).toList(),List.copyOf(named.ranks().keySet()));
+        assertEquals(new Rank(null,null,"英雄筛选"),named.ranks().get("d3"));
         assertTrue(RetrievalPipeline.process(docs,empty,"未知",0).hits().isEmpty());
     }
 
@@ -192,7 +201,7 @@ public class RetrievalEvaluation {
         var calls=new AtomicInteger();
         var stub=new VectorIndex(env) {
             @Override boolean enabled() { return true; }
-            @Override List<String> search(List<Knowledge.Doc> all,List<Knowledge.Doc> allowed,String q) {
+            @Override List<String> search(List<Doc> all,List<Doc> allowed,String q) {
                 calls.incrementAndGet();
                 assertTrue(allowed.stream().allMatch(d->d.hero().equals("Gnar") && "Camille".equals(d.other())));
                 return List.of("Gnar/vs/Camille/0","Gnar/vs/Camille/2");

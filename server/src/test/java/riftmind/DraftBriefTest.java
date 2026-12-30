@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -26,7 +28,7 @@ final class DraftBriefTest {
         }
         // 使用同一份目录核对所有对线，避免作战卡和教练各自维护独立文案。
         var docs=knowledge.docs(c).stream().filter(d->d.kind().equals("对线"))
-            .collect(java.util.stream.Collectors.toMap(Knowledge.Doc::id,Knowledge.Doc::text));
+            .collect(java.util.stream.Collectors.toMap(Doc::id,Doc::text));
         for (var m:c.snapshot().matches()) {
             var result=new DraftBrief(store,cards,null).brief(new DraftBrief.Input(m.ally(),m.enemy(),0,
                 java.util.List.of(),java.util.List.of(),"",false));

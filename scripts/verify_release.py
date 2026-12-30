@@ -1,4 +1,4 @@
-"""7.3 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""7.4 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
 import release_evidence as evidence
 import csv
@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-7.3.0.jar'
+JAR = TARGET / 'riftmind-7.4.0.jar'
 
 
 @contextmanager
@@ -179,10 +179,11 @@ SCENARIOS = {
     'account-checks.json': {'account-recovery','workspace-sync','account-isolation'},
 }
 REQUIRED_SUITES = {'riftmind.'+name+'Test' for name in (
-    'BackgroundReviews','Editor','ExternalSmoke','GuideApi','JdbcTransaction','Planner',
+    'DomainBoundary','BackgroundReviews','Editor','ExternalSmoke','GuideApi','JdbcTransaction','Planner',
     'QuotaContext','Regression','ReviewInvestigation','ReviewJobState','RiotHistory',
     'SqlCatalog','access.Accounts','access.LocalAccess','access.Protection','training.TrainingBackup')}
-REQUIRED_CASES = {('riftmind.RegressionTest','redis'), ('riftmind.ExternalSmokeTest','pgvectorIndex'),
+REQUIRED_CASES = {('riftmind.DomainBoundaryTest','compiledDependencies'),
+                  ('riftmind.RegressionTest','redis'), ('riftmind.ExternalSmokeTest','pgvectorIndex'),
                   ('riftmind.ExternalSmokeTest','mysqlCatalog'),
                   ('riftmind.ReviewInvestigationTest','patchCautionsUseOriginalGameNumber')}
 

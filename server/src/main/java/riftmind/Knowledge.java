@@ -1,5 +1,11 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+import riftmind.knowledge.GuideRanking;
+import riftmind.knowledge.Rank;
+import riftmind.knowledge.RetrievalChannels;
+import riftmind.knowledge.RetrievalPipeline;
+
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -12,10 +18,6 @@ import riftmind.Catalog.*;
 @Service
 public class Knowledge implements AutoCloseable {
     static final String PATCH = "16.24.1";
-    public record Doc(String id, String kind, String hero, String other, String title, String text) {
-        String content() { return title + " " + text; }
-    }
-    public record Rank(Integer keyword,Integer vector,String reason) {}
     public record Result(String patch,String mode,int total,List<Doc> hits,Map<String,Rank> ranks) {}
     private final CatalogStore store;
     private final BattleCards cards;
@@ -27,7 +29,9 @@ public class Knowledge implements AutoCloseable {
         this.store = store;
         this.cards = cards;
         this.vectors = vectors;
-        this.channels = new RetrievalChannels(vectors);
+        this.channels = new RetrievalChannels(
+            request -> GuideRanking.lexical(request.candidates(),request.normalized()),
+            request -> vectors.search(request.all(),request.candidates(),request.raw()),4,4500);
     }
 
     @Override @jakarta.annotation.PreDestroy
@@ -75,11 +79,7 @@ public class Knowledge implements AutoCloseable {
         return List.copyOf(docs);
     }
 
-    static String normalize(String s) {
-        return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9一-龥]","")
-            .replace("3级","三级").replace("6级","六级").replace("ban","禁用")
-            .replace("怎么出装备","出装").replace("怎么防抓","防抓").replace("打团","团战");
-    }
+    static String normalize(String s) { return GuideRanking.normalize(s); }
 
     // 优先识别长别名，避免“蔚”等短名字拆散其他英雄名。
     static List<String> mentioned(Catalog c, String query) {

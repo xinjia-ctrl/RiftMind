@@ -1,15 +1,17 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+import riftmind.knowledge.RetrievalPipeline;
+
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
-import riftmind.Knowledge.Doc;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Optional local rerank endpoint. Only validated candidate indices can affect ordering. */
-final class GuideReranker {
+final class GuideReranker implements RetrievalPipeline.Reranker {
     interface Client { String score(String query,List<String> documents) throws Exception; }
     private static final JsonMapper JSON=JsonMapper.builder().build();
     private final Client client;
@@ -32,7 +34,7 @@ final class GuideReranker {
         });
     }
 
-    List<Doc> rank(String query,List<Doc> docs) {
+    @Override public List<Doc> rank(String query,List<Doc> docs) {
         if (docs.size()<2) return docs;
         var ordered=semantic(query,docs);
         return ordered.stream().sorted(Comparator.comparingInt((Doc d)->CoachEvidence.coverage(query,d)).reversed()).toList();

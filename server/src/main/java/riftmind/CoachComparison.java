@@ -1,7 +1,8 @@
 package riftmind;
 
+import riftmind.knowledge.Doc;
+
 import java.util.*;
-import riftmind.Knowledge.Doc;
 
 /** 比较对象不占用敌我位置。仅对线难度需要第三位英雄作为视角。 */
 record CoachComparison(String dimension, String perspective, List<String> pair) {

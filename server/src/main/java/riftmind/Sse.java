@@ -1,5 +1,7 @@
 package riftmind;
 
+import riftmind.review.EventSink;
+
 import riftmind.access.DailyQuota;
 
 import java.io.*;

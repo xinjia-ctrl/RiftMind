@@ -1,5 +1,8 @@
 package riftmind;
 
+import riftmind.agent.ReviewTools;
+import riftmind.review.EventSink;
+
 import java.io.*;
 import java.util.*;
 import riftmind.RiotHistory.Game;

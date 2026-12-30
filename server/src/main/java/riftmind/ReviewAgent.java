@@ -1,5 +1,8 @@
 package riftmind;
 
+import riftmind.review.EventSink;
+import riftmind.review.ReviewExecution;
+
 import riftmind.access.DailyQuota;
 
 import java.io.*;
@@ -68,7 +71,7 @@ public class ReviewAgent {
     }
 
     void run(Query query,EventSink out) throws IOException {
-        execution.direct(query,out,session->execute(query,session));
+        execution.direct(Boolean.TRUE.equals(query.react()),out,session->execute(query,session));
     }
 
     static void validate(Query query) {
@@ -79,7 +82,7 @@ public class ReviewAgent {
 
     void queued(Query query,EventSink out) throws IOException {
         try (var scope=DailyQuota.bind(query.owner())) {
-            execution.queued(query,out,session->execute(query,session));
+            execution.queued(Boolean.TRUE.equals(query.react()),out,session->execute(query,session));
         }
     }
 
