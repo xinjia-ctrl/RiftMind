@@ -8,6 +8,9 @@ class VerificationTest(unittest.TestCase):
     def test_version_references(self):
         root = checks.ROOT
         version = json.loads((root/'web/package.json').read_text())['version']
+        lock = json.loads((root/'web/package-lock.json').read_text())
+        self.assertEqual(version, lock['version'])
+        self.assertEqual(version, lock['packages']['']['version'])
         self.assertEqual(checks.JAR.name, f'riftmind-{version}.jar')
         self.assertIn(f'<version>{version}</version>', (root/'server/pom.xml').read_text())
         for file in ('web/browser.mjs','web/accounts.mjs','server/run.command',
@@ -55,3 +58,22 @@ class VerificationTest(unittest.TestCase):
         stats=checks.measure(operation,20,2,1000)
         self.assertEqual(stats['errors'],1)
         self.assertFalse(stats['passed'])
+
+    def test_integrated_rejects_stale_and_incomplete_results(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'browser-checks.json').write_text(json.dumps(dict(version='7',scenarios=list('abcdefg'))))
+            with self.assertRaises(ValueError):
+                checks.integrated(root, 'old')
+            (root/'site/jacoco').mkdir(parents=True)
+            (root/'site/jacoco/jacoco.xml').write_text('<report><counter type="LINE" covered="85" missed="15"/></report>')
+            (root/'surefire-reports').mkdir()
+            (root/'surefire-reports/TEST-demo.xml').write_text('<testsuite tests="2" skipped="1" errors="0" failures="0"/>')
+            results = root/'coach-eval.tsv'
+            base = 'dataset\tdirect\tcoach\ttotal\ncases\t48\t48\t48\nparaphrases\t26\t28\t28\n'
+            results.write_text(base)
+            self.assertFalse(checks.integrated(root, '7')['passed'])
+            results.write_text(base+'routing\t23\t24\t24\n')
+            self.assertTrue(checks.integrated(root, '7')['passed'])

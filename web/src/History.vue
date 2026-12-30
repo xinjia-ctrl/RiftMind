@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {sessionData,username} from './account.ts'
 import Home from './Home.vue'
-import {overview,restore,type Overview} from './home'
+import RoundProgress from './RoundProgress.vue'
+import {resolveMatch} from './journey'
+import {overview,restore,type Overview,type MatchSummary} from './home'
 import {eligibleSample,positions as roles} from './plan'
 import {interval,delay,runQueue} from './sync'
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
@@ -46,9 +48,22 @@ const logs=ref<string[]>([])
 const name=(id:string)=>hero(id)?.name||id
 const date=(g:Game)=>new Date(g.started).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function selectMatch(id:string){
+  relocation.value=''
   selectedId.value=id
   await nextTick()
   if(id===selectedId.value && !activeReview.value?.loading) void activeReview.value?.inspect()
+}
+async function openMatch(id:string){
+  if(busy.value || !games.value.some(g=>g.id===id))return
+  emit('navigate',7)
+  await selectMatch(id)
+}
+function openSummary(index:number){
+  const row=summary.value?.games[index]
+  if(!row || busy.value)return
+  if(!result.value)return search(row)
+  const game=result.value.games[index]
+  if(game && isRift(game))return openMatch(game.id)
 }
 function openReview(){
   if(!reviewBox.value)return
@@ -76,6 +91,7 @@ async function jump(target:'review'|'training') {
 }
 const busy = ref(false)
 const error = ref('')
+const relocation=ref('')
 const result = ref<{games:Game[];skipped:number;snapshot:string}>()
 const wins = computed(() => result.value?.games.filter(g=>g.win).length || 0)
 const auto=ref(false)
@@ -112,7 +128,7 @@ function clear() {
   result.value=undefined
   summary.value=undefined
   try { sessionData().removeItem(key) } catch {}
-  error.value=last.value=''
+  relocation.value=error.value=last.value=''
 }
 watch(riotId,selectTrainingAccount,{immediate:true,flush:'sync'})
 watch([riotId,queue],clear,{flush:'sync'})
@@ -161,7 +177,7 @@ function start() {
   auto.value=true
   void search()
 }
-async function search() {
+async function search(requested?:MatchSummary) {
   if (busy.value || !riotId.value.trim() || offline.value) return
   const fromHome=props.home && !auto.value
   const fromTraining=props.training && !auto.value
@@ -169,7 +185,7 @@ async function search() {
   const controller=new AbortController()
   running=controller
   busy.value=true
-  error.value=''
+  relocation.value=error.value=''
   collection.value=''
   logs.value=[]
   let wait=interval
@@ -194,11 +210,18 @@ async function search() {
     summary.value=overview(riotId.value,queue.value,games,Date.now())
     try { sessionData().setItem(key,JSON.stringify(summary.value)) } catch {}
     last.value=new Date().toLocaleTimeString('zh-CN')
-    const latest=latestRift(games)
-    if(!auto.value || !games.some(g=>g.id===selectedId.value)) selectedId.value=latest?.id??''
+    const latest=requested?resolveMatch(requested,games):latestRift(games)
+    if(requested && !latest){
+      selectedId.value=''
+      relocation.value='已刷新战绩，原对局不在最近列表或无法唯一匹配。请从新列表选择。'
+      return
+    }
+    if((!auto.value && !fromTraining) || !games.some(g=>isRift(g) && g.id===selectedId.value))
+      selectedId.value=latest?.id??''
     if(!auto.value){
-      if(fromHome && props.home) emit('navigate',7)
-      if(latest && (!fromTraining || props.visible)) await selectMatch(latest.id)
+      if(fromHome && !props.home)return
+      if(fromHome) emit('navigate',7)
+      if(selectedId.value && (!fromTraining || props.visible)) await selectMatch(selectedId.value)
       return
     }
     await nextTick()
@@ -227,17 +250,17 @@ async function search() {
     busy.value=false
     running=undefined
     progress.value=''
-    if (auto.value && wait) timer=setTimeout(search,wait)
+    if (auto.value && wait) timer=setTimeout(()=>search(),wait)
     else auto.value=false
   }
 }
 </script>
 
 <template>
-  <Home v-if="home" @demo="emit('demo',$event)" v-model="riotId" :summary="summary" :busy="busy" :error="error"
+  <Home v-if="home" @demo="emit('demo',$event)" v-model="riotId" :summary="summary" :busy="busy" :error="error || relocation"
     :rows="profile?.rows ?? []" :history="profile?.history ?? []" :plan="profile?.active" v-model:queue="queue" :modes="modes"
-    :can-review="canAsk"
-    @search="search" @navigate="emit('navigate',$event)" @jump="jump" />
+    :can-review="canAsk" :live="result?.games" @open="openSummary" @resume="openMatch"
+    @search="search()" @navigate="emit('navigate',$event)" @jump="jump" />
   <div class="running" v-if="auto || background">
     <span>{{auto?'页面正在自动同步与复盘':'服务端后台任务已开启或正在收尾'}}</span>
     <button v-if="auto" @click="stop">停止自动同步</button>
@@ -260,6 +283,9 @@ async function search() {
     <small v-if="!offline">从最近 5 场亚洲赛区对局中筛选日服（JP1）。{{training?(username?'画像按登录账号和 Riot ID 分开保存。':'画像保存在当前浏览器，换账号后需重新读取。'):'默认只读取最近一场峡谷时间线，不调用付费模型。'}}</small>
     <small v-if="last || progress || auto" role="status">{{ auto?'正在自动同步 · ':'' }}{{last?'最近更新 '+last+'　':''}}{{progress}}</small>
     <p role="alert" v-if="error">{{error}}{{result?' 当前仍显示上次查询的结果。':''}}</p>
+    <RoundProgress v-if="profile?.active && !profile.error" :plan="profile.active" :games="games" :selected="selectedGame"
+      :training="training" :busy="busy" :issue="profile.ratingIssue" @open="openMatch" @training="emit('navigate',9)"
+      @rate="(p,id,value)=>profile?.rate(p,id,value)" />
     <div v-show="training">
       <div class="tip" v-if="!summary && !localOnly">
         <h3>先留一句提醒，再练三场</h3>
@@ -284,13 +310,14 @@ async function search() {
       </details>
     </div>
     <div v-show="visible">
-      <div v-if="selectedGame" class="switcher">
+      <div v-if="games.length" class="switcher">
         <label for="selected-match">当前对局</label>
         <select id="selected-match" :value="selectedId" @change="selectMatch(($event.target as HTMLSelectElement).value)">
+          <option v-if="!selectedGame" disabled value="">请选择一场峡谷对局</option>
           <option v-for="g in games" :key="g.id" :value="g.id">{{date(g)}} · {{name(g.champion)}} · {{g.win?'胜':'负'}} · {{modes[g.queue]||'其他模式'}}</option>
         </select>
         <button v-if="canAsk" class="btn primary" @click="openReview">多场复盘</button>
-        <button v-if="canAsk" class="btn" @click="ask()">追问当前对局</button>
+        <button v-if="canAsk && selectedGame" class="btn" @click="ask()">追问当前对局</button>
       </div>
       <MatchFocus v-if="selectedGame" :key="selectedGame.id" :game="selectedGame" :report="activeReview?.report"
         :loading="!activeReview || activeReview.loading" :error="activeReview?.error" :sample="activeReview?.sample"
@@ -301,7 +328,7 @@ async function search() {
         <p>时间线会标出值得回看的片段。你可以核对数据，再决定是否保存下局提醒。</p>
         <button @click="emit('demo',0)">体验示例 →</button>
       </div>
-      <p v-else-if="result?.games.length">本页没有可分析的峡谷时间线。下方仍可查看结算，试试切换到单双排。</p>
+      <p v-else-if="result?.games.length && !games.length">本页没有可分析的峡谷时间线。下方仍可查看结算，试试切换到单双排。</p>
       <details v-if="result && canAsk" class="drawer" ref="reviewBox">
         <summary>智能复盘与追问{{capabilities?.deepseek===false?' · 本地模式':''}}</summary>
         <ReviewAgent ref="reviewAgent" :account="riotId" @saved="conversations?.refresh()" :key="JSON.stringify([riotId,queue])" :snapshot="result.snapshot"

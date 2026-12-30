@@ -1,5 +1,7 @@
-"""6.7 offline HTTP checks. No API credentials, production storage or paid model calls."""
+"""7.0 offline HTTP checks. No API credentials, production storage or paid model calls."""
 import argparse
+import csv
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -16,7 +18,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'server/target'
-JAR = TARGET / 'riftmind-6.7.0.jar'
+JAR = TARGET / 'riftmind-7.0.0.jar'
 
 
 @contextmanager
@@ -170,11 +172,36 @@ def benchmark(port, count, workers):
             for name, task, limit in [('search',search,300), ('review',review,1000)]}
 
 
+def integrated(target, version):
+    # Read only numeric counters and named browser scenarios, never test output or player data.
+    browser = json.loads((target/'browser-checks.json').read_text())
+    if browser['version'] != version or len(set(browser['scenarios'])) < 7:
+        raise ValueError('浏览器流程未完成或版本不匹配')
+    counts = dict(tests=0, failures=0, errors=0, skipped=0)
+    for file in (target/'surefire-reports').glob('TEST-*.xml'):
+        suite = ET.parse(file).getroot()
+        for key in counts:
+            counts[key] += int(suite.attrib[key])
+    counter = ET.parse(target/'site/jacoco/jacoco.xml').find("counter[@type='LINE']")
+    covered, missed = (int(counter.attrib[key]) for key in ('covered', 'missed'))
+    counts['lineCoverage'] = round(100 * covered / (covered + missed), 2)
+    with (target/'coach-eval.tsv').open() as file:
+        coach = {row['dataset']: {key: int(row[key]) for key in ('direct','coach','total')}
+                 for row in csv.DictReader(file, delimiter='\t')}
+    passed = (counts['tests'] > counts['skipped'] and not counts['errors'] and not counts['failures']
+              and covered * 100 >= (covered + missed) * 85
+              and all(key in coach and coach[key]['coach'] == coach[key]['total'] >= minimum
+                      for key, minimum in [('cases',48),('paraphrases',28),('routing',24)]))
+    return dict(browser=browser, java=counts, coach=coach, passed=passed)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--requests', type=int, default=200)
     parser.add_argument('--workers', type=int, default=4)
-    parser.add_argument('--blind', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--blind', type=Path)
+    mode.add_argument('--integrated', action='store_true')
     args = parser.parse_args()
     if not 100 <= args.requests <= 10000 or not 1 <= args.workers <= 16:
         parser.error('请求数为 100–10000，并发数为 1–16')
@@ -201,6 +228,10 @@ def main():
             report['load'] = benchmark(port,args.requests,args.workers)
             passed = len(cases)>=300 and report['catalog']['hits']==len(cases) and all(
                 v['passed'] for v in report['load'].values())
+    if args.integrated:
+        report['integration'] = integrated(TARGET, json.loads((ROOT/'web/package.json').read_text())['version'])
+        report['scope'] = 'Automated regression only. Independent blind and 50-match replay are separate evaluations.'
+        passed = passed and report['integration']['passed']
     report['passed'] = passed
     output.write_text(json.dumps(report,indent=2)+'\n')
     print(report)

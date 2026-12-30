@@ -5,16 +5,24 @@ import {hero,icon,standalone,capabilities} from './data'
 import {examples} from './demo'
 import {pool} from './pool'
 import {goals} from './training'
-import {positions,groups,trainingFocus,historyForQueue,metricNames,actionFor,formatMetric,average,type Plan} from './plan'
+import {positions,groups,trainingFocus,historyForQueue,metricNames,actionFor,drillFor,formatMetric,average,type Plan} from './plan'
 import type {Sample} from './timeline'
+import {matchState,roundState} from './journey'
+import {isRift,type Game} from './focus'
 import {totals,type Overview} from './home'
 
 const account=defineModel<string>({required:true})
 const queue=defineModel<number>('queue',{required:true})
 const offline=computed(()=>standalone || capabilities.value?.riot===false)
-const props=defineProps<{summary?:Overview;busy:boolean;error:string;rows:Sample[];history:Plan[];plan?:Plan;
+const props=defineProps<{summary?:Overview;live?:Game[];busy:boolean;error:string;rows:Sample[];history:Plan[];plan?:Plan;
   modes:Record<number,string>;canReview:boolean}>()
-const emit=defineEmits<{navigate:[view:number];demo:[index:number];search:[];jump:[target:'training'|'review']}>()
+const emit=defineEmits<{open:[index:number];resume:[id:string];navigate:[view:number];demo:[index:number];search:[];jump:[target:'training'|'review']}>()
+const progress=computed(()=>props.plan && roundState(props.plan,props.live??[]))
+const matches=computed(()=>props.summary?.games.map((summary,i)=>{
+  const live=props.live?.[i]
+  return {summary,available:live?isRift(live):!offline.value,
+    label:live?matchState(live,props.rows,props.plan):offline.value?'仅摘要':'重新定位'}
+}))
 const stats=computed(()=>totals(props.summary?.games ?? []))
 const scoped=computed(()=>props.rows.filter(g=>!queue.value || g.queue===queue.value))
 const reminder=computed(()=>scoped.value.find(g=>g.reminder))
@@ -65,19 +73,22 @@ const name=(id:string)=>hero(id)?.name ?? id
     </section>
     <div v-else class="columns">
       <section>
-        <div class="title"><h2>近期战绩</h2><button @click="emit('navigate',7)">查看复盘 →</button></div>
+        <div class="title"><h2>近期战绩</h2><button v-if="live?.some(isRift)" @click="emit('navigate',7)">查看复盘 →</button></div>
+        <small v-if="!live && summary?.games.length && !offline">当前是上次查询的摘要。重新定位会刷新最近战绩，仅打开能唯一匹配的峡谷对局。</small>
         <template v-if="summary?.games.length">
           <div class="metrics">
             <div>最近 {{ summary.games.length }} 场<b>{{ stats.wins }} 胜 {{ stats.losses }} 负</b></div>
             <div>胜率<b>{{ stats.rate }}%</b></div>
             <div>总 KDA<b>{{ stats.kda }}</b></div>
           </div>
-          <div class="match" v-for="(g,i) in summary.games" :key="i">
+          <div class="match" v-for="({summary:g,available,label},i) in matches" :key="i">
             <b :class="{win:g.win}">{{ g.win?'胜':'负' }}</b>
             <img v-if="hero(g.champion)" :src="icon(g.champion)" alt="">
             <div>{{ name(g.champion) }}<small>{{ positions[g.role] || '位置未知' }} · {{ modes[g.queue] || '其他模式' }}</small></div>
             <span>{{ g.kills }} / {{ g.deaths }} / {{ g.assists }}</span>
             <small>{{ new Date(g.started).toLocaleDateString('zh-CN') }}</small>
+            <button v-if="available" :disabled="busy" :aria-label="'打开第 '+(i+1)+' 场 '+name(g.champion)+' · '+label" @click="emit('open',i)">{{label}} →</button>
+            <small v-else class="unavailable">{{label}}</small>
           </div>
         </template>
         <p v-else-if="!summary">正在使用 {{account}} 的本机画像，尚未读取近期战绩。</p>
@@ -99,7 +110,11 @@ const name=(id:string)=>hero(id)?.name ?? id
           <b>{{ name(focus.champion) }} · {{ positions[focus.role] }}</b>
           <p>{{ metricNames[focus.metric] }} · 训练前 {{formatMetric(focus.metric,focus.baseline)}}</p>
           <p v-if="plan?.results.length===3">训练后 {{formatMetric(plan.metric,average(plan.metric,plan.results.map(r=>r.value)))}} · 本轮已完成</p>
-          <p v-else>{{ actionFor(focus.metric,focus.role) }}</p>
+          <p>{{ plan?drillFor(plan):actionFor(focus.metric,focus.role) }}</p>
+          <div v-if="progress" class="follow">
+            <b>{{progress.label}}</b>
+            <button v-if="progress.next" :disabled="busy" @click="emit('resume',progress.next.id)">回看待评对局 →</button>
+          </div>
           <div class="progress"><i v-for="n in 3" :key="n" :class="{filled:n<=(plan?.results.length ?? 0)}"></i></div>
           <button @click="emit('jump','training')">{{ plan?'已记录 '+plan.results.length+'/3 场 · 查看进度':'查看建议并开始训练' }} →</button>
         </div>
@@ -112,7 +127,7 @@ const name=(id:string)=>hero(id)?.name ?? id
           <img v-for="m in pool.members.slice(0,5)" :key="m.id" :src="icon(m.id)" :alt="name(m.id)" :title="name(m.id)">
           <button class="btn primary" @click="emit('navigate',pool.members.length?4:3)">{{ pool.members.length?'排位选人':'添加常玩英雄' }} →</button>
         </div>
-        <small>{{username?'训练目标与英雄池保存在当前训练账号。':'待练目标与英雄池由本浏览器各账号共用。'}}</small>
+        <small>{{username?'训练目标与英雄池保存在当前训练账号。':'待练目标按 Riot ID 保存在浏览器，英雄池由本机访客共用。'}}</small>
       </section>
     </div>
   </div>
@@ -155,6 +170,9 @@ h2{font-size:22px}
 .metrics{justify-content:space-around;font-size:13px;color:var(--quiet)}
 .metrics b{display:block;color:var(--ink);font:700 22px/1.5 var(--display)}
 .match{padding:12px 4px;border-bottom:1px solid var(--line);font-weight:600;font-variant-numeric:tabular-nums}
+.follow{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:var(--teal)}
+.match button{color:var(--teal);padding:6px 10px;border-radius:7px;background:#e8f1ed}
+.match button:hover{background:#d3e9e1}
 .match .win{color:#147263}
 .match span{margin-left:auto}
 img{height:42px;width:42px;border-radius:6px}
@@ -165,5 +183,5 @@ small{display:block;color:var(--quiet);font-weight:400}
 .filled{background:#147263}
 .coach{margin-top:18px}
 .columns p{color:#51565e;margin:5px 0 10px}
-@media(max-width:800px){.columns{display:block}.match>small{display:none}.banner{background-position:40% center}.match{gap:9px}.metrics{padding:12px;gap:8px}.metrics b{font-size:18px}}
+@media(max-width:800px){.columns{display:block}.match>small:not(.unavailable){display:none}.banner{background-position:40% center}.match{gap:9px}.metrics{padding:12px;gap:8px}.metrics b{font-size:18px}}
 </style>
