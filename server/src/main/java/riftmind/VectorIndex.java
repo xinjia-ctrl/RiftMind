@@ -16,6 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class VectorIndex implements AutoCloseable {
+    // Each search worker can issue at most one encoding and one database query at a time.
+    static final int SEARCH_CONCURRENCY = 4;
     private static final String SPACE = Knowledge.PATCH + "/bge-small-zh-v1.5";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
@@ -23,7 +25,7 @@ public class VectorIndex implements AutoCloseable {
     private volatile List<Doc> ready = List.of();
     private volatile boolean building;
     private volatile long retryAfter;
-    private final QueryVectors queries=new QueryVectors(2,query->
+    private final QueryVectors queries=new QueryVectors(SEARCH_CONCURRENCY,query->
         embed(List.of("为这个句子生成表示以用于检索相关文章："+query),4).get(0));
 
     private final URI embeddingEndpoint;
@@ -37,7 +39,7 @@ public class VectorIndex implements AutoCloseable {
         this.embeddingEndpoint = embeddingEndpoint;
         String url=env.getProperty("RIFTMIND_PG_URL","");
         pool=url.isBlank()?null:Jdbc.pool("riftmind-vector",url,
-            env.getProperty("RIFTMIND_PG_USER","riftmind"),env.getProperty("RIFTMIND_PG_PASSWORD",""),4);
+            env.getProperty("RIFTMIND_PG_USER","riftmind"),env.getProperty("RIFTMIND_PG_PASSWORD",""),SEARCH_CONCURRENCY);
     }
 
     @Override @jakarta.annotation.PreDestroy

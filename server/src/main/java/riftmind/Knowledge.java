@@ -31,7 +31,7 @@ public class Knowledge implements AutoCloseable {
         this.vectors = vectors;
         this.channels = new RetrievalChannels(
             request -> GuideRanking.lexical(request.candidates(),request.normalized()),
-            request -> vectors.search(request.all(),request.candidates(),request.raw()),4,4500);
+            request -> vectors.search(request.all(),request.candidates(),request.raw()),VectorIndex.SEARCH_CONCURRENCY,4500);
     }
 
     @Override @jakarta.annotation.PreDestroy
