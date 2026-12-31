@@ -62,9 +62,18 @@ class VerificationTest(unittest.TestCase):
             checks.first_source(data)
         with patch.object(checks,'request',return_value=data+'event: done\ndata: true\n\n') as send, \
                 patch('builtins.print') as log:
-            self.assertEqual(checks.evaluate(1000,[('问题','Gnar/团战')],True),dict(total=1,hits=0))
+            result = checks.evaluate(1000,[('问题','Gnar/团战')],True)
+            self.assertEqual((result['total'],result['hits']),(1,0))
             send.assert_called_once_with(1000,'coach',{'question':'问题'})
             log.assert_not_called()
+
+    def test_blind_coverage_only_exposes_aggregates(self):
+        cases = [('甲','Gnar/打法'),('乙','Gnar/打法'),('丙','Camille/vs/Gnar/1')]
+        with patch.object(checks,'request',return_value='stream'), \
+                patch.object(checks,'first_source',side_effect=['Gnar/打法','Gnar/团战','Camille/vs/Gnar/1']):
+            result = checks.evaluate(1000,cases,True)
+        self.assertEqual(result,dict(total=3,hits=2,distinct_labels=2,distinct_heroes=2,
+            largest_label_count=2,groups=dict(guide=dict(total=2,hits=1),matchup=dict(total=1,hits=1))))
 
     def test_failure_is_not_fast_success(self):
         self.assertEqual(checks.percentile(list(range(1,101)),.95),95)

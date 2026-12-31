@@ -3,6 +3,7 @@ import argparse
 import release_evidence as evidence
 import csv
 import xml.etree.ElementTree as ET
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -121,12 +122,25 @@ def first_source(stream):
 
 def evaluate(port, cases, blind=False):
     hits = 0
+    if blind:
+        labels = Counter()
+        groups = {name: dict(total=0,hits=0) for name in ('guide','matchup')}
     for i, (question, expected) in enumerate(cases, 1):
         actual = first_source(request(port, 'coach', {'question': question}))
         hits += actual == expected
-        if not blind and actual != expected:
+        if blind:
+            labels[expected] += 1
+            group = groups['matchup' if '/vs/' in expected else 'guide']
+            group['total'] += 1
+            group['hits'] += actual == expected
+        elif actual != expected:
             print('catalog miss', i, expected, actual)
-    return dict(total=len(cases), hits=hits)
+    result = dict(total=len(cases), hits=hits)
+    if blind:
+        result.update(groups=groups, distinct_labels=len(labels),
+                      distinct_heroes=len({label.split('/')[0] for label in labels}),
+                      largest_label_count=max(labels.values(),default=0))
+    return result
 
 
 def percentile(values, fraction):
@@ -250,6 +264,8 @@ def main():
     if args.integrated:
         version = json.loads((ROOT/'web/package.json').read_text())['version']
         report['integration'] = integrated(TARGET,version)
+    if args.blind:
+        report['jar_sha256'] = evidence.digest(JAR)
     with server() as port:
         catalog = request(port, 'catalog')
         cases = list(catalog_cases(catalog))
@@ -264,6 +280,8 @@ def main():
             ids.update(f"{m['ally']}/vs/{m['enemy']}/{i}" for m in catalog['matches'] for i in range(4))
             data = blind_cases(path.read_text(encoding='utf-8-sig').splitlines(), known, ids)
             report['blind'] = evaluate(port,data,True)
+            if evidence.digest(JAR) != report['jar_sha256']:
+                raise ValueError('盲测期间构建产物发生变化')
             passed = report['blind']['hits']*100 >= len(data)*95
         else:
             report['catalog'] = evaluate(port,cases)
