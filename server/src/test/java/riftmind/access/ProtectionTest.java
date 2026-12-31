@@ -75,6 +75,43 @@ class ProtectionTest {
         }
     }
 
+    @Test void workspaceAndQuotaShareOneDatabaseUnderContention() throws Exception {
+        var clock=Clock.fixed(Instant.EPOCH,ZoneOffset.UTC);
+        var quota=new DailyQuota(store.url(),73,0,clock);
+        var pool=Executors.newFixedThreadPool(12);
+        int granted=0;
+        try {
+            for (int round=0; round<20; round++) {
+                var start=new CyclicBarrier(12);
+                var tasks=new ArrayList<Callable<Boolean>>();
+                for (int i=0; i<6; i++) {
+                    var state=new AccountStore.State(round,"{\"rm.test\":\""+round+"-"+i+"\"}");
+                    tasks.add(()->{
+                        start.await(10,TimeUnit.SECONDS);
+                        if (!store.save(alice,state)) return false;
+                        assertEquals(new AccountStore.State(state.version()+1,state.data()),store.read(alice));
+                        return true;
+                    });
+                    tasks.add(()->{
+                        start.await(10,TimeUnit.SECONDS);
+                        try(var scope=DailyQuota.bind(alice.id())) { return quota.reserve(RIOT); }
+                    });
+                }
+                var results=pool.invokeAll(tasks,20,TimeUnit.SECONDS);
+                int saved=0;
+                for(int i=0;i<results.size();i+=2) {
+                    if(results.get(i).get()) saved++;
+                    if(results.get(i+1).get()) granted++;
+                }
+                assertEquals(1,saved);
+                var status=quota.status(alice.id());
+                assertEquals(round+1,status.version());
+                assertEquals(Math.min(73,(round+1)*6),granted);
+                assertEquals(granted,status.riotUsed());
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
     @Test void atomicLimitsAcrossWorkersAndDays() throws Exception {
         var bob=store.register("bob",password,invite);
         var clock=Clock.fixed(Instant.parse("2026-12-28T23:59:59Z"),ZoneOffset.UTC);

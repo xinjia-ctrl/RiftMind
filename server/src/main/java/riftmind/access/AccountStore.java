@@ -92,7 +92,7 @@ final class AccountStore {
     }
 
     private void migrate(User user) throws SQLException {
-        try (var db = DriverManager.getConnection(url); var sql = db.createStatement()) {
+        try (var db = riftmind.Jdbc.sqliteMigration(url); var sql = db.createStatement()) {
             sql.execute("PRAGMA secure_delete=ON");
             riftmind.Jdbc.transaction(db,()->{
                 try (var q = db.prepareStatement("SELECT revision,workspace FROM users WHERE id=?")) {

@@ -20,6 +20,44 @@ final class TrainingBackupTest {
         assertNull(new BackupStores("").resolve(null,null));
     }
 
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir;
+
+    @Test void concurrentEncryptedBackups() throws Exception {
+        var vault = riftmind.access.TestVault.create();
+        var pool = Executors.newFixedThreadPool(12);
+        try {
+            for (int db=0; db<4; db++) {
+                String path = dir.resolve(db+".sqlite").toString();
+                var legacy = db%2==0 ? null : new TrainingBackup(path).access("old","0",snapshot("legacy"));
+                String version = "0";
+                for (int round=0; round<5; round++) {
+                    var start = new CyclicBarrier(12);
+                    var tasks = new java.util.ArrayList<Callable<BackupStore.Snapshot>>();
+                    String expected = version;
+                    for (int i=0; i<12; i++) {
+                        String payload = snapshot(round+"-"+i);
+                        tasks.add(() -> {
+                            start.await(10,TimeUnit.SECONDS);
+                            return new TrainingBackup(path,vault).access("same",expected,payload);
+                        });
+                    }
+                    BackupStore.Snapshot winner = null;
+                    for (var result : pool.invokeAll(tasks,20,TimeUnit.SECONDS)) {
+                        var saved = result.get();
+                        if (saved==null) continue;
+                        assertNull(winner);
+                        winner = saved;
+                    }
+                    assertNotNull(winner);
+                    assertNotEquals(expected,winner.version());
+                    assertEquals(winner,new TrainingBackup(path,vault).access("same",null,null));
+                    version = winner.version();
+                }
+                if (legacy!=null) assertEquals(legacy,new TrainingBackup(path,vault).access("old",null,null));
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
     @Test void roundTrip() throws Exception {
         var path = Files.createTempFile("training-", ".sqlite");
         var pool = Executors.newFixedThreadPool(2);

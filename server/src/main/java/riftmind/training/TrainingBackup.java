@@ -24,19 +24,24 @@ public final class TrainingBackup {
         new TrainingBackup(path,java.util.Objects.requireNonNull(vault)).initialize();
     }
 
+    private static boolean protectedFormat(Statement schema) throws SQLException {
+        try (var r = schema.executeQuery("PRAGMA user_version")) {
+            if (!r.next() || r.getInt(1)>1) throw new SQLException("Unknown backup format");
+            return r.getInt(1)==1;
+        }
+    }
+
     private void initialize() throws SQLException {
-        try (var db = DriverManager.getConnection(url); var schema = db.createStatement()) {
+        try (var db = Jdbc.sqliteMigration(url); var schema = db.createStatement()) {
             schema.execute("CREATE TABLE IF NOT EXISTS training_backup (" +
                 "account TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT)");
             schema.execute("PRAGMA foreign_keys=ON");
             TrainingRecords.schema(schema);
-            if (vault==null) return;
+            if (vault==null || protectedFormat(schema)) return;
             schema.execute("PRAGMA secure_delete=ON");
             Jdbc.transaction(db,()->{
-                try (var r = schema.executeQuery("PRAGMA user_version")) {
-                    if (!r.next() || r.getInt(1)>1) throw new SQLException("Unknown backup format");
-                    if (r.getInt(1)==1) return null;
-                }
+                // Another connection may have migrated while this one waited for the lock.
+                if (protectedFormat(schema)) return null;
                 var accounts = new java.util.ArrayList<String>();
                 try (var rows = schema.executeQuery("SELECT account FROM training_backup")) {
                     while (rows.next()) accounts.add(rows.getString(1));

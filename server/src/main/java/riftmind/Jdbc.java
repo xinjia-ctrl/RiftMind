@@ -20,6 +20,14 @@ public final class Jdbc {
         return pool;
     }
 
+    // Reserve the writer before inspecting legacy rows. A deferred read-to-write
+    // upgrade can fail immediately when a second connection is also migrating.
+    public static Connection sqliteMigration(String url) throws SQLException {
+        var options = new java.util.Properties();
+        options.setProperty("transaction_mode","IMMEDIATE");
+        return DriverManager.getConnection(url,options);
+    }
+
     @FunctionalInterface
     public interface Work<T> { T run() throws SQLException; }
 

@@ -34,6 +34,12 @@ python3 scripts/verify_release.py
 
 结果在 `server/target/verification-62.json`，同时保留 Maven 生成的 `coach-eval.tsv` 和 `site/jacoco/`。CI 按提交归档这三项。后续 Maven clean 会清除本地 target 目录。
 
+## SQLite 并发回归
+
+`(cd server && mvn -Dtest=ProtectionTest,TrainingBackupTest test)` 使用临时文件和独立 JDBC 连接。账号库每轮 6 次同版本保存与 6 次额度申请同时开始，连续 20 轮检查每轮仅一次保存成功、内容可解密、120 次额度申请恰好放行 73 次。备份测试使用两个空库和两个带旧快照的库，每库 5 轮，每轮 12 个不同内容竞争同一版本，检查仅一个写入成功、读回一致且旧快照仍可恢复。首次迁移在读取旧数据前取得 SQLite 写锁，已升级的备份会跳过迁移事务。
+
+这些测试覆盖单 JVM、短时锁竞争和版本一致性。未模拟跨进程持续负载、断电、整机备份恢复或 MySQL 锁竞争。
+
 ## 最近五场评测
 
 使用 Node.js 24，在本机访客模式启动已配置 Riot 的服务。脚本固定连接 127.0.0.1 的 8098 端口，Riot ID 通过标准输入读取。以下命令在仓库根目录执行。
