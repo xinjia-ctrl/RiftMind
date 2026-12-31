@@ -59,3 +59,5 @@ RIFTMIND_RIOT_DAILY=200 RIFTMIND_DEEPSEEK_DAILY=10 ./accounts.command
 ## 验证
 
 `./verify.command` 包含注册、重复用户名、密码校验、重启后持久化、快照和回执隔离测试。成功后运行 `(cd web && node accounts.mjs)`，用临时数据库和真实浏览器验证同一 Riot ID 下两个账号的目标、备份和退出行为。浏览器依赖见[本机验证说明](local-verification.md)。`bash scripts/integration.sh` 包含两种模式的浏览器测试。
+
+新增 Spring MVC 接口时，按 HTTP 方法和路径在 `AccountGate.SESSION_ROUTES` 中显式放行，或在 `AccountRoutesTest.BLOCKED` 中登记为禁止。首页、登录和英雄详情另有专用规则。测试会扫描编译后的控制器，包括仅在特定配置下启用的接口，漏配和失效条目都会导致构建失败。运行时未授权的路径与方法仍默认拒绝。

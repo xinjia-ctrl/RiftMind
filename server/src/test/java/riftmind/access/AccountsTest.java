@@ -49,6 +49,24 @@ class AccountsTest {
         return request;
     }
 
+    @Test void sessionRoutesRequireTheDeclaredVerbAndPath() throws Exception {
+        var filter = new AccountGate(new AccountStore(new MockEnvironment()
+            .withProperty("RIFTMIND_ACCOUNTS_DIR",dir.toString())));
+        for (var route : java.util.List.of("GET /api/v1/catalog","GET /api/v1/heroes/Gnar",
+                "POST /api/v1/catalog","POST /api/v1/heroes/Gnar","GET /api/v1/heroes/Gnar/extra",
+                "GET /api/v1/coach/metrics","POST /api/v1/coach/agent/evaluate","GET /api/v1/new")) {
+            var request = session("alice");
+            request.setMethod(route.split(" ")[0]);
+            request.setRequestURI(route.split(" ")[1]);
+            var response = new MockHttpServletResponse();
+            var chain = new MockFilterChain();
+            filter.doFilter(request,response,chain);
+            boolean allowed = route.equals("GET /api/v1/catalog") || route.equals("GET /api/v1/heroes/Gnar");
+            assertEquals(allowed ? 200 : 403,response.getStatus(),route);
+            assertEquals(allowed,chain.getRequest()!=null,route);
+        }
+    }
+
     @Test void isolateSnapshotsAndJobReceipts() throws Exception {
         var store = new AccountStore(new MockEnvironment().withProperty("RIFTMIND_ACCOUNTS_DIR",dir.toString()));
         var filter = new AccountGate(store);

@@ -181,8 +181,9 @@ SCENARIOS = {
 REQUIRED_SUITES = {'riftmind.'+name+'Test' for name in (
     'DomainBoundary','BackgroundReviews','Editor','ExternalSmoke','GuideApi','JdbcTransaction','Planner',
     'QuotaContext','Regression','ReviewInvestigation','ReviewJobState','RiotHistory',
-    'SqlCatalog','access.Accounts','access.LocalAccess','access.Protection','training.TrainingBackup')}
-REQUIRED_CASES = {('riftmind.DomainBoundaryTest','compiledDependencies'),
+    'SqlCatalog','access.AccountRoutes','access.Accounts','access.LocalAccess','access.Protection','training.TrainingBackup')}
+REQUIRED_CASES = {('riftmind.access.AccountRoutesTest','everyMappingHasAnExplicitPolicy'),
+                  ('riftmind.DomainBoundaryTest','compiledDependencies'),
                   ('riftmind.RegressionTest','redis'), ('riftmind.ExternalSmokeTest','pgvectorIndex'),
                   ('riftmind.ExternalSmokeTest','mysqlCatalog'),
                   ('riftmind.ReviewInvestigationTest','patchCautionsUseOriginalGameNumber')}

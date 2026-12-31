@@ -37,14 +37,15 @@ public final class AccountGate extends OncePerRequestFilter {
     static final String LOGIN = Login.class.getName();
     private static final String BACKUP = LOGIN + ".backup";
     private final AccountStore store;
-    private static final Set<String> ROUTES = Set.of(
-        "/account/status", "/account/logout", "/account/state", "/api/v1/training/backup",
-        "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/heroes", "/api/v1/matchups",
-        "/api/v1/draft", "/api/v1/draft/brief", "/api/v1/draft/analysis", "/api/v1/battle-card",
-        "/api/v1/knowledge", "/api/v1/riot/history", "/api/v1/riot/review", "/api/v1/deepseek",
-        "/api/v1/coach", "/api/v1/coach/review", "/api/v1/coach/follow-up", "/api/v1/coach/agent",
-        "/api/v1/coach/agent/jobs", "/api/v1/coach/agent/jobs/mode", "/api/v1/coach/agent/jobs/read",
-        "/api/v1/coach/agent/jobs/cancel");
+    // A new verb on an existing path needs a separate access decision.
+    static final Set<String> SESSION_ROUTES = Set.of(
+        "GET /account/status", "POST /account/logout", "POST /account/state", "POST /api/v1/training/backup",
+        "GET /api/v1/capabilities", "GET /api/v1/catalog", "GET /api/v1/heroes", "GET /api/v1/matchups",
+        "POST /api/v1/draft", "POST /api/v1/draft/brief", "POST /api/v1/draft/analysis", "GET /api/v1/battle-card",
+        "GET /api/v1/knowledge", "POST /api/v1/riot/history", "POST /api/v1/riot/review", "POST /api/v1/deepseek",
+        "POST /api/v1/coach", "POST /api/v1/coach/review", "POST /api/v1/coach/follow-up", "POST /api/v1/coach/agent",
+        "POST /api/v1/coach/agent/jobs", "GET /api/v1/coach/agent/jobs/mode", "POST /api/v1/coach/agent/jobs/read",
+        "POST /api/v1/coach/agent/jobs/cancel");
 
     AccountGate(AccountStore store) { this.store = store; }
 
@@ -89,7 +90,8 @@ public final class AccountGate extends OncePerRequestFilter {
                 res.setStatus(401);
                 return;
             }
-            if (!ROUTES.contains(path) && !path.matches("/api/v1/heroes/[A-Za-z0-9]+")) {
+            if (!SESSION_ROUTES.contains(req.getMethod() + " " + path)
+                    && !(get && path.matches("/api/v1/heroes/[A-Za-z0-9]+"))) {
                 res.setStatus(403);
                 return;
             }
