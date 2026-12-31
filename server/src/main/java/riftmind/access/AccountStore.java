@@ -2,6 +2,7 @@ package riftmind.access;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.*;
 import java.sql.*;
 import java.util.*;
@@ -26,7 +27,7 @@ final class AccountStore {
     AccountStore(Environment env) throws IOException, SQLException {
         var path = env.getRequiredProperty("RIFTMIND_ACCOUNTS_DIR");
         if (path.isBlank()) throw new IllegalArgumentException("需要独立的账号目录");
-        root = Files.createDirectories(Path.of(path).toAbsolutePath());
+        root = accountDirectory(Path.of(path).toAbsolutePath());
         url = "jdbc:sqlite:" + root.resolve("accounts.sqlite");
         invite = env.getProperty("RIFTMIND_SIGNUP_CODE", "").getBytes(UTF_8);
         if (invite.length > 0 && invite.length < 16) throw new IllegalArgumentException("邀请码至少 16 字节");
@@ -38,6 +39,17 @@ final class AccountStore {
                   revision INTEGER NOT NULL DEFAULT 0, workspace TEXT NOT NULL DEFAULT '{}')
                 """);
         }
+    }
+
+    private static Path accountDirectory(Path path) throws IOException {
+        if (!path.getFileSystem().supportedFileAttributeViews().contains("posix"))
+            return Files.createDirectories(path);
+        var ownerOnly = PosixFilePermissions.fromString("rwx------");
+        // Apply at creation, including for direct JAR startup. Never chmod a user-supplied directory.
+        Files.createDirectories(path, PosixFilePermissions.asFileAttribute(ownerOnly));
+        if (!ownerOnly.containsAll(Files.getPosixFilePermissions(path)))
+            System.err.println("警告：账号目录允许其他用户或组访问，请检查 RIFTMIND_ACCOUNTS_DIR 的权限。");
+        return path;
     }
 
     String url() { return url; }

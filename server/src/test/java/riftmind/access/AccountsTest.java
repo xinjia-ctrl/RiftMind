@@ -1,6 +1,7 @@
 package riftmind.access;
 
-import java.nio.file.Path;
+import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +14,18 @@ class AccountsTest {
     @TempDir Path dir;
     private final String invite = UUID.randomUUID().toString();
     private final String password = UUID.randomUUID().toString();
+
+    @Test void privateDirectoryOnDirectStartup() throws Exception {
+        Assumptions.assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        var path = dir.resolve("private").resolve("accounts");
+        var env = new MockEnvironment().withProperty("RIFTMIND_ACCOUNTS_DIR",path.toString());
+        new AccountStore(env);
+        assertEquals(PosixFilePermissions.fromString("rwx------"),Files.getPosixFilePermissions(path));
+        var existing = PosixFilePermissions.fromString("rwxr-x---");
+        Files.setPosixFilePermissions(path,existing);
+        new AccountStore(env);
+        assertEquals(existing,Files.getPosixFilePermissions(path));
+    }
 
     @Test void registrationAndRestart() throws Exception {
         var env = new MockEnvironment().withProperty("RIFTMIND_ACCOUNTS_DIR",dir.toString());
