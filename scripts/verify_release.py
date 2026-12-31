@@ -23,12 +23,16 @@ JAR = TARGET / 'riftmind-7.4.0.jar'
 
 
 @contextmanager
-def server():
+def server(*, vector_db=None):
     if not JAR.is_file():
         raise SystemExit('请先在 server 目录运行 mvn package')
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / 'startup.log'
         env = {k: os.environ[k] for k in ('PATH', 'JAVA_HOME') if k in os.environ}
+        if vector_db is not None:
+            port, password = vector_db
+            env.update(RIFTMIND_PG_URL=f'jdbc:postgresql://127.0.0.1:{int(port)}/riftmind_smoke',
+                       RIFTMIND_PG_USER='riftmind', RIFTMIND_PG_PASSWORD=password)
         with log.open('w') as out:
             proc = subprocess.Popen(['java', '-jar', str(JAR), '--server.port=0'], cwd=tmp,
                                     env=env, stdout=out, stderr=subprocess.STDOUT)
@@ -129,8 +133,8 @@ def percentile(values, fraction):
     return sorted(values)[math.ceil(len(values)*fraction)-1]
 
 
-def measure(operation, count, workers, limit_ms):
-    for i in range(10):
+def measure(operation, count, workers, limit_ms, *, warmup=10):
+    for i in range(warmup):
         operation(i)
 
     def run(i):
@@ -148,7 +152,7 @@ def measure(operation, count, workers, limit_ms):
     stats = {f'p{p}_ms': round(percentile(samples, p/100), 3) if samples else None for p in (50,95,99)}
     return dict(**stats, requests=count, errors=count-len(samples), workers=workers,
                 success_rps=round(len(samples)/elapsed, 2), limit_ms=limit_ms,
-                passed=len(samples)==count and percentile(samples,.95)<=limit_ms)
+                passed=len(samples)==count and (limit_ms is None or percentile(samples,.95)<=limit_ms))
 
 
 def benchmark(port, count, workers):

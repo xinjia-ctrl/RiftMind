@@ -34,6 +34,19 @@ python3 scripts/verify_release.py
 
 结果在 `server/target/verification-62.json`，同时保留 Maven 生成的 `coach-eval.tsv` 和 `site/jacoco/`。CI 按提交归档这三项。后续 Maven clean 会清除本地 target 目录。
 
+## 真实 BGE 混合检索压测
+
+构建 JAR，准备好 Docker 及 `knowledge.command` 安装的本机模型和依赖，退出占用 18166 端口的编码进程。在仓库根目录执行以下命令。
+
+```sh
+python3 scripts/benchmark_vector.py
+python3 scripts/benchmark_vector.py --workers 4
+```
+
+脚本核验本地模型文件摘要，启动独立 BGE 进程、一次性 pgvector 容器和随机回环端口的 Java 服务。它使用内置攻略重新建索引，预热 10 题后测量 100 至 290 个不同的模板问题（默认 200）。计时包含查询编码、数据库检索、排序和本机 HTTP，不含建索引、预热、LLM 或公网往返。只统计返回 `hybrid` 且命中非空的样本耗时。回退计入 errors 并单列为 fallbacks。出现回退或其他错误时退出码非零，没有设定延迟门槛。每次覆盖 `server/target/vector-load.json`。该项独立于默认 CI。
+
+2026-12-31 在 macOS 本机用 7.4.0 实测，2 并发下 200 次均为混合检索，P50 / P95 / P99 为 9.78 / 12.42 / 15.29 ms。4 并发下 200 次中 140 次回退到关键词，混合检索检查未通过。当前最多同时为两个不同的新查询编码，繁忙时允许回退。此结果只反映该机这轮无重复查询下的表现。
+
 ## SQLite 并发回归
 
 `(cd server && mvn -Dtest=ProtectionTest,TrainingBackupTest test)` 使用临时文件和独立 JDBC 连接。账号库每轮 6 次同版本保存与 6 次额度申请同时开始，连续 20 轮检查每轮仅一次保存成功、内容可解密、120 次额度申请恰好放行 73 次。备份测试使用两个空库和两个带旧快照的库，每库 5 轮，每轮 12 个不同内容竞争同一版本，检查仅一个写入成功、读回一致且旧快照仍可恢复。首次迁移在读取旧数据前取得 SQLite 写锁，已升级的备份会跳过迁移事务。

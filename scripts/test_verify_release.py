@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 import verify_release as checks
+import benchmark_vector as vector
 
 
 class VerificationTest(unittest.TestCase):
@@ -73,6 +74,26 @@ class VerificationTest(unittest.TestCase):
         stats=checks.measure(operation,20,2,1000)
         self.assertEqual(stats['errors'],1)
         self.assertFalse(stats['passed'])
+
+    def test_vector_load_requires_hybrid_and_unique_queries(self):
+        catalog = json.loads((checks.ROOT/'server/src/main/resources/catalog.json').read_text())
+        questions = [q for q, _ in checks.catalog_cases(catalog)]
+        def run(fallback):
+            def response(port, question):
+                return dict(mode='keyword' if question==fallback else 'hybrid', hits=['hit'])
+            with patch.object(checks,'request',return_value=catalog), \
+                    patch.object(vector,'search',side_effect=response) as search:
+                stats = vector.benchmark(1234,2,100)
+                requests = [call.args[1] for call in search.call_args_list]
+                self.assertEqual(len(set(requests[-100:])),100)
+                self.assertTrue(set(requests[:-100]).isdisjoint(requests[-100:]))
+                return stats
+        self.assertTrue(run(None)['passed'])
+        failed = run(questions[3])
+        self.assertEqual((failed['errors'],failed['fallbacks']),(1,1))
+        self.assertFalse(failed['passed'])
+        with self.assertRaises(RuntimeError):
+            run(questions[-1])
 
     def test_integrated_rejects_stale_and_incomplete_results(self):
         from tempfile import TemporaryDirectory
